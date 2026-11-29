@@ -67,6 +67,8 @@ pub(super) struct ViewportInputs {
     /// Split View's other pane: it draws the pages and their markups only,
     /// and a press or wheel there makes it the active pane.
     pub other_pane: bool,
+    /// The window's scale factor, to put each page edge on a device pixel.
+    pub device_scale: f32,
 }
 
 /// The test id of what Edit PDF draws over a page (paragraph frames,
@@ -125,6 +127,7 @@ impl DocumentWorkspace {
             viewport_cursor_style,
             viewport_observer,
             other_pane,
+            device_scale,
         } = inputs;
         let viewport_id = if other_pane {
             super::split::SPLIT_OTHER_VIEWPORT_ID
@@ -394,16 +397,21 @@ impl DocumentWorkspace {
                                                         });
                                                     let base_image_id = format!("{page_id}-base-image");
                                                     let base_image_selector = base_image_id.clone();
+                                                    // Each edge where the layout puts it, so
+                                                    // the edge room at a scroll limit is whole.
+                                                    let painted = layout
+                                                        .logical_rect
+                                                        .snapped_to_device_pixels(device_scale);
                                                     gpui::div()
                                                         .id(page_id)
                                                         .debug_selector(move || {
                                                             page_selector.clone()
                                                         })
                                                         .absolute()
-                                                        .left(px(layout.logical_rect.x))
-                                                        .top(px(layout.logical_rect.y))
-                                                        .w(px(layout.logical_rect.width))
-                                                        .h(px(layout.logical_rect.height))
+                                                        .left(px(painted.x))
+                                                        .top(px(painted.y))
+                                                        .w(px(painted.width))
+                                                        .h(px(painted.height))
                                                         .when(turning.is_none(), |page| {
                                                             // The paper, light or dark.
                                                             page.bg(crate::paper_chrome::chrome_colour(|chrome| chrome.paper))
@@ -440,8 +448,17 @@ impl DocumentWorkspace {
                                                                 )
                                                             },
                                                         )
-                                                        .children(zoom_fallback_tiles)
-                                                        .children(page_tiles)
+                                                        // A tile's last device pixel can pass the
+                                                        // page's edge: clipped, it never covers a
+                                                        // dark page's ring.
+                                                        .child(
+                                                            gpui::div()
+                                                                .absolute()
+                                                                .inset_0()
+                                                                .overflow_hidden()
+                                                                .children(zoom_fallback_tiles)
+                                                                .children(page_tiles),
+                                                        )
                                                         .children(
                                                             turning
                                                                 .clone()

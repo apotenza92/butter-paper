@@ -1555,6 +1555,16 @@ impl DocumentViewerState {
         )
     }
 
+    /// Where Home (`end` false) or End scrolls: the first or the last
+    /// scroll the wheel reaches, with the edge room round the pages, and
+    /// the left edge across. Never into the blank space only a pan reaches.
+    pub fn document_edge_scroll(&self, end: bool) -> (f32, f32) {
+        let Some([(low_x, high_x), (low_y, high_y)]) = self.page_scroll_range() else {
+            return (0., 0.);
+        };
+        (0_f32.clamp(low_x, high_x), if end { high_y } else { low_y })
+    }
+
     /// Called once the viewport has painted: re-applies a placed offset that
     /// the scroll container clamped before its content was laid out, and
     /// otherwise lets the handle's own (native wheel) scrolling stand.

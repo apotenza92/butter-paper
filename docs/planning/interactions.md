@@ -1696,8 +1696,14 @@ with it.
   at 100%) are blank. The scroll limits include the edge room, so the
   outline shows in full above the first page at the top, below the last
   page at the end, and at each side of a page wider than the view.
-  A page gone to comes to the top with its edge room. The scroll bars
-  float over the pages.
+  Each page edge is painted on the device pixel nearest its layout, so the
+  room at a scroll limit is whole, and a page's picture never covers its
+  ring. No chrome line lies over the viewport: the resize divider's line
+  after the rail or the sidebar lies just outside its left edge. A page
+  gone to comes to the top with its edge room. Home and End go to the
+  wheel's first and last scroll: End shows the last page's bottom with its
+  edge room at the bottom of the view, never the blank space past it. The
+  scroll bars float over the pages.
 - Fit Width centres the current page across the view and Fit Page centres the
   whole page, each filling the view less its edge room on both sides, to a
   tenth of a percent; a window resize

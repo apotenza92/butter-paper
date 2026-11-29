@@ -4,6 +4,8 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.6.8]
+
 ### Edit PDF
 
 - Undo in a paragraph that you edit takes back a word at a time, with the
@@ -27,7 +29,11 @@ All notable Butter Paper changes are recorded here.
   edge of the view, in every page view. The pages stop 2 px from the view's
   edges, and Fit Width and Fit Page leave that room. Before, Fit Width, Fit
   Page in Continuous and Single Page, and a scroll to the first or last page
-  or to the side of a zoomed page cut the outline.
+  or to the side of a zoomed page cut the outline. In Split View, the
+  active pane's ring lies round its view, so it no longer covers the
+  outline.
+- End in Continuous view stops with the last page's bottom at the bottom
+  of the view. Before, it scrolled past the last page onto empty canvas.
 - A double-click on Continuous, Single Page or Two Pages switches the view
   and fits it in one smooth motion. Before, a fit in Two Pages slid the
   page to the middle of the view and then jumped back to centre the row,

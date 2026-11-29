@@ -790,10 +790,19 @@ impl NativeDocumentSession {
         if self.viewer.plan_snapshot().is_none() {
             return;
         }
-        match self
-            .viewport_centre_anchor()
-            .filter(|anchor| anchor.page == self.current_page as usize)
-        {
+        // The current page, also when the centre is in the middle of the
+        // gap between it and its neighbour in a Two Pages row.
+        let current = self.current_page as usize;
+        let anchor = self.viewer.plan_snapshot().and_then(|plan| {
+            let (width, height) = self.viewport_size?;
+            crate::zoom_anchor::zoom_anchor_preferring(
+                &plan.page_layouts,
+                self.viewer.logical_scroll(),
+                (width / 2., height / 2.),
+                Some(current),
+            )
+        });
+        match anchor.filter(|anchor| anchor.page == current) {
             Some(anchor) => self.pending_zoom_anchor = Some(anchor),
             None => self.pending_navigation_scroll = Some(self.current_page),
         }

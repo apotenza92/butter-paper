@@ -21,6 +21,19 @@ pub fn zoom_anchor_at(
     scroll: (f32, f32),
     viewport_point: (f32, f32),
 ) -> Option<ZoomAnchor> {
+    zoom_anchor_preferring(layouts, scroll, viewport_point, None)
+}
+
+/// [`zoom_anchor_at`], but on the `preferred` page while it is as near to
+/// the point as the nearest page, within half a pixel. The middle of the
+/// gap between two pages is as near to both, and float error must not
+/// choose between them.
+pub fn zoom_anchor_preferring(
+    layouts: &[PageLayout],
+    scroll: (f32, f32),
+    viewport_point: (f32, f32),
+    preferred: Option<usize>,
+) -> Option<ZoomAnchor> {
     let content = (scroll.0 + viewport_point.0, scroll.1 + viewport_point.1);
     let distance = |layout: &PageLayout| {
         let rect = layout.logical_rect;
@@ -30,12 +43,18 @@ pub fn zoom_anchor_at(
         let dy = (rect.y - content.1)
             .max(content.1 - (rect.y + rect.height))
             .max(0.);
-        dx * dx + dy * dy
+        (dx * dx + dy * dy).sqrt()
     };
-    let layout = layouts
-        .iter()
-        .filter(|layout| layout.logical_rect.width > 0. && layout.logical_rect.height > 0.)
-        .min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+    let pages = || {
+        layouts
+            .iter()
+            .filter(|layout| layout.logical_rect.width > 0. && layout.logical_rect.height > 0.)
+    };
+    let nearest = pages().min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+    let layout = preferred
+        .and_then(|page| pages().find(|layout| layout.page == page))
+        .filter(|layout| distance(layout) <= distance(nearest) + 0.5)
+        .unwrap_or(nearest);
     let rect = layout.logical_rect;
     // Not clamped to the page: a pointer over the blank space beside it keeps
     // its distance from the page while zooming.
@@ -140,6 +159,29 @@ mod tests {
             .is_none()
         );
         assert!(zoom_anchor_at(&[], (0., 0.), (0., 0.)).is_none());
+    }
+
+    #[test]
+    fn a_preferred_page_as_near_as_the_nearest_keeps_the_anchor() {
+        // Two pages of a row with a 24px gap: the gap's middle is as near
+        // to both, give or take float error.
+        let layouts = [page(0, 0., 0., 100., 100.), page(1, 124., 0., 100., 100.)];
+        let middle = zoom_anchor_preferring(&layouts, (0., 0.), (112.01, 50.), Some(0)).unwrap();
+        assert_eq!(middle.page, 0);
+        assert!((middle.page_fraction.0 - 1.1201).abs() < 0.0001);
+        // Without the preference, the nearer page.
+        assert_eq!(
+            zoom_anchor_at(&layouts, (0., 0.), (112.01, 50.))
+                .unwrap()
+                .page,
+            1
+        );
+        // Further than half a pixel more: the nearest page.
+        let near_right = zoom_anchor_preferring(&layouts, (0., 0.), (120., 50.), Some(0)).unwrap();
+        assert_eq!(near_right.page, 1);
+        // A preferred page that is not laid out: the nearest page.
+        let absent = zoom_anchor_preferring(&layouts, (0., 0.), (120., 50.), Some(7)).unwrap();
+        assert_eq!(absent.page, 1);
     }
 
     #[test]

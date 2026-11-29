@@ -47,6 +47,30 @@ impl Rect {
         self.y + self.height
     }
 
+    /// The rectangle as the window paints it at `device_scale`: each edge
+    /// on its nearest device pixel, as GPUI places an edge, with halves
+    /// rounded toward zero. GPUI rounds a box's position and its size each
+    /// on its own, so a box given this rectangle's size ends on the device
+    /// pixel nearest its far edge, not on a pixel more or less.
+    pub fn snapped_to_device_pixels(self, device_scale: f32) -> Self {
+        let scale = if device_scale.is_finite() && device_scale > 0. {
+            device_scale
+        } else {
+            1.
+        };
+        let snap = |value: f32| {
+            let device = value * scale;
+            (device.abs() - 0.5).ceil().copysign(device) / scale
+        };
+        let (left, top) = (snap(self.x), snap(self.y));
+        Self::new(
+            left,
+            top,
+            (snap(self.right()) - left).max(0.),
+            (snap(self.bottom()) - top).max(0.),
+        )
+    }
+
     fn intersection(self, other: Self) -> Option<Self> {
         let left = self.x.max(other.x);
         let top = self.y.max(other.y);
@@ -920,6 +944,29 @@ fn finite_nonnegative(value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A rectangle's edges each go to their nearest device pixel, so its
+    /// far edge is where a box ending there paints, though its position
+    /// and its size each round the other way.
+    #[test]
+    fn a_snapped_rectangle_keeps_each_edge_on_its_nearest_device_pixel() {
+        // The top 0.3 and the height 10.4 round to 0 and 10, which end a
+        // pixel short of 10.7, nearest 11: the height becomes 11.
+        assert_eq!(
+            Rect::new(0.7, 0.3, 10.4, 10.4).snapped_to_device_pixels(1.),
+            Rect::new(1., 0., 10., 11.)
+        );
+        // Halves round toward zero, as GPUI rounds them.
+        assert_eq!(
+            Rect::new(2.5, -2.5, 3., 3.).snapped_to_device_pixels(1.),
+            Rect::new(2., -2., 3., 2.)
+        );
+        // At 2x, edges go to half pixels.
+        assert_eq!(
+            Rect::new(0.3, 0.2, 10.4, 10.).snapped_to_device_pixels(2.),
+            Rect::new(0.5, 0., 10., 10.)
+        );
+    }
 
     fn tile(x: usize) -> TileRequest {
         TileRequest {

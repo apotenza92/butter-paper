@@ -97,8 +97,8 @@ mod split;
 #[path = "document_workspace_tables.rs"]
 mod tables;
 pub use split::{
-    SPLIT_ACTIVE_RING_ID, SPLIT_CANVAS_ID, SPLIT_DIVIDER_ID, SPLIT_OTHER_VIEWPORT_ID,
-    SPLIT_PANE_LEFT_ID, SPLIT_PANE_RIGHT_ID,
+    SPLIT_ACTIVE_RING_ID, SPLIT_ACTIVE_RING_WIDTH, SPLIT_CANVAS_ID, SPLIT_DIVIDER_ID,
+    SPLIT_OTHER_VIEWPORT_ID, SPLIT_PANE_LEFT_ID, SPLIT_PANE_RIGHT_ID,
 };
 #[path = "document_workspace_text_selection.rs"]
 mod text_selection;
@@ -760,6 +760,9 @@ pub const THUMBNAIL_SCROLL_SETTLE: Duration = Duration::from_millis(100);
 pub const DOCUMENT_PAGE_ID: &str = "document-current-page";
 pub const DOCUMENT_VIEWPORT_SCROLLBARS_ID: &str = "document-workspace-viewport-scrollbars";
 pub const DOCUMENT_VIEWPORT_ID: &str = "document-native-viewport";
+/// The width of the line gpui-component's resize divider draws over the
+/// first pixel column of the panel after it.
+const PANEL_DIVIDER_LINE_WIDTH: f32 = 1.;
 pub const DOCUMENT_OPEN_STATUS_ID: &str = "document-open-status";
 pub const DOCUMENT_OPEN_PROGRESS_ID: &str = "document-open-progress";
 pub const DOCUMENT_VIEWER_STATUS_ID: &str = "document-viewer-status";
@@ -13690,23 +13693,25 @@ impl DocumentWorkspace {
                     action,
                     DocumentNavigationAction::Home | DocumentNavigationAction::End
                 ) {
-                    let y = if action == DocumentNavigationAction::Home {
-                        0.
-                    } else {
-                        session
-                            .read(cx)
-                            .viewer
-                            .plan_snapshot()
-                            .map_or(0., |plan| plan.total_height)
-                    };
+                    // The wheel's first or last scroll: End shows the
+                    // bottom of the last page, never the blank space past it.
+                    let end = action == DocumentNavigationAction::End;
                     session.update(cx, |session, _| {
-                        session.view_state.set_scroll(0., y);
-                        session.viewer.set_scroll(0., y);
+                        let (x, y) = session.viewer.document_edge_scroll(end);
+                        session.view_state.set_scroll(x, y);
+                        session.viewer.set_scroll(x, y);
                     });
                 }
                 if target != session.read(cx).current_page as usize
                     && let Ok(target) = u32::try_from(target)
                 {
+                    if action == DocumentNavigationAction::End {
+                        // The turn to the last page keeps its bottom edge at
+                        // the bottom of the view.
+                        session.update(cx, |session, _| {
+                            session.navigation_from_below = Some(target);
+                        });
+                    }
                     self.navigate_async(document_id, target, cx);
                 }
             }
@@ -13874,9 +13879,17 @@ impl DocumentWorkspace {
                     scroll_y = (rect.y - PAGE_EDGE_ROOM).max(0.);
                     if session.navigation_from_below.take() == Some(target) {
                         // Its bottom edge at the bottom of the view, as its
-                        // top edge is at the top going forward.
-                        scroll_y =
-                            scroll_y.max(rect.y + rect.height + PAGE_EDGE_ROOM - viewport_height);
+                        // top edge is at the top going forward, but never
+                        // past the end of the document: a short last page
+                        // ends the view as the wheel's end does.
+                        let end = if plan.total_height > viewport_height {
+                            plan.total_height - viewport_height
+                        } else {
+                            (plan.total_height - viewport_height) / 2.
+                        };
+                        scroll_y = scroll_y
+                            .max(rect.y + rect.height + PAGE_EDGE_ROOM - viewport_height)
+                            .min(end);
                     }
                 }
                 if session.view_state.mode() == PageViewMode::SinglePage && remembered.is_none() {
@@ -30697,6 +30710,7 @@ impl Render for DocumentWorkspace {
                 viewport_cursor_style,
                 viewport_observer,
                 other_pane: false,
+                device_scale: window.scale_factor(),
             },
             cx,
         );
@@ -30735,6 +30749,11 @@ impl Render for DocumentWorkspace {
                     // The viewport meets the toolbar and rails: no frame, and
                     // the scroll bars float over the pages.
                     .bg(cx.theme().secondary)
+                    // The stock resize divider before this panel draws its
+                    // line over the panel's first pixel column: the views
+                    // start after it, so the line never covers a page's
+                    // outline at the left edge.
+                    .pl(px(PANEL_DIVIDER_LINE_WIDTH))
                     .child(
                         gpui::div()
                             .relative()

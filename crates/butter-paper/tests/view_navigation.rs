@@ -1377,6 +1377,144 @@ fn wheel_scrolling_stops_at_the_first_and_last_pages(cx: &mut TestAppContext) {
     );
 }
 
+/// At the ends of the scroll the edge room round the pages is whole at
+/// every zoom, so the current page's outline (2 px) and a dark page's ring
+/// show in full. GPUI rounds a page's top and its height each to a whole
+/// pixel; a page drawn from those can end a pixel past or short of its
+/// layout, which leaves a pixel of the outline under the view's edge.
+#[gpui::test]
+fn the_edge_room_is_whole_at_the_ends_of_the_scroll_at_every_zoom(cx: &mut TestAppContext) {
+    let room = butter_paper::viewer::PAGE_EDGE_ROOM;
+    let mut h = setup(cx, &MIXED_PAGES);
+    let last = MIXED_PAGES.len() as u32 - 1;
+    for zoom in [61.3, 77.7, 93.1, 104.9, 118.3, 133.3, 147.9, 166.7] {
+        h.set_zoom(zoom);
+        for _ in 0..2 {
+            h.wheel(0., -100_000., false);
+        }
+        let end = h.frame();
+        let bottom = f32::from(end.viewport.bottom() - end.page(last).unwrap().bottom());
+        assert!(
+            (bottom - room).abs() < 0.01,
+            "at {zoom}%, the end of the scroll leaves {bottom} px below the last page: {end:?}"
+        );
+        // The widest page, scrolled to its right side.
+        for _ in 0..2 {
+            h.wheel(-100_000., 0., false);
+        }
+        let right = h.frame();
+        if let Some(page) = right
+            .pages
+            .iter()
+            .map(|(_, page)| *page)
+            .filter(|page| page.size.width > right.viewport.size.width)
+            .max_by(|a, b| a.right().cmp(&b.right()))
+        {
+            let side = f32::from(right.viewport.right() - page.right());
+            assert!(
+                (side - room).abs() < 0.01,
+                "at {zoom}%, the right end of the scroll leaves {side} px: {right:?}"
+            );
+        }
+        for _ in 0..2 {
+            h.wheel(100_000., 100_000., false);
+        }
+        let start = h.frame();
+        let top = f32::from(start.page(0).unwrap().top() - start.viewport.top());
+        assert!(
+            (top - room).abs() < 0.01,
+            "at {zoom}%, the start of the scroll leaves {top} px above page 1: {start:?}"
+        );
+    }
+}
+
+/// The viewport meets the chrome round it without going under it: the
+/// toolbar above, the status bar below, and at the left the rail and the
+/// line of the resize divider after it (or after the open sidebar). A line
+/// over the viewport's edge pixels covers the page outline there.
+#[gpui::test]
+fn the_viewport_lies_clear_of_the_bars_the_rail_and_the_divider(cx: &mut TestAppContext) {
+    use butter_paper::document_workspace::DOCUMENT_THUMBNAIL_STRIP_ID;
+    use butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_ID;
+    // The stock divider's line is 1 px wide.
+    const DIVIDER_LINE: f32 = 1.;
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(FitWidth);
+    for sidebar_open in [false, true] {
+        let shown = h.cx.debug_bounds(DOCUMENT_THUMBNAIL_STRIP_ID).is_some();
+        if shown != sidebar_open {
+            h.click("document-left-rail-pages");
+        }
+        let frame = h.frame();
+        let viewport = frame.viewport;
+        let toolbar = h.cx.debug_bounds(VIEWER_TOOLBAR_ID).unwrap();
+        let status = h.cx.debug_bounds("document-status-bar").unwrap();
+        let rail = h.cx.debug_bounds("document-left-rail").unwrap();
+        let divider = if sidebar_open {
+            h.cx.debug_bounds(DOCUMENT_THUMBNAIL_STRIP_ID)
+                .expect("the sidebar is open")
+                .right()
+        } else {
+            assert!(h.cx.debug_bounds(DOCUMENT_THUMBNAIL_STRIP_ID).is_none());
+            rail.right()
+        };
+        assert!(
+            viewport.top() >= toolbar.bottom(),
+            "the viewport goes under the toolbar: {viewport:?} {toolbar:?}"
+        );
+        assert!(
+            viewport.bottom() <= status.top(),
+            "the viewport goes under the status bar: {viewport:?} {status:?}"
+        );
+        assert!(
+            viewport.left() >= divider + px(DIVIDER_LINE),
+            "the divider's line covers the viewport (sidebar open: {sidebar_open}): \
+             {viewport:?}, divider at {divider:?}"
+        );
+        // Fit Width leaves the room at both sides of the page.
+        let page = frame.page(frame.current_page).unwrap();
+        let left = f32::from(page.left() - viewport.left());
+        assert!(
+            left >= butter_paper::viewer::PAGE_EDGE_ROOM - 0.01,
+            "{frame:?}"
+        );
+    }
+}
+
+/// End goes to the end of the document, as the wheel's end does: the last
+/// page's bottom with its edge room at the bottom of the view, never into
+/// the blank space only a pan reaches. Home goes back to the top.
+#[gpui::test]
+fn end_scrolls_to_the_bottom_of_the_last_page(cx: &mut TestAppContext) {
+    let room = butter_paper::viewer::PAGE_EDGE_ROOM;
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    let last = UNIFORM_PAGES.len() as u32 - 1;
+    for fit in [true, false] {
+        if fit {
+            h.action(FitWidth);
+        } else {
+            // Pages shorter than the view.
+            h.set_zoom(50.);
+        }
+        // From the start, and again from the end.
+        for _ in 0..2 {
+            h.action(NavigateEnd);
+            let end = h.frame();
+            assert_eq!(end.current_page, last);
+            let bottom = f32::from(end.viewport.bottom() - end.page(last).unwrap().bottom());
+            assert!(
+                (bottom - room).abs() <= 0.01,
+                "End leaves {bottom} px below the last page (fit width: {fit}): {end:?}"
+            );
+        }
+        h.action(NavigateHome);
+        let home = h.frame();
+        assert_eq!(home.current_page, 0);
+        let top = f32::from(home.page(0).unwrap().top() - home.viewport.top());
+        assert!((top - room).abs() <= 0.01, "Home: {home:?}");
+    }
+}
+
 #[gpui::test]
 fn horizontal_wheel_scrolling_stops_at_the_page_sides(cx: &mut TestAppContext) {
     let mut h = setup(cx, &MIXED_PAGES);

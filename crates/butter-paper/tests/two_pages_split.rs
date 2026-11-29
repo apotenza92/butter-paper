@@ -579,6 +579,19 @@ fn split_view_shows_two_panes_with_their_own_zoom_and_scroll(cx: &mut TestAppCon
     );
     let other_viewport = h.cx.debug_bounds(SPLIT_OTHER_VIEWPORT_ID).unwrap();
     assert!(other_viewport.left() >= right.left() - px(TOLERANCE));
+    // Each view lies inside its pane's ring width, so the active ring never
+    // covers the room left for the page outline.
+    let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+    let inset = px(butter_paper::document_workspace::SPLIT_ACTIVE_RING_WIDTH);
+    for (view, pane) in [(viewport, left), (other_viewport, right)] {
+        assert!(
+            view.left() >= pane.left() + inset - px(0.01)
+                && view.right() <= pane.right() - inset + px(0.01)
+                && view.top() >= pane.top() + inset - px(0.01)
+                && view.bottom() <= pane.bottom() - inset + px(0.01),
+            "the view {view:?} lies inside the ring of {pane:?}"
+        );
+    }
     let other_pages = h.workspace.read_with(h.cx, |workspace, cx| {
         workspace.other_pane_visible_pages(workspace.active_document_id().unwrap(), cx)
     });

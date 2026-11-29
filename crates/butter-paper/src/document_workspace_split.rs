@@ -17,6 +17,10 @@ pub const SPLIT_DIVIDER_ID: &str = "document-split-divider";
 pub const SPLIT_OTHER_VIEWPORT_ID: &str = "document-viewport-other";
 /// The ring round the active pane.
 pub const SPLIT_ACTIVE_RING_ID: &str = "document-split-active-ring";
+
+/// The active pane's ring width. Both panes inset their view by it, so the
+/// ring never covers the room left for the current-page outline.
+pub const SPLIT_ACTIVE_RING_WIDTH: f32 = 2.;
 /// The divider's width, all of it a hit target; its line is drawn in the
 /// middle.
 pub(super) const SPLIT_DIVIDER_WIDTH: f32 = 8.;
@@ -626,6 +630,7 @@ impl DocumentWorkspace {
     fn render_other_pane(
         &mut self,
         document_id: DocumentId,
+        device_scale: f32,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (page_text_overlays, content_sprite) = self.other_pane_edit_overlays(document_id, cx);
@@ -707,6 +712,7 @@ impl DocumentWorkspace {
                 viewport_cursor_style: CursorStyle::Arrow,
                 viewport_observer,
                 other_pane: true,
+                device_scale,
             },
             cx,
         );
@@ -738,7 +744,7 @@ impl DocumentWorkspace {
         let Some((active_side, ratio)) = self.split_view_state(document_id, cx) else {
             return active;
         };
-        let Some(other) = self.render_other_pane(document_id, cx) else {
+        let Some(other) = self.render_other_pane(document_id, window.scale_factor(), cx) else {
             return active;
         };
         let theme = cx.theme();
@@ -749,19 +755,15 @@ impl DocumentWorkspace {
         let left_width = self.split_canvas_bounds.get().map(|bounds| {
             split_left_width(ratio, f32::from(bounds.size.width), SPLIT_DIVIDER_WIDTH)
         });
-        let ring_element = gpui::div()
-            .id(SPLIT_ACTIVE_RING_ID)
-            .debug_selector(|| SPLIT_ACTIVE_RING_ID.into())
-            .absolute()
-            .inset_0()
-            .border_2()
-            .border_color(ring.opacity(0.7));
-        let active = gpui::div()
-            .relative()
-            .size_full()
-            .child(active)
-            .child(ring_element)
-            .into_any_element();
+        let ring_element = move || {
+            gpui::div()
+                .id(SPLIT_ACTIVE_RING_ID)
+                .debug_selector(|| SPLIT_ACTIVE_RING_ID.into())
+                .absolute()
+                .inset_0()
+                .border(px(SPLIT_ACTIVE_RING_WIDTH))
+                .border_color(ring.opacity(0.7))
+        };
         let (left, right) = match active_side {
             PaneSide::Left => (active, other),
             PaneSide::Right => (other, active),
@@ -780,6 +782,9 @@ impl DocumentWorkspace {
                     None => pane.flex_none().w(gpui::relative(ratio)),
                 })
                 .when(side == PaneSide::Right, |pane| pane.flex_1())
+                // The view sits inside the ring's width, so the ring lies
+                // round it, not over it.
+                .p(px(SPLIT_ACTIVE_RING_WIDTH))
                 .when(side == other_side, |pane| {
                     // A press in the other pane makes it active and does
                     // nothing else.
@@ -795,6 +800,7 @@ impl DocumentWorkspace {
                     ))
                 })
                 .child(content)
+                .when(side == active_side, |pane| pane.child(ring_element()))
         };
         let bounds_cell = self.split_canvas_bounds.clone();
         let divider = gpui::div()
