@@ -38225,7 +38225,7 @@ fn native_file_authority_opens_multiple_pdfs_and_rejects_a_stale_save_target(
             560.,
             cx,
         )),
-        Some(163.3),
+        Some(162.7),
     );
     assert_eq!(
         workspace.read_with(cx, |workspace, cx| workspace.fit_zoom_percent(
@@ -38235,7 +38235,7 @@ fn native_file_authority_opens_multiple_pdfs_and_rejects_a_stale_save_target(
             560.,
             cx,
         )),
-        Some(70.7),
+        Some(70.2),
     );
     assert_eq!(
         save_as_prompt_spec(std::path::Path::new("first-native.pdf")),

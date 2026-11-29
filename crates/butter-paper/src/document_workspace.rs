@@ -294,7 +294,7 @@ use crate::{
         RelationshipSnapGuide, SemanticSnapDecision, SemanticSnapGuideType, SemanticSnapRole,
         SemanticSnapSettings, SemanticSnapSource, SemanticSnapTarget,
     },
-    viewer::{PageLayout, TileRequest},
+    viewer::{PAGE_EDGE_ROOM, PageLayout, TileRequest, scroll_into_view_across},
 };
 use gpui::{
     Anchor, App, AppContext as _, BorderStyle, Bounds, ClickEvent, ContentMask, Context,
@@ -3212,6 +3212,8 @@ pub struct DocumentWorkspace {
     view_motion: Option<view_motion::ViewMotion>,
     /// Set while a view motion's command runs, so it runs at once.
     finishing_view_motion: bool,
+    /// How many view motions have started, for tests.
+    view_motions_started: usize,
     /// The page whose picture is turning into a new orientation.
     page_turn: Option<page_turn::PageTurn>,
     /// The page whose markups fade back in after it turned, from when.
@@ -5178,6 +5180,7 @@ impl DocumentWorkspace {
             right_rail_actions_open: false,
             view_motion: None,
             finishing_view_motion: false,
+            view_motions_started: 0,
             page_turn: None,
             markups_return: None,
             selection_shown: None,
@@ -12693,9 +12696,15 @@ impl DocumentWorkspace {
         let Some(document_id) = self.active_ready_document_id(cx) else {
             return;
         };
+        // A zoom still moving steps on from where it ends.
         let Some(zoom) = self
-            .document_view_state(document_id, cx)
-            .map(|state| f64::from(state.zoom_percent()) / 100.)
+            .view_motion_target(document_id)
+            .map(|(zoom, _)| zoom)
+            .or_else(|| {
+                self.document_view_state(document_id, cx)
+                    .map(|state| state.zoom_percent())
+            })
+            .map(|zoom| f64::from(zoom) / 100.)
         else {
             return;
         };
@@ -12709,9 +12718,12 @@ impl DocumentWorkspace {
         }
     }
 
+    /// View ▸ Cover Page Alone: Two Pages view's option, which the menus
+    /// disable in the other views (their keyboard can still send it).
     fn toggle_active_cover_alone(&mut self, cx: &mut Context<Self>) {
         if let Some(document_id) = self.active_ready_document_id(cx)
             && let Some(state) = self.document_view_state(document_id, cx)
+            && state.mode() == PageViewMode::TwoPages
         {
             self.set_cover_alone(document_id, !state.cover_alone(), cx);
         }
@@ -12864,6 +12876,9 @@ impl DocumentWorkspace {
         let state = self
             .active_ready_document_id(cx)
             .and_then(|document_id| self.document_view_state(document_id, cx));
+        let motion_target = self
+            .active_ready_document_id(cx)
+            .and_then(|document_id| self.view_motion_target(document_id));
         let edit_pdf = self
             .active_ready_document_id(cx)
             .map(|document_id| self.content_edit_mode(document_id));
@@ -12902,10 +12917,24 @@ impl DocumentWorkspace {
                 toolbar.set_disabled(true, cx);
                 return;
             };
-            let fit_preset = match state.zoom_preset() {
-                ViewerZoomPreset::Manual => None,
-                ViewerZoomPreset::FitWidth => Some(FitPreset::Width),
-                ViewerZoomPreset::FitPage => Some(FitPreset::Page),
+            // While the view moves, the toolbar shows where it ends, so a
+            // fit stays selected and Zoom In steps from the end.
+            let (fit_preset, zoom_percent) = match motion_target {
+                Some((zoom, preset)) => (
+                    preset.map(|preset| match preset {
+                        ViewerFitPreset::Width => FitPreset::Width,
+                        ViewerFitPreset::Page => FitPreset::Page,
+                    }),
+                    zoom,
+                ),
+                None => (
+                    match state.zoom_preset() {
+                        ViewerZoomPreset::Manual => None,
+                        ViewerZoomPreset::FitWidth => Some(FitPreset::Width),
+                        ViewerZoomPreset::FitPage => Some(FitPreset::Page),
+                    },
+                    state.zoom_percent(),
+                ),
             };
             toolbar.sync_two_pages(
                 state.wheel_behavior(PageViewMode::TwoPages),
@@ -12917,7 +12946,7 @@ impl DocumentWorkspace {
                 fit_preset,
                 state.wheel_behavior(PageViewMode::Continuous),
                 state.wheel_behavior(PageViewMode::SinglePage),
-                f64::from(state.zoom_percent()) / 100.,
+                f64::from(zoom_percent) / 100.,
                 false,
                 cx,
             );
@@ -12987,8 +13016,28 @@ impl DocumentWorkspace {
             }
         });
         match refit {
-            Some(preset) => self.apply_fit_preset_now(document_id, &session, preset, cx),
-            None => self.replan_viewport_now(document_id, cx),
+            // The view shows the new layout at once, holding the page in
+            // view, and moves to the new fit as a fit command does. A Fit
+            // Width refit keeps the page point at the top of the view in
+            // place, as after a resize, and Fit Page the one at the centre.
+            Some(preset) => {
+                self.replan_viewport_now(document_id, cx);
+                if !self.begin_view_motion(
+                    document_id,
+                    view_motion::ViewMotionEnd::Refit(preset),
+                    cx,
+                ) {
+                    let held = (preset == ViewerFitPreset::Width)
+                        .then(|| session.read(cx).viewport_top_anchor())
+                        .flatten();
+                    self.apply_fit_preset_now_holding(document_id, &session, preset, held, cx);
+                }
+            }
+            None => {
+                self.replan_viewport_now(document_id, cx);
+                // A zoom or fit still moving ends in the new view.
+                self.retarget_view_motion(document_id, cx);
+            }
         }
         cx.notify();
         true
@@ -13018,10 +13067,23 @@ impl DocumentWorkspace {
         preset: ViewerFitPreset,
         cx: &mut Context<Self>,
     ) {
+        self.apply_fit_preset_now_holding(document_id, session, preset, None, cx);
+    }
+
+    /// Fits the current page at once, keeping the page point `held` in
+    /// place (the one at the view centre when `None`), framing it.
+    fn apply_fit_preset_now_holding(
+        &mut self,
+        document_id: DocumentId,
+        session: &Entity<NativeDocumentSession>,
+        preset: ViewerFitPreset,
+        held: Option<crate::zoom_anchor::ZoomAnchor>,
+        cx: &mut Context<Self>,
+    ) {
         session.update(cx, |session, cx| {
             // A plan cancelled by a mode change in the same gesture has no
             // anchor to give; keep the one that change recorded.
-            if let Some(anchor) = session.viewport_centre_anchor() {
+            if let Some(anchor) = held.or_else(|| session.viewport_centre_anchor()) {
                 session.pending_zoom_anchor = Some(anchor);
             }
             session.pending_page_frame = Some((session.current_page, preset));
@@ -13117,6 +13179,9 @@ impl DocumentWorkspace {
         if session.read(cx).view_state.cover_alone() == cover_alone {
             return false;
         }
+        // The pairs move under the view: a zoom or fit still moving ends
+        // first, so the change starts from its end.
+        self.finish_view_motion(document_id, cx);
         let preset = session.update(cx, |session, cx| {
             if session.viewer.plan_snapshot().is_some() {
                 session.pending_navigation_scroll = Some(session.current_page);
@@ -13603,6 +13668,8 @@ impl DocumentWorkspace {
         let Some(document_id) = self.active_document_id else {
             return;
         };
+        // A key moves on from where a zoom or fit still moving ends.
+        self.finish_view_motion(document_id, cx);
         let Some(session) = self.session(document_id, cx).cloned() else {
             return;
         };
@@ -13802,11 +13869,14 @@ impl DocumentWorkspace {
                     scroll_y = remembered_y
                         .clamp(-margin_y, plan.total_height - viewport_height + margin_y);
                 } else {
-                    scroll_y = rect.y.max(0.);
+                    // Its top edge, with the edge room for its outline, at
+                    // the top of the view.
+                    scroll_y = (rect.y - PAGE_EDGE_ROOM).max(0.);
                     if session.navigation_from_below.take() == Some(target) {
                         // Its bottom edge at the bottom of the view, as its
                         // top edge is at the top going forward.
-                        scroll_y = scroll_y.max(rect.y + rect.height - viewport_height);
+                        scroll_y =
+                            scroll_y.max(rect.y + rect.height + PAGE_EDGE_ROOM - viewport_height);
                     }
                 }
                 if session.view_state.mode() == PageViewMode::SinglePage && remembered.is_none() {
@@ -13824,19 +13894,15 @@ impl DocumentWorkspace {
                     scroll_y = within(scroll_y, plan.total_height, viewport_height);
                 }
                 if cad_layout.is_some() {
-                    scroll_x = layout.logical_rect.x.max(0.);
+                    scroll_x = (layout.logical_rect.x - PAGE_EDGE_ROOM).max(0.);
                 }
                 if keep_target && session.view_state.mode() != PageViewMode::TwoPages {
                     picked_target = Some(target);
                 }
                 if session.view_state.mode() == PageViewMode::TwoPages {
                     // The row comes to the top; a page off the view across
-                    // comes into it.
-                    if rect.x < scroll_x || rect.width > viewport_width {
-                        scroll_x = rect.x;
-                    } else if rect.x + rect.width > scroll_x + viewport_width {
-                        scroll_x = rect.x + rect.width - viewport_width;
-                    }
+                    // comes into it, with its edge room.
+                    scroll_x = scroll_into_view_across(rect, scroll_x, viewport_width);
                     // The page gone to stays current, though the view centre
                     // may be on its neighbour, until the view scrolls.
                     picked_target = Some(target);
@@ -13871,18 +13937,9 @@ impl DocumentWorkspace {
                 }
                 // Zooming out about the view centre can leave the view above
                 // the first page (or below the last): a refit stays on the
-                // pages and their margins, centred when they fit.
-                // Fit Page in Two Pages keeps the row's paper edges in view,
-                // the first and last rows too.
-                let edge = if preset == ViewerFitPreset::Page
-                    && session.view_state.mode() == PageViewMode::TwoPages
-                {
-                    crate::native_document_view_state::FIT_PAGE_EDGE_ROOM
-                } else {
-                    0.
-                };
+                // pages and their edge room, centred when they fit.
                 scroll_y = if plan.total_height > viewport_height {
-                    scroll_y.clamp(-edge, plan.total_height - viewport_height + edge)
+                    scroll_y.clamp(0., plan.total_height - viewport_height)
                 } else {
                     (plan.total_height - viewport_height) / 2.
                 };
@@ -14754,6 +14811,9 @@ impl DocumentWorkspace {
     }
 
     fn navigate_async(&mut self, document_id: DocumentId, page_index: u32, cx: &mut Context<Self>) {
+        // A zoom or fit still moving ends first: its frames hold the page
+        // it started on, which would pull the view back from the new one.
+        self.finish_view_motion(document_id, cx);
         self.turn_single_page_view(document_id, page_index, cx);
         // One render at a time, so flicking through pages shows each render
         // as it arrives and ends on the last page asked for, rather than

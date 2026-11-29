@@ -3682,3 +3682,81 @@ fn toolbar_undo_and_redo_act_on_typing_in_the_open_paragraph(cx: &mut TestAppCon
             .is_empty()
     }));
 }
+
+/// Typing in the open paragraph undoes a word at a time, with the space
+/// after it, as a word processor does; an arrow key starts a new step, and
+/// a run of Backspace presses is one step. Toolbar Undo and Redo use them.
+#[gpui::test]
+fn undo_in_the_open_paragraph_takes_back_a_word_or_a_run_at_a_time(cx: &mut TestAppContext) {
+    use butter_paper::viewer_toolbar_strip::{VIEWER_REDO_ID, VIEWER_UNDO_ID};
+    let layer = text_page(
+        b"/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (The quick brown fox) Tj ET EMC",
+        lopdf::Dictionary::new(),
+    );
+    let space = PageCoordinateSpace::new(
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        Rotation::Degrees0,
+        1.,
+    )
+    .unwrap();
+    let (workspace, document_id, _shown, cx) =
+        edit_pdf_content_workspace(cx, layer, space, PageRotation::Degrees0, false);
+    let text = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| workspace.page_text_editing_text(cx))
+            .expect("the paragraph is open")
+    };
+    let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = cx.debug_bounds(id).unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        cx.run_until_parked();
+    };
+    // Just after "The".
+    click_page_point(
+        cx,
+        document_id,
+        space,
+        Rotation::Degrees0,
+        (72. + 12. * 1.723 + 0.3, 704.),
+    );
+    cx.simulate_keystrokes("space o n e space t w o");
+    assert_eq!(text(cx), "The one two quick brown fox");
+    // The steps are " " (after the word "The"), "one " and "two".
+    click(cx, VIEWER_UNDO_ID);
+    assert_eq!(
+        text(cx),
+        "The one  quick brown fox",
+        "Undo takes back \"two\""
+    );
+    click(cx, VIEWER_UNDO_ID);
+    assert_eq!(text(cx), "The  quick brown fox", "then \"one \"");
+    click(cx, VIEWER_UNDO_ID);
+    assert_eq!(text(cx), "The quick brown fox");
+    for _ in 0..3 {
+        click(cx, VIEWER_REDO_ID);
+    }
+    assert_eq!(text(cx), "The one two quick brown fox");
+
+    // An arrow key between two runs of typing makes two steps.
+    cx.simulate_keystrokes("a b left right c d");
+    assert_eq!(text(cx), "The one twoabcd quick brown fox");
+    click(cx, VIEWER_UNDO_ID);
+    assert_eq!(text(cx), "The one twoab quick brown fox");
+    click(cx, VIEWER_UNDO_ID);
+    assert_eq!(text(cx), "The one two quick brown fox");
+
+    // A run of Backspace presses is one step for each word.
+    cx.simulate_keystrokes("backspace backspace backspace backspace backspace");
+    assert_eq!(text(cx), "The on quick brown fox");
+    click(cx, VIEWER_UNDO_ID);
+    assert_eq!(
+        text(cx),
+        "The one  quick brown fox",
+        "the space starts a step"
+    );
+    click(cx, VIEWER_UNDO_ID);
+    assert_eq!(text(cx), "The one two quick brown fox");
+}

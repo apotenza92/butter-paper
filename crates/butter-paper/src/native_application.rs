@@ -311,9 +311,11 @@ pub fn page_view_items(state: NativeApplicationMenuState) -> Vec<MenuItem> {
         MenuItem::action("Two Pages View", TwoPagesView)
             .checked(state.two_pages_view_checked)
             .disabled(!state.document_ready),
+        // Two Pages view's option: disabled in the other views, where it
+        // keeps its value.
         MenuItem::action("Cover Page Alone", ToggleCoverPageAlone)
             .checked(state.cover_page_alone_checked)
-            .disabled(!state.document_ready),
+            .disabled(!state.document_ready || !state.two_pages_view_checked),
         MenuItem::separator(),
         MenuItem::action("Split View", ToggleSplitView)
             .checked(state.split_view_checked)

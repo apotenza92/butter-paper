@@ -551,6 +551,9 @@ pub(crate) struct SplitView {
     pub(crate) active: PaneSide,
     /// The left pane's share of the canvas width, from 0 to 1.
     pub(crate) ratio: f32,
+    /// Where the other pane left the Page Thumbnails list, if it was
+    /// ever active: it goes back there when that pane is active again.
+    pub(crate) other_thumbnail_scroll: Option<gpui::Point<gpui::Pixels>>,
 }
 
 /// The left pane's width for a `ratio` of a canvas `width` wide with a
@@ -864,6 +867,7 @@ impl NativeDocumentSession {
             other,
             active: PaneSide::Left,
             ratio: 0.5,
+            other_thumbnail_scroll: None,
         });
     }
 

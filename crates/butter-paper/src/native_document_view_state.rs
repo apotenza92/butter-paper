@@ -36,11 +36,6 @@ impl PartialEq for RestartZoom {
 
 impl Eq for RestartZoom {}
 
-/// The room Fit Page in Two Pages view leaves on each side of the row, in
-/// pixels: the current page's outline (2 px outside the paper) and a dark
-/// page's 1 px ring stay in view.
-pub const FIT_PAGE_EDGE_ROOM: f32 = 2.;
-
 /// The most pages whose Single Page view one document remembers. The oldest
 /// visit is forgotten first.
 pub const MAX_REMEMBERED_PAGE_VIEWS: usize = 100;
@@ -680,20 +675,8 @@ impl NativeDocumentViewState {
             ViewerZoomPreset::FitWidth => ViewerFitPreset::Width,
             ViewerZoomPreset::FitPage => ViewerFitPreset::Page,
         };
-        // Fit Page in Two Pages keeps the row's paper edges in view: the
-        // current page's outline and a dark page's ring lie outside them.
-        let room = if self.mode == PageViewMode::TwoPages && preset == ViewerFitPreset::Page {
-            2. * FIT_PAGE_EDGE_ROOM
-        } else {
-            0.
-        };
-        self.zoom_percent = resolve_fit_zoom_percent(
-            preset,
-            (width - room).max(1.),
-            (height - room).max(1.),
-            page_size.0,
-            page_size.1,
-        );
+        self.zoom_percent =
+            resolve_fit_zoom_percent(preset, width, height, page_size.0, page_size.1);
     }
 
     /// Scroll is negative while the viewport is panned past the first page.
@@ -937,12 +920,12 @@ mod tests {
     fn fit_resize_manual_zoom_and_per_mode_wheel_settings_are_retained() {
         let mut view = NativeDocumentViewState::default();
         view.update_viewport(1_000., 560., (612., 792.));
-        assert_eq!(view.zoom_percent(), 163.3);
+        assert_eq!(view.zoom_percent(), 162.7);
         view.set_fit_preset(ViewerFitPreset::Page);
         view.update_viewport(1_000., 560., (612., 792.));
-        assert_eq!(view.zoom_percent(), 70.7);
+        assert_eq!(view.zoom_percent(), 70.2);
         view.update_viewport(840., 560., (612., 792.));
-        assert_eq!(view.zoom_percent(), 70.7);
+        assert_eq!(view.zoom_percent(), 70.2);
         view.set_manual_zoom(125.);
         view.update_viewport(400., 300., (612., 792.));
         assert_eq!(view.zoom_percent(), 125.);
@@ -1364,18 +1347,18 @@ mod tests {
             Some((-10., 0.))
         );
         assert_eq!(view.zoom_preset(), ViewerZoomPreset::FitPage);
-        assert_eq!(view.zoom_percent(), 75.7);
+        assert_eq!(view.zoom_percent(), 75.2);
         // A fit in force fits a page not seen before to its own size.
         assert_eq!(
             view.enter_page(2, Some(((1_000., 600.), (1_224., 792.)))),
             None
         );
-        assert_eq!(view.zoom_percent(), 75.7);
+        assert_eq!(view.zoom_percent(), 75.2);
         assert_eq!(
             view.enter_page(3, Some(((1_000., 600.), (2_448., 792.)))),
             None
         );
-        assert_eq!(view.zoom_percent(), 40.8);
+        assert_eq!(view.zoom_percent(), 40.6);
         // Choosing a fit forgets the page's view.
         view.forget_page_view(1);
         assert_eq!(remembered(&view, 1), None);

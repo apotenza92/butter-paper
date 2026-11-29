@@ -1,6 +1,7 @@
 use gpui::{
-    ClickEvent, Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, prelude::FluentBuilder as _,
+    ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Selectable as _,
@@ -17,6 +18,49 @@ pub const SINGLE_PAGE_SPLIT_ID: &str = "single-page-view-split";
 pub const SINGLE_PAGE_PRIMARY_ID: &str = "single-page-view-primary";
 pub const TWO_PAGES_SPLIT_ID: &str = "two-pages-view-split";
 pub const TWO_PAGES_PRIMARY_ID: &str = "two-pages-view-primary";
+/// The label of the indented "Cover page alone" item in a View menu.
+pub const COVER_ALONE_SUB_OPTION_ID: &str = "cover-page-alone-sub-option";
+
+/// "Cover page alone", Two Pages view's option, as a menu item that turns it
+/// on or off on `control`. It is disabled unless Two Pages is the view
+/// (`enabled`): the setting keeps its value and applies again in Two Pages.
+/// `indented` shows it as a sub-option under the menu's Two Pages View item.
+/// GPUI Component's menus have no indent, so that form is a stock element
+/// item: it keeps the keyboard selection, the check mark and the name.
+pub(crate) fn cover_alone_menu_item(
+    control: Entity<PageViewControl>,
+    cover_alone: bool,
+    enabled: bool,
+    indented: bool,
+) -> PopupMenuItem {
+    const LABEL: &str = "Cover page alone";
+    let item = if indented {
+        PopupMenuItem::element(|_, _| {
+            div()
+                .id(COVER_ALONE_SUB_OPTION_ID)
+                .debug_selector(|| COVER_ALONE_SUB_OPTION_ID.into())
+                .role(gpui::accesskit::Role::Label)
+                .aria_label(LABEL)
+                .flex_1()
+                // The width of a menu's icon column, as a sub-option.
+                .pl(px(16.))
+                .child(LABEL)
+        })
+    } else {
+        PopupMenuItem::new(LABEL)
+    };
+    item.checked(cover_alone)
+        .disabled(!enabled)
+        .on_click(move |_, _, cx| {
+            // The menu's keyboard confirm runs a disabled item's handler too.
+            if !enabled {
+                return;
+            }
+            control.update(cx, |control, cx| {
+                control.set_cover_alone(!cover_alone, cx);
+            });
+        })
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PageViewMode {
@@ -345,15 +389,13 @@ impl Render for PageViewControl {
                         let cover_control = cover_control.clone();
                         menu.check_side(gpui_component::Side::Right)
                             .when(mode == PageViewMode::TwoPages, |menu| {
-                                menu.item(
-                                    PopupMenuItem::new("Cover page alone")
-                                        .checked(cover_alone)
-                                        .on_click(move |_, _, cx| {
-                                            cover_control.update(cx, |control, cx| {
-                                                control.set_cover_alone(!cover_alone, cx);
-                                            });
-                                        }),
-                                )
+                                // Disabled until Two Pages is the view.
+                                menu.item(cover_alone_menu_item(
+                                    cover_control,
+                                    cover_alone,
+                                    selected,
+                                    false,
+                                ))
                                 .separator()
                             })
                             .label("Mouse wheel")

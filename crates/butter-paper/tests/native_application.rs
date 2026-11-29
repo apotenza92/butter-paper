@@ -261,7 +261,10 @@ fn native_application_menu_uses_document_actions_and_never_exposes_raw_quit() {
         action.as_any().is::<ToggleSplitView>()
     });
     assert!(!item(view, "Two Pages View").is_checked());
+    // Out of Two Pages view, Cover Page Alone is disabled and keeps its value.
     assert!(item(view, "Cover Page Alone").is_checked());
+    assert!(item(view, "Cover Page Alone").is_disabled());
+    assert!(!item(view, "Two Pages View").is_disabled());
     assert!(item(view, "Split View").is_checked());
 
     let disabled = build_native_application_menus(NativeApplicationMenuState::default());
@@ -3945,11 +3948,29 @@ fn both_view_menus_list_the_same_page_view_items() {
     ];
     assert_eq!(view_items(&native), expected);
     assert_eq!(view_items(&in_window), expected);
+    // In Continuous view, both menus disable it.
+    let continuous = NativeApplicationMenuState {
+        continuous_view_checked: true,
+        two_pages_view_checked: false,
+        ..state
+    };
+    for menus in [
+        build_native_application_menus_with_shell(continuous, shell),
+        build_in_window_application_menus(continuous, shell),
+    ] {
+        let view = menu(&menus, "View");
+        assert!(item(view, "Cover Page Alone").is_disabled());
+        assert!(item(view, "Cover Page Alone").is_checked());
+    }
     for menus in [&native, &in_window] {
         let view = menu(menus, "View");
         assert!(!item(view, "Continuous View").is_checked());
         assert!(item(view, "Two Pages View").is_checked());
         assert!(item(view, "Cover Page Alone").is_checked());
+        assert!(
+            !item(view, "Cover Page Alone").is_disabled(),
+            "Cover Page Alone is enabled in Two Pages view"
+        );
         assert!(item(view, "Split View").is_checked());
         assert_action(item(view, "Two Pages View"), |action| {
             action.as_any().is::<TwoPagesView>()

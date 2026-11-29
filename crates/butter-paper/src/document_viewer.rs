@@ -119,6 +119,13 @@ pub fn resolve_fit_zoom_percent(
     {
         return 6.25;
     }
+    // The layout leaves its edge room on each side of the pages: a fit
+    // never cuts the current page's outline or a dark page's ring.
+    let room = 2. * crate::viewer::PAGE_EDGE_ROOM;
+    let (viewport_width, viewport_height) = (
+        (viewport_width - room).max(1.),
+        (viewport_height - room).max(1.),
+    );
     let fit_width = viewport_width / page_width.max(1.);
     let raw = match preset {
         ViewerFitPreset::Width => fit_width,
@@ -1784,18 +1791,19 @@ mod tests {
 
     #[test]
     fn fits_fill_the_view_to_a_tenth_of_a_percent() {
-        // The pages meet the viewport's edges, so a fit is the view over the
+        // A fit is the view less its edge room on both sides, over the
         // page, rounded down.
+        let room = 2. * crate::viewer::PAGE_EDGE_ROOM;
         assert_eq!(
             resolve_fit_zoom_percent(ViewerFitPreset::Width, 1_000., 560., 612., 792.),
-            163.3
+            162.7
         );
         assert_eq!(
             resolve_fit_zoom_percent(ViewerFitPreset::Page, 1_000., 560., 612., 792.),
-            70.7
+            70.2
         );
         assert_eq!(
-            resolve_fit_zoom_percent(ViewerFitPreset::Width, 612., 560., 612., 792.),
+            resolve_fit_zoom_percent(ViewerFitPreset::Width, 612. + room, 560., 612., 792.),
             100.
         );
         assert_eq!(

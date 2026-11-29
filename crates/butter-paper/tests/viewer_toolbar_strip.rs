@@ -2416,3 +2416,98 @@ fn the_view_menu_holds_every_view_cover_and_split_view(cx: &mut TestAppContext) 
             .read_with(cx, |control, _| control.is_selected())
     );
 }
+
+/// Two Pages view's "Cover page alone" is disabled in Two Pages View's ▾
+/// menu and in the narrow View menu, where it sits indented under Two Pages
+/// View, until Two Pages is the view. It keeps its value while disabled, and
+/// the keyboard reaches it when it is enabled.
+#[gpui::test]
+fn cover_page_alone_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppContext) {
+    use butter_paper::page_view_control::{COVER_ALONE_SUB_OPTION_ID, TWO_PAGES_SPLIT_ID};
+    use butter_paper::viewer_toolbar_strip::VIEWER_PAGE_VIEW_MENU_ID;
+    let (cx, entities) = open_harness(cx);
+    let two_pages = entities.two_pages.clone();
+    let cover = |cx: &mut gpui::VisualTestContext| {
+        two_pages.read_with(cx, |control, _| control.cover_alone())
+    };
+    let settle = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let open_two_pages_menu = |cx: &mut gpui::VisualTestContext| {
+        let split = bounds(cx, TWO_PAGES_SPLIT_ID);
+        cx.simulate_click(
+            point(split.right() - px(10.), split.center().y),
+            Modifiers::default(),
+        );
+        settle(cx);
+    };
+
+    // Continuous is the view: Down and Enter reach the first item, which is
+    // disabled, so the option does not change.
+    open_two_pages_menu(cx);
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert!(!cover(cx), "the disabled item does not turn the option on");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // In Two Pages view the keyboard turns it on.
+    entities
+        .two_pages
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+    open_two_pages_menu(cx);
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert!(cover(cx), "Down and Enter choose Cover page alone");
+
+    // Back in Continuous view it keeps its value and is disabled again.
+    entities
+        .continuous
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+    open_two_pages_menu(cx);
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert!(cover(cx), "the disabled option keeps its value");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // The narrow View menu: under Two Pages View, disabled in Continuous.
+    let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
+    lay_out_at(cx, &entities, narrowest);
+    click_target(cx, VIEWER_PAGE_VIEW_MENU_ID);
+    settle(cx);
+    let sub_option = bounds(cx, COVER_ALONE_SUB_OPTION_ID);
+    cx.simulate_click(sub_option.center(), Modifiers::default());
+    settle(cx);
+    assert!(cover(cx), "a click on the disabled sub-option does nothing");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // In Two Pages view the fourth item, after the three views, is the
+    // sub-option, and Enter turns the option off.
+    entities
+        .two_pages
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+    click_target(cx, VIEWER_PAGE_VIEW_MENU_ID);
+    settle(cx);
+    let tree = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .unwrap_or_default();
+    if !tree.is_empty() {
+        assert!(tree.contains("Cover page alone"), "the sub-option is named");
+    }
+    cx.simulate_keystrokes("down down down down enter");
+    settle(cx);
+    assert!(!cover(cx), "Enter on the sub-option turns the option off");
+    assert_eq!(
+        entities
+            .toolbar
+            .read_with(cx, |toolbar, _| toolbar.page_view_mode()),
+        PageViewMode::TwoPages,
+        "the view stays Two Pages"
+    );
+}

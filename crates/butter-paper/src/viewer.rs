@@ -5,6 +5,22 @@ use std::collections::{HashMap, VecDeque};
 
 const BYTES_PER_PIXEL: usize = 4;
 
+/// The width of the current page's outline, drawn just outside the paper.
+pub const PAGE_OUTLINE_WIDTH: f32 = 2.;
+
+/// The width of the ring just outside a dark page, which sets it apart from
+/// the dark viewport.
+pub const DARK_PAGE_RING_WIDTH: f32 = 1.;
+
+/// The room the layout leaves on all four sides of the pages, in pixels, so
+/// the current page's outline and a dark page's ring show in full at each
+/// edge of the view. A fit fits the view less this room on both sides.
+pub const PAGE_EDGE_ROOM: f32 = if PAGE_OUTLINE_WIDTH > DARK_PAGE_RING_WIDTH {
+    PAGE_OUTLINE_WIDTH
+} else {
+    DARK_PAGE_RING_WIDTH
+};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -637,7 +653,48 @@ pub fn two_page_row_size(
     })
 }
 
+/// The scroll across that brings `rect` into a view `viewport` wide with its
+/// edge room on both sides: `scroll_x` while it shows, else the nearer edge.
+/// A page wider than the view shows from its left edge.
+pub fn scroll_into_view_across(rect: Rect, scroll_x: f32, viewport: f32) -> f32 {
+    let left = rect.x - PAGE_EDGE_ROOM;
+    let right = rect.x + rect.width + PAGE_EDGE_ROOM;
+    if left < scroll_x || right - left > viewport {
+        left
+    } else if right > scroll_x + viewport {
+        right - viewport
+    } else {
+        scroll_x
+    }
+}
+
+/// The pages laid out with [`PAGE_EDGE_ROOM`] round them: the content is
+/// that room wider and taller on each side, so the scroll limits include it.
 fn build_page_layouts(
+    pages: &[PageGeometry],
+    zoom: f32,
+    device_scale: f32,
+    gap: f32,
+    viewport_width: f32,
+    layout_mode: RenderLayout,
+) -> (Vec<PageLayout>, f32, f32) {
+    let room = PAGE_EDGE_ROOM;
+    let (mut layouts, width, height) = build_page_layouts_without_room(
+        pages,
+        zoom,
+        device_scale,
+        gap,
+        (viewport_width - 2. * room).max(0.),
+        layout_mode,
+    );
+    for layout in &mut layouts {
+        layout.logical_rect.x += room;
+        layout.logical_rect.y += room;
+    }
+    (layouts, width + 2. * room, height + 2. * room)
+}
+
+fn build_page_layouts_without_room(
     pages: &[PageGeometry],
     zoom: f32,
     device_scale: f32,
@@ -651,8 +708,8 @@ fn build_page_layouts(
                 .iter()
                 .map(|page| finite_positive(page.width_points, 1.0) * zoom)
                 .fold(0.0, f32::max);
-            // The pages meet the viewport's edges; only the space between
-            // them is a gap.
+            // The pages meet the edges of the view less its edge room; only
+            // the space between them is a gap.
             let total_width = viewport_width.max(widest_page);
             let mut layouts = Vec::with_capacity(pages.len());
             let mut page_y = 0.0;
@@ -957,20 +1014,22 @@ mod tests {
         assert_eq!(two_page_row(2, true, 4), (3, None));
 
         // Five letter pages in a 1,400 pt view: pairs side by side, the
-        // last alone and centred, every row centred, rows 24 pt apart.
+        // last alone and centred, every row centred, rows 24 pt apart, the
+        // edge room above and below.
+        const R: f32 = PAGE_EDGE_ROOM;
         let letter = (612., 792.);
         let (layouts, width, height) = two_pages(&[letter; 5], false, 1_400.);
         assert_eq!(width, 1_400.);
-        assert_eq!(height, 792. * 3. + 48.);
+        assert_eq!(height, 792. * 3. + 48. + 2. * R);
         let left = (1_400. - 1_248.) / 2.;
         assert_eq!(
             rects(&layouts),
             [
-                (0, left, 0., 612., 792.),
-                (1, left + 636., 0., 612., 792.),
-                (2, left, 816., 612., 792.),
-                (3, left + 636., 816., 612., 792.),
-                (4, (1_400. - 612.) / 2., 1_632., 612., 792.),
+                (0, left, R, 612., 792.),
+                (1, left + 636., R, 612., 792.),
+                (2, left, R + 816., 612., 792.),
+                (3, left + 636., R + 816., 612., 792.),
+                (4, (1_400. - 612.) / 2., R + 1_632., 612., 792.),
             ]
         );
         assert_eq!(
@@ -984,14 +1043,14 @@ mod tests {
         // With the cover alone: page 1 alone and centred, then 2–3, then
         // 4 alone and centred.
         let (layouts, _, height) = two_pages(&[letter; 4], true, 1_400.);
-        assert_eq!(height, 792. * 3. + 48.);
+        assert_eq!(height, 792. * 3. + 48. + 2. * R);
         assert_eq!(
             rects(&layouts),
             [
-                (0, (1_400. - 612.) / 2., 0., 612., 792.),
-                (1, left, 816., 612., 792.),
-                (2, left + 636., 816., 612., 792.),
-                (3, (1_400. - 612.) / 2., 1_632., 612., 792.),
+                (0, (1_400. - 612.) / 2., R, 612., 792.),
+                (1, left, R + 816., 612., 792.),
+                (2, left + 636., R + 816., 612., 792.),
+                (3, (1_400. - 612.) / 2., R + 1_632., 612., 792.),
             ]
         );
     }
@@ -1000,21 +1059,22 @@ mod tests {
     fn two_pages_of_mixed_sizes_meet_at_their_tops_in_a_centred_row() {
         // A letter page beside a tabloid landscape, then a turned page
         // (its rotated size) beside a letter page, in a view narrower than
-        // the widest row: the content widens to that row.
+        // the widest row: the content widens to that row and its edge room.
+        const R: f32 = PAGE_EDGE_ROOM;
         let (layouts, width, height) = two_pages(
             &[(612., 792.), (1_224., 792.), (792., 612.), (612., 792.)],
             false,
             1_000.,
         );
-        assert_eq!(width, 612. + 24. + 1_224.);
-        assert_eq!(height, 792. + 24. + 792.);
+        assert_eq!(width, 612. + 24. + 1_224. + 2. * R);
+        assert_eq!(height, 792. + 24. + 792. + 2. * R);
         assert_eq!(
             rects(&layouts),
             [
-                (0, 0., 0., 612., 792.),
-                (1, 636., 0., 1_224., 792.),
-                (2, (1_860. - 1_428.) / 2., 816., 792., 612.),
-                (3, (1_860. - 1_428.) / 2. + 816., 816., 612., 792.),
+                (0, R, R, 612., 792.),
+                (1, R + 636., R, 1_224., 792.),
+                (2, R + (1_860. - 1_428.) / 2., R + 816., 792., 612.),
+                (3, R + (1_860. - 1_428.) / 2. + 816., R + 816., 612., 792.),
             ]
         );
         assert_eq!(
@@ -1035,6 +1095,61 @@ mod tests {
             two_page_row_size(&[(612., 792.), (500., 700.), (600., 800.)], 0, true, 24.),
             Some((1_248., 792.))
         );
+    }
+
+    #[test]
+    fn every_layout_leaves_the_edge_room_round_its_pages() {
+        const R: f32 = PAGE_EDGE_ROOM;
+        let pages = [
+            PageGeometry::new(0, 612., 792.),
+            PageGeometry::new(1, 612., 792.),
+        ];
+        let layout = |viewport: f32, mode: RenderLayout| {
+            let (layouts, width, height) = build_page_layouts(&pages, 1., 1., 24., viewport, mode);
+            (rects(&layouts), width, height)
+        };
+        // Continuous, the pages as wide as the view less its room: the
+        // first page starts the room down and across, and the last ends the
+        // room before the content's bottom.
+        assert_eq!(
+            layout(612. + 2. * R, RenderLayout::Continuous),
+            (
+                vec![(0, R, R, 612., 792.), (1, R, R + 816., 612., 792.)],
+                612. + 2. * R,
+                792. * 2. + 24. + 2. * R,
+            )
+        );
+        // Wider than the view, the content is the pages and their room.
+        assert_eq!(layout(300., RenderLayout::Continuous).1, 612. + 2. * R);
+        // A view wider than the pages centres them, as before.
+        assert_eq!(
+            layout(1_000., RenderLayout::Continuous).0[0].1,
+            (1_000. - 612.) / 2.
+        );
+        // CAD keeps its gap round the grid, inside the room.
+        let (cad, width, height) = layout(
+            100.,
+            RenderLayout::Cad {
+                organisation: CadOrganisation::Rows,
+                pages_per_lane: 2,
+            },
+        );
+        assert_eq!(cad[0], (0, R + 24., R + 24., 612., 792.));
+        assert_eq!(width, 612. * 2. + 24. * 3. + 2. * R);
+        assert_eq!(height, 792. + 24. * 2. + 2. * R);
+    }
+
+    #[test]
+    fn a_page_scrolled_into_view_across_keeps_its_edge_room() {
+        const R: f32 = PAGE_EDGE_ROOM;
+        let page = Rect::new(500., 0., 300., 400.);
+        // Already in view with its room: the scroll stays.
+        assert_eq!(scroll_into_view_across(page, 400., 500.), 400.);
+        // Off to the left or the right: its edge and room come to that side.
+        assert_eq!(scroll_into_view_across(page, 600., 500.), 500. - R);
+        assert_eq!(scroll_into_view_across(page, 0., 500.), 800. + R - 500.);
+        // Wider than the view: its left edge and room.
+        assert_eq!(scroll_into_view_across(page, 0., 200.), 500. - R);
     }
 
     #[test]

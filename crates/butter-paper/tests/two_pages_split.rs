@@ -18,8 +18,8 @@ use butter_paper::document_workspace::{
     NavigatePreviousPage, OpenDocumentRequest, OpenedNativeDocument, RasterSurface,
     RotatePageRight, SPLIT_ACTIVE_RING_ID, SPLIT_DIVIDER_ID, SPLIT_OTHER_VIEWPORT_ID,
     SPLIT_PANE_LEFT_ID, SPLIT_PANE_RIGHT_ID, ThumbnailSurface, ToggleCoverPageAlone, ToggleEditPdf,
-    ToggleSplitView, TwoPagesView, ZoomIn, document_edit_pdf_overlay_id, document_viewer_page_id,
-    init_document_workspace_actions,
+    ToggleSplitView, TwoPagesView, ZoomIn, document_edit_pdf_overlay_id, document_thumbnail_id,
+    document_viewer_page_id, init_document_workspace_actions,
 };
 use butter_paper::native_document_view_state::ViewerZoomPreset;
 use butter_paper::page_view_control::PageViewMode;
@@ -33,6 +33,8 @@ use gpui_component::Root;
 const TOLERANCE: f32 = 2.;
 const LETTER: (f32, f32) = (612., 792.);
 const UNIFORM_PAGES: [(f32, f32); 5] = [LETTER; 5];
+/// More pages than Page Thumbnails show at once.
+const MANY_PAGES: [(f32, f32); 12] = [LETTER; 12];
 /// Letter beside tabloid landscape, then letter beside a small card.
 const MIXED_PAGES: [(f32, f32); 4] = [LETTER, (1224., 792.), LETTER, (300., 400.)];
 
@@ -412,8 +414,10 @@ fn two_pages_fits_the_pair_and_aligns_mixed_sizes_at_their_tops(cx: &mut TestApp
         "each page keeps its own size"
     );
     let row = f32::from(tabloid.right() - letter.left());
+    // The view less its edge room on both sides.
+    let room = 2. * butter_paper::viewer::PAGE_EDGE_ROOM;
     assert!(
-        (row - f32::from(viewport.size.width)).abs()
+        (row - (f32::from(viewport.size.width) - room)).abs()
             <= 0.002 * f32::from(viewport.size.width) + TOLERANCE,
         "Fit Width fits the pair: {row} in {viewport:?}"
     );
@@ -1054,4 +1058,196 @@ fn edit_pdf_shows_in_both_split_view_panes_and_turns_off_in_both(cx: &mut TestAp
     h.settle();
     assert_eq!(editing(&mut h).as_deref(), Some("x world"));
     assert!(overlay(&mut h, true).is_some());
+}
+
+/// Page Thumbnails follow the active Split View pane: its current page is
+/// marked and in view, a thumbnail click moves that pane only, and each
+/// pane keeps the list where it left it.
+#[gpui::test]
+fn page_thumbnails_follow_the_active_split_view_pane(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &MANY_PAGES);
+    let rail =
+        h.cx.debug_bounds("document-left-rail-pages")
+            .unwrap()
+            .center();
+    h.cx.simulate_click(rail, Modifiers::default());
+    h.settle();
+    h.action(ToggleSplitView);
+    let document = h.document;
+    let strip =
+        h.cx.debug_bounds(butter_paper::document_workspace::DOCUMENT_THUMBNAIL_STRIP_ID)
+            .expect("Page Thumbnails show");
+    let thumbnail = |h: &mut Harness<'_>, page: u32| -> Option<Bounds<Pixels>> {
+        let id: &'static str = Box::leak(document_thumbnail_id(document, page).into_boxed_str());
+        h.cx.debug_bounds(id)
+            .filter(|bounds| bounds.bottom() > strip.top() && bounds.top() < strip.bottom())
+    };
+    let marked = |h: &mut Harness<'_>| {
+        h.workspace
+            .read_with(h.cx, |workspace, cx| workspace.selected_pages(document, cx))
+    };
+    let click = |h: &mut Harness<'_>, at: gpui::Point<Pixels>| {
+        h.cx.simulate_click(at, Modifiers::default());
+        h.settle();
+    };
+    let go_to = |h: &mut Harness<'_>, page: u32| {
+        let navigator = h
+            .workspace
+            .read_with(h.cx, |workspace, _| workspace.page_navigator().clone());
+        navigator.update(h.cx, |_, cx| {
+            cx.emit(butter_paper::page_navigator::PageNavigatorEvent::GoTo(page))
+        });
+        h.settle();
+    };
+    assert!(thumbnail(&mut h, 0).is_some());
+
+    // The right pane goes to page 10, then to page 9 from its thumbnail.
+    let right = h.cx.debug_bounds(SPLIT_PANE_RIGHT_ID).unwrap().center();
+    click(&mut h, right);
+    assert_eq!(h.split().map(|(side, _)| side), Some(PaneSide::Right));
+    go_to(&mut h, 9);
+    let page_9 = thumbnail(&mut h, 8).expect("page 10's neighbour shows");
+    click(&mut h, page_9.center());
+    assert_eq!(h.current_page(), 8, "the thumbnail moved the right pane");
+    assert_eq!(h.other().1, 0, "and not the left pane");
+    assert_eq!(marked(&mut h), vec![8]);
+    let page_9_top = thumbnail(&mut h, 8).unwrap().top();
+    assert!(thumbnail(&mut h, 0).is_none(), "page 1 is out of the list");
+
+    // The left pane: its page 1 is marked and in the list.
+    let left = h.cx.debug_bounds(SPLIT_PANE_LEFT_ID).unwrap().center();
+    click(&mut h, left);
+    assert_eq!(h.split().map(|(side, _)| side), Some(PaneSide::Left));
+    assert_eq!(h.current_page(), 0);
+    assert_eq!(marked(&mut h), vec![0], "the left pane's page is marked");
+    assert!(
+        thumbnail(&mut h, 0).is_some(),
+        "the list shows the left pane's page"
+    );
+
+    // Scrolled in the left pane, the list stays there for the left pane.
+    h.wheel(strip.center(), -250.);
+    let shown_top = thumbnail(&mut h, 2).expect("page 3 shows").top();
+    click(&mut h, right);
+    assert_eq!(marked(&mut h), vec![8], "the right pane's page is marked");
+    let back = thumbnail(&mut h, 8).expect("the list shows page 9 again");
+    assert!(near(back.top(), page_9_top), "where the right pane left it");
+    click(&mut h, left);
+    let again = thumbnail(&mut h, 2).expect("page 3 shows again");
+    assert!(near(again.top(), shown_top), "where the left pane left it");
+}
+
+/// The current page's outline (2 px outside the paper) and a dark page's
+/// ring show in full at every edge of the view: each fit and each scroll
+/// limit leaves the layout's edge room clear round the pages.
+#[gpui::test]
+fn every_view_leaves_room_for_the_page_outline_at_its_edges(cx: &mut TestAppContext) {
+    use butter_paper::document_workspace::SinglePageView;
+    use butter_paper::viewer::PAGE_EDGE_ROOM;
+    // The room, less float error; a scroll limit leaves it, less than a
+    // pixel more after rounding.
+    let room = PAGE_EDGE_ROOM - 0.01;
+    let at_limit = |side: f32| side >= room && side < PAGE_EDGE_ROOM + 1.;
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+    let clear = |page: Bounds<Pixels>, view: Bounds<Pixels>| {
+        [
+            f32::from(page.left() - view.left()),
+            f32::from(view.right() - page.right()),
+            f32::from(page.top() - view.top()),
+            f32::from(view.bottom() - page.bottom()),
+        ]
+    };
+    let wheel = |h: &mut Harness, view: Bounds<Pixels>, dx: f32, dy: f32| {
+        h.cx.simulate_mouse_move(view.center(), None, Modifiers::default());
+        h.cx.simulate_event(ScrollWheelEvent {
+            position: view.center(),
+            delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
+            ..Default::default()
+        });
+        h.settle();
+    };
+
+    // Fit Width in Continuous: room at the left and the right, and above
+    // page 1 at the top of the document.
+    h.action(FitWidth);
+    let [left, right, top, _] = clear(h.page(0), viewport);
+    assert!(
+        left >= room && right >= room && at_limit(top),
+        "Fit Width cuts the outline: {:?}",
+        [left, right, top]
+    );
+    // At the end of the scroll, room below the last page.
+    wheel(&mut h, viewport, 0., -100_000.);
+    let [.., bottom] = clear(h.page(4), viewport);
+    assert!(at_limit(bottom), "the last page's bottom: {bottom}");
+    // Zoomed past the view's width, scrolled to the right edge and back
+    // to the left: room at each.
+    h.action(ZoomIn);
+    h.action(ZoomIn);
+    wheel(&mut h, viewport, -100_000., 0.);
+    let current = h.current_page();
+    let page = h.page(current);
+    assert!(page.size.width > viewport.size.width);
+    let [_, right, ..] = clear(page, viewport);
+    assert!(at_limit(right), "the right edge: {right}");
+    wheel(&mut h, viewport, 100_000., 0.);
+    let current = h.current_page();
+    let page = h.page(current);
+    let [left, ..] = clear(page, viewport);
+    assert!(at_limit(left), "the left edge: {left}");
+
+    // Fit Page in Single Page and in Two Pages: room on all four sides.
+    h.action(SinglePageView);
+    h.action(FitPage);
+    let current = h.current_page();
+    let sides = clear(h.page(current), viewport);
+    assert!(
+        sides.iter().all(|side| *side >= room),
+        "Single Page Fit Page cuts the outline: {sides:?}"
+    );
+    h.action(TwoPagesView);
+    h.action(FitPage);
+    // The last row, page 5 alone and still centred, then the pair before.
+    assert_eq!(h.current_page(), 4);
+    let lone = h.page(4);
+    assert!(near(lone.center().x, viewport.center().x));
+    for _ in 0..2 {
+        let current = h.current_page();
+        let top = h.page(current).top();
+        let row = h
+            .pages()
+            .into_iter()
+            .filter(|(_, page)| near(page.top(), top))
+            .map(|(_, page)| page)
+            .reduce(|row, page| row.union(&page))
+            .unwrap();
+        let sides = clear(row, viewport);
+        assert!(
+            sides.iter().all(|side| *side >= room),
+            "Two Pages Fit Page cuts the outline: {sides:?}"
+        );
+        h.action(NavigatePreviousPage);
+    }
+
+    // Split View: the other pane at Fit Width leaves the room too.
+    h.action(ContinuousView);
+    h.action(FitWidth);
+    h.action(ToggleSplitView);
+    let pane = h.cx.debug_bounds(SPLIT_OTHER_VIEWPORT_ID).unwrap();
+    let current = h.other().1;
+    let id: &'static str = Box::leak(
+        format!(
+            "other-{}",
+            document_viewer_page_id(h.document, current as usize)
+        )
+        .into_boxed_str(),
+    );
+    let page = h.cx.debug_bounds(id).expect("the pane paints its page");
+    let [left, right, ..] = clear(page, pane);
+    assert!(
+        left >= room && right >= room,
+        "the other pane cuts the outline: {:?}",
+        [left, right]
+    );
 }

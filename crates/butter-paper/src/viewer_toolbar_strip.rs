@@ -669,6 +669,11 @@ impl ViewerToolbarStrip {
         self.fit_preset
     }
 
+    /// Whether Fit Width or Fit Page shows selected.
+    pub fn fit_selected(&self) -> bool {
+        self.fit_selected
+    }
+
     pub fn fit_changes(&self) -> usize {
         self.fit_changes
     }
@@ -1147,21 +1152,19 @@ impl ViewerToolbarStrip {
                             .checked(selected && mode == *view_mode)
                             .on_click(view(control.clone())),
                     );
+                    // Two Pages view's option, under it, disabled in the
+                    // other views.
+                    if *view_mode == PageViewMode::TwoPages {
+                        menu = menu.item(crate::page_view_control::cover_alone_menu_item(
+                            control.clone(),
+                            cover_alone,
+                            selected && mode == PageViewMode::TwoPages,
+                            true,
+                        ));
+                    }
                 }
             }
             menu = menu.separator();
-            if let Some((_, Some(two_pages))) = controls.get(2) {
-                let two_pages = two_pages.clone();
-                menu = menu.item(
-                    PopupMenuItem::new("Cover page alone")
-                        .checked(cover_alone)
-                        .on_click(move |_, _, cx| {
-                            two_pages.update(cx, |control, cx| {
-                                control.set_cover_alone(!cover_alone, cx);
-                            });
-                        }),
-                );
-            }
             if let Some(on) = split_view {
                 let toolbar = toolbar.clone();
                 menu = menu.item(PopupMenuItem::new("Split View").checked(on).on_click(

@@ -4,6 +4,48 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+### Edit PDF
+
+- Undo in a paragraph that you edit takes back a word at a time, with the
+  space or punctuation after it, as in a word processor. A run of
+  Backspace or Delete presses undoes the same way. Enter, paste, and each
+  style or list change are one step each. Before, each typed letter was
+  its own undo step.
+
+### Views
+
+- "Cover page alone" is disabled when the view is not Two Pages, in the
+  Two Pages ▾ menu and in View ▸ Cover Page Alone. The narrow toolbar's
+  View menu shows it indented under Two Pages View. It keeps its value and
+  applies again in Two Pages. Before, it changed the option in any view
+  without a visible effect.
+- In Split View, Page Thumbnails follow the active pane. The thumbnail of
+  its current page is marked and in view, and a thumbnail click moves that
+  pane. Each pane keeps the list where it left it. Before, the list stayed
+  on the other pane's pages, and the page clicked there stayed marked.
+- The current page's outline and a dark page's edge show in full at every
+  edge of the view, in every page view. The pages stop 2 px from the view's
+  edges, and Fit Width and Fit Page leave that room. Before, Fit Width, Fit
+  Page in Continuous and Single Page, and a scroll to the first or last page
+  or to the side of a zoomed page cut the outline.
+- A double-click on Continuous, Single Page or Two Pages switches the view
+  and fits it in one smooth motion. Before, a fit in Two Pages slid the
+  page to the middle of the view and then jumped back to centre the row,
+  and a fit in Single Page bobbed up and down.
+- A switch to or from Two Pages with Fit Width or Fit Page in force moves
+  to the new fit. Fit Width keeps the top of the view in place, as after a
+  resize. Before, the zoom changed in one frame.
+- Zoom In and Zoom Out pressed quickly add a step for each press. Before,
+  a press during the zoom motion was lost.
+- A view switch, a page turn, a thumbnail click or a scroll key during a
+  zoom motion no longer undoes itself when the motion ends. Before, the
+  view went back to the earlier view or page. A Split View pane change
+  during a motion completes the zoom or fit in its pane. Before, that pane
+  stayed at a zoom between the start and the end.
+- While the view moves, the toolbar shows where it ends, so Fit Width or
+  Fit Page stays selected. A second click on a fit button lets the motion
+  go on instead of starting it again.
+
 ## [0.6.7]
 
 ### Edit PDF

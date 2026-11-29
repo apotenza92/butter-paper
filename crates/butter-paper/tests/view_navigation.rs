@@ -1335,10 +1335,10 @@ fn pan_extents_hold_in_single_page_mode(cx: &mut TestAppContext) {
     assert_pan_extents(&mut h, "single page 400%");
 }
 
-/// The viewer's blank space around the pages: none, as the pages meet the
-/// viewport's edges (only the space between pages is a gap).
+/// The viewer's blank space around the pages: the edge room for the
+/// current page's outline, at every zoom (the space between pages is a gap).
 fn page_edge_margin(_zoom: f32) -> f32 {
-    0.
+    butter_paper::viewer::PAGE_EDGE_ROOM
 }
 
 #[gpui::test]
@@ -3161,4 +3161,490 @@ fn rotate_all_pages_keeps_the_view_on_its_page_in_continuous_view(cx: &mut TestA
         let frame = h.frame();
         assert_eq!(centre_page(&frame), Some(3), "undo {undo}: {frame:?}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// View motion
+// ---------------------------------------------------------------------------
+
+use butter_paper::page_view_control::TWO_PAGES_PRIMARY_ID;
+
+/// The frame length the motion tests step by.
+const FRAME_MS: u64 = 20;
+
+impl Harness<'_> {
+    /// A press and release with the click count a double-click gives.
+    fn press(&mut self, id: &'static str, click_count: usize) {
+        let target = self.cx.debug_bounds(id).unwrap().center();
+        self.cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: target,
+            modifiers: Modifiers::default(),
+            click_count,
+            first_mouse: false,
+        });
+        self.cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: target,
+            modifiers: Modifiers::default(),
+            click_count,
+        });
+    }
+
+    /// The frame drawn `ms` later.
+    fn frame_after(&mut self, ms: u64) -> Frame {
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(ms));
+        self.frame()
+    }
+
+    /// The frames drawn over `ms`, one each frame.
+    fn frames_for(&mut self, ms: u64, frames: &mut Vec<Frame>) {
+        for _ in 0..ms / FRAME_MS {
+            frames.push(self.frame_after(FRAME_MS));
+        }
+    }
+
+    fn motions_started(&mut self) -> usize {
+        self.workspace
+            .read_with(self.cx, |workspace, _| workspace.view_motions_started())
+    }
+
+    fn motion_on(&mut self) {
+        self.cx.update(|_, cx| cx.set_reduce_motion(false));
+    }
+}
+
+/// The frames of `frames` make one motion of the current page `page`: its
+/// zoom, left edge and top edge each go one way only, no frame jumps by
+/// most of the way at once, and the last frame is where the view stays.
+fn assert_one_motion(label: &str, page: u32, frames: &[Frame]) {
+    if let Err(fault) = one_motion(label, page, frames, false) {
+        panic!("{fault}");
+    }
+}
+
+/// `assert_one_motion`, where the motion can turn back (`may_turn_back`)
+/// but still never jumps.
+fn one_motion(label: &str, page: u32, frames: &[Frame], may_turn_back: bool) -> Result<(), String> {
+    let mut values = Vec::new();
+    for frame in frames {
+        let Some(bounds) = frame.page(page) else {
+            return Err(format!("{label}: page {page} is laid out: {frame:?}"));
+        };
+        values.push([
+            // In pixels of the page's width, so all three compare alike.
+            frame.zoom / 100. * 612.,
+            f32::from(bounds.left()),
+            f32::from(bounds.top()),
+        ]);
+    }
+    for axis in 0..3 {
+        let travel = values
+            .windows(2)
+            .map(|pair| (pair[1][axis] - pair[0][axis]).abs())
+            .sum::<f32>();
+        let mut direction = 0_f32;
+        for (index, pair) in values.windows(2).enumerate() {
+            let step = pair[1][axis] - pair[0][axis];
+            if step.abs() <= 1. {
+                continue;
+            }
+            if !may_turn_back && direction != 0. && direction != step.signum() {
+                return Err(format!(
+                    "{label}: axis {axis} turns back at frame {}: {:?}",
+                    index + 1,
+                    &frames[index..index + 2]
+                ));
+            }
+            direction = step.signum();
+            if travel > 10. && step.abs() > travel * 0.5 {
+                return Err(format!(
+                    "{label}: axis {axis} jumps {step} of {travel} at frame {}: {:?}",
+                    index + 1,
+                    &frames[index..index + 2]
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The starts the double-click checks use, each on page 3 of five.
+#[derive(Clone, Copy, Debug)]
+enum Start {
+    ContinuousFitWidth,
+    Continuous70,
+    SingleFitPage,
+    Single300,
+    TwoFitPage,
+    TwoFitWidth,
+}
+
+fn start_at(cx: &mut TestAppContext, start: Start) -> Harness<'_> {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.go_to_page(2);
+    match start {
+        Start::ContinuousFitWidth => h.action(FitWidth),
+        Start::Continuous70 => h.set_zoom(70.),
+        Start::SingleFitPage => {
+            h.action(SinglePageView);
+            h.action(FitPage);
+        }
+        Start::Single300 => {
+            h.action(SinglePageView);
+            h.set_zoom(300.);
+        }
+        Start::TwoFitPage => {
+            h.action(butter_paper::document_workspace::TwoPagesView);
+            h.action(FitPage);
+        }
+        Start::TwoFitWidth => {
+            h.action(butter_paper::document_workspace::TwoPagesView);
+            h.action(FitWidth);
+        }
+    }
+    assert_eq!(h.frame().current_page, 2, "{start:?}");
+    h
+}
+
+/// A double-click on a page view: the second click 100 ms after the first.
+fn double_click_frames(h: &mut Harness<'_>, target: &'static str) -> Vec<Frame> {
+    let mut frames = vec![h.frame()];
+    h.press(target, 1);
+    frames.push(h.frame());
+    h.frames_for(100, &mut frames);
+    h.press(target, 2);
+    frames.push(h.frame());
+    h.frames_for(300, &mut frames);
+    frames
+}
+
+/// Double-clicking a page view, from any view, moves once to that view at
+/// its fit: the current page never jumps, turns back or snaps at the end,
+/// and the end is the one reduce motion gives at once.
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit(cx: &mut TestAppContext) {
+    let starts = [
+        Start::ContinuousFitWidth,
+        Start::Continuous70,
+        Start::SingleFitPage,
+        Start::Single300,
+        Start::TwoFitPage,
+        Start::TwoFitWidth,
+    ];
+    let targets = [
+        (
+            CONTINUOUS_PRIMARY_ID,
+            PageViewMode::Continuous,
+            ViewerZoomPreset::FitWidth,
+        ),
+        (
+            SINGLE_PAGE_PRIMARY_ID,
+            PageViewMode::SinglePage,
+            ViewerZoomPreset::FitPage,
+        ),
+        (
+            TWO_PAGES_PRIMARY_ID,
+            PageViewMode::TwoPages,
+            ViewerZoomPreset::FitPage,
+        ),
+    ];
+    for start in starts {
+        for (target, mode, preset) in targets {
+            let label = format!("{start:?} → double-click {target}");
+            let mut still = cx.clone();
+            let mut h = start_at(&mut still, start);
+            if h.frame().mode == mode {
+                continue;
+            }
+            h.double_click(target);
+            let at_once = h.frame();
+
+            let mut moving = cx.clone();
+            let mut h = start_at(&mut moving, start);
+            h.motion_on();
+            let frames = double_click_frames(&mut h, target);
+            let end = frames.last().unwrap();
+            assert_eq!(
+                (end.mode, end.preset, end.current_page),
+                (mode, preset, 2),
+                "{label}"
+            );
+            // From Two Pages with a fit in force, the first click refits
+            // that fit in the new view; the double-click then asks for the
+            // other fit (Fit Page to Continuous's Fit Width, Fit Width to
+            // Single Page's Fit Page), so the view turns towards it, never
+            // jumping.
+            let other_fit = matches!(
+                (start, mode),
+                (Start::TwoFitPage, PageViewMode::Continuous)
+                    | (Start::TwoFitWidth, PageViewMode::SinglePage)
+            );
+            if let Err(fault) = one_motion(&label, 2, &frames, other_fit) {
+                panic!("{fault}");
+            }
+            assert!(
+                (end.zoom - at_once.zoom).abs() < 0.1,
+                "{label}: ends at the zoom reduce motion gives: {end:?} / {at_once:?}"
+            );
+            let (moved, still) = (end.page(2).unwrap(), at_once.page(2).unwrap());
+            assert!(
+                distance(moved.origin, still.origin) <= TOLERANCE,
+                "{label}: ends where reduce motion puts the page: {end:?} / {at_once:?}"
+            );
+            // The fit frames the page, or in Two Pages its row (pages 3–4).
+            let (left, right) = match mode {
+                PageViewMode::TwoPages => (
+                    f32::from(moved.left() - end.viewport.left()),
+                    f32::from(end.viewport.right() - end.page(3).unwrap().right()),
+                ),
+                _ => end.horizontal_gaps(2),
+            };
+            assert!(
+                (left - right).abs() <= TOLERANCE * 2.,
+                "{label}: the fit centres across: {left} / {right}, {end:?}"
+            );
+        }
+    }
+}
+
+/// From Fit Page in Single Page, Two Pages fits its row by the same Fit
+/// Page: the second click of the double-click goes on with the motion the
+/// first started.
+#[gpui::test]
+fn a_double_click_that_ends_in_the_fit_already_moving_starts_one_motion(cx: &mut TestAppContext) {
+    let mut h = start_at(cx, Start::SingleFitPage);
+    h.motion_on();
+    let before = h.motions_started();
+    let frames = double_click_frames(&mut h, TWO_PAGES_PRIMARY_ID);
+    assert_eq!(h.motions_started() - before, 1, "{:?}", frames.last());
+    assert_one_motion("Single Page → Two Pages", 2, &frames);
+}
+
+/// The second click of a double-click on Fit Width or Fit Page goes on with
+/// the motion the first click started, rather than starting it again.
+#[gpui::test]
+fn a_second_click_on_a_fit_goes_on_with_its_motion(cx: &mut TestAppContext) {
+    use butter_paper::viewer_toolbar_strip::FIT_WIDTH_ID;
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.set_zoom(100.);
+    h.go_to_page(2);
+    h.motion_on();
+    let before = h.motions_started();
+    let mut frames = vec![h.frame()];
+    h.press(FIT_WIDTH_ID, 1);
+    h.frames_for(80, &mut frames);
+    h.press(FIT_WIDTH_ID, 2);
+    h.frames_for(300, &mut frames);
+    assert_eq!(h.motions_started() - before, 1);
+    let end = frames.last().unwrap();
+    assert_eq!(end.preset, ViewerZoomPreset::FitWidth, "{end:?}");
+    assert_one_motion("Fit Width double-click", 2, &frames);
+    // The motion ran its own length from the first click.
+    let ends_at = frames
+        .iter()
+        .position(|frame| frame.preset == ViewerZoomPreset::FitWidth)
+        .unwrap();
+    assert_eq!(ends_at as u64 * FRAME_MS, 200, "{frames:?}");
+}
+
+/// While the view moves, the toolbar shows where it ends: a fit chosen
+/// stays selected, and Zoom In steps from the zoom the motion heads for.
+#[gpui::test]
+fn the_toolbar_shows_where_a_motion_ends(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.set_zoom(100.);
+    h.motion_on();
+    h.cx.dispatch_action(FitPage);
+    let moving = h.frame_after(60);
+    assert_eq!(moving.preset, ViewerZoomPreset::Manual, "still moving");
+    let (selected, zoom) = h.workspace.read_with(h.cx, |workspace, cx| {
+        let toolbar = workspace.viewer_toolbar().read(cx);
+        (
+            toolbar.fit_selected(),
+            workspace.view_motion_target(workspace.active_document_id().unwrap()),
+        )
+    });
+    assert!(selected, "Fit Page stays selected while the view moves");
+    let (zoom, preset) = zoom.unwrap();
+    assert_eq!(
+        preset,
+        Some(butter_paper::document_workspace::ViewerFitPreset::Page)
+    );
+    assert!(
+        zoom < moving.zoom,
+        "the motion heads below {}: {zoom}",
+        moving.zoom
+    );
+}
+
+/// Zoom In pressed quickly, by its key or its button, adds a step each
+/// time: each press steps from the zoom the motion heads for.
+#[gpui::test]
+fn quick_zoom_in_presses_each_add_a_step(cx: &mut TestAppContext) {
+    use butter_paper::zoom_control::ZOOM_IN_ID;
+    for button in [false, true] {
+        let mut cx = cx.clone();
+        let mut h = setup(&mut cx, &UNIFORM_PAGES);
+        h.set_zoom(100.);
+        h.motion_on();
+        let mut frames = vec![h.frame()];
+        for _ in 0..3 {
+            if button {
+                h.press(ZOOM_IN_ID, 1);
+            } else {
+                h.cx.dispatch_action(ZoomIn);
+            }
+            h.frames_for(40, &mut frames);
+        }
+        h.frames_for(300, &mut frames);
+        let end = frames.last().unwrap();
+        assert!((end.zoom - 130.).abs() < 0.01, "button {button}: {end:?}");
+        assert_one_motion("Zoom In ×3", end.current_page, &frames);
+    }
+}
+
+/// A view switch while a zoom still moves keeps the new view: the zoom
+/// ends in it.
+#[gpui::test]
+fn a_view_switch_during_a_zoom_keeps_the_new_view(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.set_zoom(100.);
+    h.go_to_page(2);
+    h.motion_on();
+    let mut frames = vec![h.frame()];
+    h.cx.dispatch_action(ZoomIn);
+    h.frames_for(60, &mut frames);
+    h.press(SINGLE_PAGE_PRIMARY_ID, 1);
+    h.frames_for(300, &mut frames);
+    let end = frames.last().unwrap();
+    assert_eq!(end.mode, PageViewMode::SinglePage, "{end:?}");
+    assert!((end.zoom - 110.).abs() < 0.01, "{end:?}");
+    assert_one_motion("Zoom In then Single Page", 2, &frames);
+}
+
+/// A page turn, a scroll key or Cover page alone while a zoom moves start
+/// from where the zoom ends, and the motion never pulls the view back.
+#[gpui::test]
+fn a_page_change_during_a_zoom_starts_from_its_end(cx: &mut TestAppContext) {
+    for case in ["next page", "thumbnail", "arrow key", "cover alone"] {
+        let mut cx = cx.clone();
+        let mut h = setup(&mut cx, &UNIFORM_PAGES);
+        if case == "cover alone" {
+            h.action(butter_paper::document_workspace::TwoPagesView);
+        }
+        h.set_zoom(100.);
+        h.go_to_page(2);
+        h.motion_on();
+        h.cx.dispatch_action(ZoomIn);
+        h.frame_after(40);
+        let document = h.document;
+        match case {
+            "next page" => h.cx.dispatch_action(NavigateNextPage),
+            "thumbnail" => {
+                h.workspace.update(h.cx, |workspace, cx| {
+                    workspace.activate_thumbnail_page(document, 3, cx);
+                });
+            }
+            "arrow key" => h.cx.dispatch_action(NavigateDown),
+            _ => {
+                h.workspace.update(h.cx, |workspace, cx| {
+                    workspace.set_cover_alone(document, true, cx);
+                });
+            }
+        }
+        let changed = h.frame();
+        assert!((changed.zoom - 110.).abs() < 0.01, "{case}: {changed:?}");
+        let end = h.frame_after(300);
+        assert!((end.zoom - 110.).abs() < 0.01, "{case}: {end:?}");
+        assert_eq!(end.current_page, changed.current_page, "{case}: {end:?}");
+        let page = changed.current_page;
+        assert!(
+            distance(
+                changed.page(page).unwrap().origin,
+                end.page(page).unwrap().origin
+            ) <= TOLERANCE,
+            "{case}: nothing moves the view afterwards: {changed:?} → {end:?}"
+        );
+        if case != "cover alone" && case != "arrow key" {
+            assert_eq!(page, 3, "{case}: {end:?}");
+        }
+    }
+}
+
+/// A window resize while a fit moves: the motion heads for the fit at the
+/// new size and ends there without a snap.
+#[gpui::test]
+fn a_resize_during_a_fit_ends_at_the_new_fit(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.set_zoom(100.);
+    h.go_to_page(2);
+    h.motion_on();
+    h.cx.dispatch_action(FitPage);
+    let mut frames = vec![h.frame_after(40)];
+    h.cx.simulate_resize(size(px(1000.), px(700.)));
+    h.frames_for(300, &mut frames);
+    let end = frames.last().unwrap();
+    assert_eq!(end.preset, ViewerZoomPreset::FitPage, "{end:?}");
+    assert!(end.whole_page_in_view(2), "{end:?}");
+    let before_end = frames
+        .iter()
+        .rev()
+        .find(|frame| frame.preset == ViewerZoomPreset::Manual)
+        .unwrap();
+    assert!(
+        distance(
+            before_end.page(2).unwrap().origin,
+            end.page(2).unwrap().origin
+        ) <= TOLERANCE
+            && (before_end.zoom - end.zoom).abs() < 0.5,
+        "no snap at the end: {before_end:?} → {end:?}"
+    );
+}
+
+/// Making the other Split View pane active while a fit moves: the fit ends
+/// in the pane it was chosen in.
+#[gpui::test]
+fn a_pane_change_during_a_fit_ends_the_fit_in_its_pane(cx: &mut TestAppContext) {
+    use butter_paper::document_session::PaneSide;
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    let document = h.document;
+    h.workspace.update(h.cx, |workspace, cx| {
+        workspace.toggle_split_view(document, cx);
+    });
+    h.settle();
+    h.set_zoom(100.);
+    let right_zoom = h
+        .workspace
+        .read_with(h.cx, |workspace, cx| {
+            workspace.other_pane_view(document, cx)
+        })
+        .unwrap()
+        .0
+        .zoom_percent();
+    h.motion_on();
+    h.cx.dispatch_action(FitPage);
+    h.frame_after(60);
+    let workspace = h.workspace.clone();
+    h.cx.update(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.activate_split_pane(document, PaneSide::Right, window, cx);
+        });
+    });
+    h.frame_after(300);
+    let left = h
+        .workspace
+        .read_with(h.cx, |workspace, cx| {
+            workspace.other_pane_view(document, cx)
+        })
+        .unwrap()
+        .0;
+    assert_eq!(left.zoom_preset(), ViewerZoomPreset::FitPage);
+    let active = h.frame();
+    assert!(
+        (active.zoom - right_zoom).abs() < 0.01,
+        "the right pane kept its zoom {right_zoom}: {active:?}"
+    );
 }

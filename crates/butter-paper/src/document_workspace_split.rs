@@ -144,7 +144,8 @@ impl DocumentWorkspace {
         {
             return false;
         }
-        self.cancel_view_motion();
+        // A zoom or fit still moving in the pane left ends there first.
+        self.finish_view_motion(document_id, cx);
         self.pan_drag = None;
         self.hovered_annotation = None;
         self.hot_annotation_handle = None;
@@ -153,10 +154,39 @@ impl DocumentWorkspace {
         // Edit PDF's hover shows in both panes: the pointer finds it again.
         self.page_text_hover = None;
         self.content_hover = None;
-        session.update(cx, |session, cx| {
+        // Page Thumbnails follow the pane: the list goes back to where the
+        // newly active pane left it, and its current page is the one marked.
+        let leaving = {
+            let list = self.thumbnail_scroll.0.borrow();
+            // A scroll still on its way is to the leaving pane's page.
+            list.deferred_scroll_to_item
+                .is_none()
+                .then(|| list.base_handle.offset())
+        };
+        let (returning, current_page) = session.update(cx, |session, cx| {
             session.swap_panes();
+            let returning = session
+                .split
+                .as_mut()
+                .and_then(|split| std::mem::replace(&mut split.other_thumbnail_scroll, leaving));
             cx.notify();
+            (returning, session.current_page)
         });
+        match returning {
+            Some(offset) => {
+                let mut list = self.thumbnail_scroll.0.borrow_mut();
+                list.deferred_scroll_to_item = None;
+                list.base_handle.set_offset(offset);
+            }
+            None => self
+                .thumbnail_scroll
+                .scroll_to_item(current_page as usize, ScrollStrategy::Nearest),
+        }
+        // The thumbnails selected were picked in the other pane.
+        self.page_selection = self
+            .page_selection
+            .take()
+            .filter(|selection| selection.document_id != document_id);
         // What was painted belongs to the pane that was active; the next
         // frame records the newly active pane's.
         self.viewport_bounds.remove(&document_id);
@@ -406,13 +436,10 @@ impl DocumentWorkspace {
                     .find(|layout| layout.page == target as usize)
             {
                 let rect = layout.logical_rect;
-                scroll_y = rect.y.max(0.);
-                // A page off the view across comes into it.
-                if rect.x < scroll_x || rect.width > viewport_width {
-                    scroll_x = rect.x;
-                } else if rect.x + rect.width > scroll_x + viewport_width {
-                    scroll_x = rect.x + rect.width - viewport_width;
-                }
+                // Its top edge, with the edge room for its outline, at the
+                // top; a page off the view across comes into it.
+                scroll_y = (rect.y - PAGE_EDGE_ROOM).max(0.);
+                scroll_x = scroll_into_view_across(rect, scroll_x, viewport_width);
                 other.current_page = target;
                 other.requested_page = target;
                 navigated = true;
@@ -430,17 +457,9 @@ impl DocumentWorkspace {
                 if preset == ViewerFitPreset::Page {
                     scroll_y = rect.y + rect.height / 2. - viewport_height / 2.;
                 }
-                // Fit Page in Two Pages keeps the row's paper edges in view,
-                // the first and last rows too.
-                let edge = if preset == ViewerFitPreset::Page
-                    && other.view_state.mode() == PageViewMode::TwoPages
-                {
-                    crate::native_document_view_state::FIT_PAGE_EDGE_ROOM
-                } else {
-                    0.
-                };
+                // The refit stays on the pages and their edge room.
                 scroll_y = if plan.total_height > viewport_height {
-                    scroll_y.clamp(-edge, plan.total_height - viewport_height + edge)
+                    scroll_y.clamp(0., plan.total_height - viewport_height)
                 } else {
                     (plan.total_height - viewport_height) / 2.
                 };

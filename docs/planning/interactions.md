@@ -1002,6 +1002,17 @@ Edit PDF edits text a paragraph at a time, as Acrobat does.
   any installed font that has the character (in the line's weight and
   slant first). Only a character no available font draws is refused, with a
   status message.
+- Undo in the open paragraph (Ctrl+Z, Cmd+Z on macOS, or the toolbar's
+  Undo) takes back typing a word at a time, as a word processor does
+  (decided 2026-11-29). A run of typed characters is one step. A step
+  ends after a space or punctuation that ends a word, which belongs to the
+  word before it, so each step is "word ". A caret move or selection
+  change, a change between typing and deleting, and any other edit (Enter,
+  paste, cut, a style or list change, a Tab level) start a new step. A run
+  of Backspace or Delete presses groups the same way. Enter, paste, cut and
+  each style or list change are one step each, and an input-method
+  composition is one step when it commits. Redo puts back each undone
+  step until a new edit clears them.
 - The Edit PDF properties show while page content is selected or edited
   and the properties are open (the properties button); they never open by
   themselves. Without a paragraph being edited they say to double-click
@@ -1596,23 +1607,46 @@ with it.
   further out.
 - Zoom In, Zoom Out, Actual Size and the zoom menu zoom about the view centre.
   Zoom In and Zoom Out (buttons and shortcuts) step to the next whole 10%:
-  136% goes to 140% or 130%.
+  136% goes to 140% or 130%. While the view moves, a press steps from where
+  the motion ends, so quick presses each add a step.
   When these or the fit buttons change the zoom, each page shows
   its old render scaled to the new size until its new render is complete; a
   zoomed page skips the low-resolution preview pass, so it never turns
   blurry in between.
 - Switching between Continuous, Single Page and Two Pages keeps the current
-  page, and the point at the view centre when it is on that page.
+  page, and the point at the view centre when it is on that page. A switch
+  to or from Two Pages with a fit in force fits again in the new view, with
+  a motion: Fit Width keeps the page point at the top of the view in place,
+  as after a resize, and Fit Page the point at the view centre. A
+  double-click on a page-view button (Continuous fits width, Single Page
+  and Two Pages fit the page) switches and fits in one motion. From Two
+  Pages with the other fit in force, the view first turns towards the fit
+  in force, then to the new fit, with no jump.
+- The zoom commands, Fit Width and Fit Page move the view over 200 ms (at
+  once with reduce motion set). A motion ends exactly where the command
+  puts the view: a fit frames the page, or in Two Pages its row. The view
+  zooms about the one point that stays still from the start to the end, so
+  the pages move in a straight line. While the view moves, the toolbar
+  shows where it ends: the fit chosen stays selected and the zoom shows its
+  end. A command during a motion goes on from where the view is. The same
+  command again lets the motion go on. A view switch or a window resize
+  during a motion changes where it ends. A page turn, a thumbnail, a
+  scroll key, Cover page alone or a Split View pane change first puts the
+  view at the motion's end. The wheel or a pinch stops the motion where it
+  is.
 - Two Pages view (the third page-view button, View ▸ Two Pages View) shows
   the pages side by side in pairs, pages 1–2, 3–4 and so on, and scrolls
   through the rows as Continuous does. Its ▾ menu (and View ▸ Cover Page
-  Alone) has "Cover page alone": page 1 alone, then 2–3, 4–5. Every row is
+  Alone) has "Cover page alone": page 1 alone, then 2–3, 4–5. The narrow
+  toolbar's View menu shows it indented under Two Pages View. In every
+  menu it is disabled while the view is not Two Pages (decided
+  2026-11-29): it keeps its value and applies again when Two Pages turns
+  on. Every row is
   centred. A page alone in its row (the cover, an odd last page, a
   document of one page) is centred on its own. The pages of a row meet at their tops; each page keeps its own
   size and rotation, so a turned page turns alone. Fit Width fits the full
   two-column row's width and Fit Page the whole row, and a fit frames the
-  row; Fit Page leaves 2 px round the row, so the paper edges, a dark
-  page's ring and the current page's outline stay in view. Next and
+  row, with the edge room round it (see below). Next and
   Previous page (the page navigator's buttons, the Document
   menu and their keys) turn a spread: to the first page of the next or
   previous row, which becomes the current page; First and Last page (and
@@ -1633,7 +1667,11 @@ with it.
   unsaved state and saving are the document's, shared by both panes. One
   pane is active: it has a ring in the focus colour, the tool cursor and
   the selection, and the toolbar, menus, keys, page navigator, thumbnails,
-  find and search act on it. The other pane draws its pages and their
+  find and search act on it. Page Thumbnails follow the active pane: its
+  current page is marked, a thumbnail click moves that pane, and a pane
+  made active ends the thumbnails selected in the other. Each pane keeps
+  the list where it left it. A pane active for the first time scrolls
+  the list to its current page. The other pane draws its pages and their
   markups, with the arrow cursor. Edit PDF is the document's mode: on or
   off from either pane, both panes show it, with the frames round the
   paragraphs, the hovered and selected content and the edited paragraph
@@ -1651,11 +1689,18 @@ with it.
   the remaining pane also centres its page (or row) across, as a fit
   does. The session restores Split View, both panes showing the
   active pane's view.
-- The viewport meets the toolbar and rails with no frame, and the pages meet
-  its edges: only the space between pages (24pt at 100%) is blank. The
-  scroll bars float over the pages.
+- The viewport meets the toolbar and rails with no frame. The pages come to
+  2px from its edges in every page view (decided 2026-11-29): this edge room
+  holds the current page's outline and a dark page's 1px ring, which lie
+  outside the paper. Only the edge room and the space between pages (24pt
+  at 100%) are blank. The scroll limits include the edge room, so the
+  outline shows in full above the first page at the top, below the last
+  page at the end, and at each side of a page wider than the view.
+  A page gone to comes to the top with its edge room. The scroll bars
+  float over the pages.
 - Fit Width centres the current page across the view and Fit Page centres the
-  whole page, each filling the view to a tenth of a percent; a window resize
+  whole page, each filling the view less its edge room on both sides, to a
+  tenth of a percent; a window resize
   refits and reframes, staying on the pages. A Fit Width refit keeps the
   page point at the top of the view in place; a Fit Page refit keeps the
   point at the view centre. A fit is resolved when it

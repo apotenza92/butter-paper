@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::document_viewer::ViewerPlanSnapshot;
+use crate::viewer::PAGE_OUTLINE_WIDTH;
 use gpui::{Canvas, Hsla};
 use std::collections::BTreeSet;
 
@@ -415,7 +416,7 @@ impl DocumentWorkspace {
                                                                 color: edge,
                                                                 offset: gpui::point(px(0.), px(0.)),
                                                                 blur_radius: px(0.),
-                                                                spread_radius: px(1.),
+                                                                spread_radius: px(crate::viewer::DARK_PAGE_RING_WIDTH),
                                                                 inset: false,
                                                             }])
                                                         })
@@ -628,9 +629,7 @@ pub(super) struct PageOutline {
 }
 
 /// The page's outline, just outside its edge: a theme colour, not the
-/// paper's.
-pub(super) const PAGE_OUTLINE_WIDTH: f32 = 2.;
-
+/// paper's. The layout leaves room for it at the view's edges.
 fn page_outline_element(color: Hsla) -> gpui::Div {
     gpui::div()
         .absolute()

@@ -151,6 +151,63 @@ fn char_class(character: char) -> CharClass {
     }
 }
 
+/// Whether `character` ends a word for undo grouping: a space or
+/// punctuation, except an apostrophe inside a word ("don't").
+fn ends_word(character: char) -> bool {
+    char_class(character) != CharClass::Word && !matches!(character, '\'' | '\u{2019}')
+}
+
+/// The kinds of edit that a run of key presses groups into one undo step.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StepKind {
+    Typing,
+    Backspace,
+    DeleteForward,
+    /// An input-method composition, up to its commit.
+    Composing,
+}
+
+/// One edit of a run that can join the open undo step: its kind and the
+/// first and last characters it types or deletes, in the order of the keys.
+#[derive(Clone, Copy, Debug)]
+struct StepEdit {
+    kind: StepKind,
+    first: char,
+    last: char,
+}
+
+/// The undo step that the next edit of the same run joins.
+#[derive(Clone, Copy, Debug)]
+struct OpenStep {
+    kind: StepKind,
+    /// The caret after the step's last edit.
+    caret: usize,
+    last: char,
+}
+
+impl OpenStep {
+    /// Whether `edit`, made with the caret at `caret` and no selection,
+    /// continues this step. A step ends after a space or punctuation that
+    /// ends a word: it belongs to the word before, so each step is "word ".
+    fn continues(&self, edit: &StepEdit, caret: usize, selection_empty: bool) -> bool {
+        if edit.kind != self.kind {
+            return false;
+        }
+        if edit.kind == StepKind::Composing {
+            return true;
+        }
+        if !selection_empty || caret != self.caret {
+            return false;
+        }
+        match edit.kind {
+            // Backspace deletes "word " from its end: the step ends when the
+            // keys reach the space or punctuation after the word before.
+            StepKind::Backspace => ends_word(self.last) || !ends_word(edit.first),
+            _ => !ends_word(self.last) || ends_word(edit.first),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Snapshot {
     chars: Vec<char>,
@@ -201,6 +258,8 @@ pub struct PageTextEditState {
     wrapped: Vec<WrappedLine>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
+    /// The undo step that more typing or deleting joins.
+    open_step: Option<OpenStep>,
     rejected: Option<char>,
 }
 
@@ -246,6 +305,7 @@ impl PageTextEditState {
             wrapped: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            open_step: None,
             rejected: None,
         };
         state.relayout()?;
@@ -615,6 +675,7 @@ impl PageTextEditState {
         self.caret = snapshot.caret.min(self.chars.len());
         self.anchor = snapshot.anchor.min(self.chars.len());
         self.marked = None;
+        self.open_step = None;
         self.relayout().expect("restored text was laid out before");
     }
 
@@ -638,10 +699,23 @@ impl PageTextEditState {
         }
     }
 
-    /// Replaces `range` with `text`, keeping the previous text when the
-    /// paragraph's fonts cannot draw it. Line breaks become hard breaks.
-    /// Returns whether the text changed.
+    /// Replaces `range` with `text` as one undo step, keeping the previous
+    /// text when the paragraph's fonts cannot draw it. Line breaks become
+    /// hard breaks. Returns whether the text changed.
     pub fn replace(&mut self, range: Range<usize>, text: &str) -> bool {
+        self.replace_as(range, text, None)
+    }
+
+    /// Types `text` over the composition or the selection. A run of typing
+    /// is one undo step; [`OpenStep::continues`] tells where a step ends.
+    pub fn type_text(&mut self, text: &str) -> bool {
+        let range = self.marked.clone().unwrap_or_else(|| self.selection());
+        self.replace_as(range, text, Some(StepKind::Typing))
+    }
+
+    /// [`Self::replace`], joining the open undo step when `kind` continues
+    /// its run.
+    fn replace_as(&mut self, range: Range<usize>, text: &str, kind: Option<StepKind>) -> bool {
         let range = range.start.min(self.len())..range.end.min(self.len());
         let range = range.start.min(range.end)..range.end;
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -653,6 +727,20 @@ impl PageTextEditState {
         if range.is_empty() && inserted.is_empty() {
             return false;
         }
+        let step = kind.and_then(|kind| {
+            let changed: Vec<char> = match kind {
+                StepKind::Backspace => self.chars[range.clone()].iter().rev().copied().collect(),
+                StepKind::DeleteForward => self.chars[range.clone()].to_vec(),
+                // A composition that goes back to no text stays one step.
+                StepKind::Composing if inserted.is_empty() => vec![' '],
+                StepKind::Typing | StepKind::Composing => inserted.clone(),
+            };
+            Some(StepEdit {
+                kind,
+                first: *changed.first()?,
+                last: *changed.last()?,
+            })
+        });
         let before = self.snapshot();
         if self.style_table.is_empty() {
             self.style_table
@@ -666,7 +754,7 @@ impl PageTextEditState {
         self.anchor = self.caret;
         self.marked = None;
         self.renumber();
-        self.commit_change(before, inserted.first().copied())
+        self.commit_step(before, inserted.first().copied(), step)
     }
 
     /// Numbers a list's numbered items in order, as list numbering is
@@ -1156,17 +1244,40 @@ impl PageTextEditState {
         self.commit_change(before, None)
     }
 
-    /// Lays out a change made since `before`, recording it for undo, or
-    /// returns to `before` when it cannot be drawn.
+    /// Lays out a change made since `before`, recording it for undo as one
+    /// step, or returns to `before` when it cannot be drawn.
     fn commit_change(&mut self, before: Snapshot, inserted: Option<char>) -> bool {
+        self.commit_step(before, inserted, None)
+    }
+
+    /// [`Self::commit_change`], where `step` (typing or deleting) joins the
+    /// open undo step when it continues its run.
+    fn commit_step(
+        &mut self,
+        before: Snapshot,
+        inserted: Option<char>,
+        step: Option<StepEdit>,
+    ) -> bool {
         match self.relayout() {
             Ok(()) => {
                 self.rejected = None;
-                if self.undo.len() == UNDO_LIMIT {
-                    self.undo.remove(0);
+                let joins = step.as_ref().is_some_and(|step| {
+                    self.open_step.is_some_and(|open| {
+                        open.continues(step, before.caret, before.caret == before.anchor)
+                    })
+                });
+                if !joins {
+                    if self.undo.len() == UNDO_LIMIT {
+                        self.undo.remove(0);
+                    }
+                    self.undo.push(before);
                 }
-                self.undo.push(before);
                 self.redo.clear();
+                self.open_step = step.map(|step| OpenStep {
+                    kind: step.kind,
+                    caret: self.caret,
+                    last: step.last,
+                });
                 true
             }
             Err(error) => {
@@ -1196,10 +1307,11 @@ impl PageTextEditState {
         names
     }
 
-    /// Replaces `range` with composing (IME) text, marking it.
+    /// Replaces `range` with composing (IME) text, marking it. The whole
+    /// composition, up to [`Self::commit_composition`], is one undo step.
     pub fn replace_marked(&mut self, range: Range<usize>, text: &str) -> bool {
         let start = range.start.min(self.len());
-        let changed = self.replace(range, text);
+        let changed = self.replace_as(range, text, Some(StepKind::Composing));
         if changed {
             let end = start + text.chars().count();
             self.marked = (end > start).then_some(start..end);
@@ -1207,10 +1319,21 @@ impl PageTextEditState {
         changed
     }
 
-    pub fn unmark(&mut self) {
-        self.marked = None;
+    /// Commits a composition with `text` over `range`, which ends its
+    /// undo step.
+    pub fn commit_composition(&mut self, range: Range<usize>, text: &str) -> bool {
+        let changed = self.replace_as(range, text, Some(StepKind::Composing));
+        self.open_step = None;
+        changed
     }
 
+    pub fn unmark(&mut self) {
+        self.marked = None;
+        self.open_step = None;
+    }
+
+    /// Inserts `text` over the composition or selection as one undo step
+    /// (a paste).
     pub fn insert(&mut self, text: &str) -> bool {
         let range = self.marked.clone().unwrap_or_else(|| self.selection());
         self.replace(range, text)
@@ -1298,7 +1421,7 @@ impl PageTextEditState {
         if self.caret == 0 {
             return false;
         }
-        self.replace(self.caret - 1..self.caret, "")
+        self.replace_as(self.caret - 1..self.caret, "", Some(StepKind::Backspace))
     }
 
     pub fn delete_forward(&mut self) -> bool {
@@ -1309,7 +1432,11 @@ impl PageTextEditState {
         if self.caret >= self.len() {
             return false;
         }
-        self.replace(self.caret..self.caret + 1, "")
+        self.replace_as(
+            self.caret..self.caret + 1,
+            "",
+            Some(StepKind::DeleteForward),
+        )
     }
 
     pub fn delete_word_backward(&mut self) -> bool {
@@ -1346,6 +1473,7 @@ impl PageTextEditState {
             self.anchor = self.caret;
         }
         self.marked = None;
+        self.open_step = None;
     }
 
     /// Left: the character before; from a list item's text start, the
@@ -1434,6 +1562,7 @@ impl PageTextEditState {
         self.anchor = 0;
         self.caret = self.len();
         self.marked = None;
+        self.open_step = None;
     }
 
     /// Selects the wrapped line holding `index`.
@@ -1441,6 +1570,7 @@ impl PageTextEditState {
         self.anchor = self.line_start(index);
         self.caret = self.line_end(index);
         self.marked = None;
+        self.open_step = None;
     }
 
     /// Selects the word (or run of spaces or punctuation) at `index`.
@@ -1461,6 +1591,7 @@ impl PageTextEditState {
         self.anchor = start;
         self.caret = end;
         self.marked = None;
+        self.open_step = None;
     }
 
     fn word_start(&self, from: usize) -> usize {
@@ -1879,9 +2010,12 @@ impl PageTextInput {
         cx.emit(PageTextInputEvent::ToggleStyle(TextStyleToggle::Italic));
     }
 
-    /// Types `text` at the caret, as one undoable step.
+    /// Types `text` at the caret, as typing ([`PageTextEditState::type_text`]).
     pub fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        let changed = self.state.as_mut().is_some_and(|state| state.insert(text));
+        let changed = self
+            .state
+            .as_mut()
+            .is_some_and(|state| state.type_text(text));
         if changed {
             cx.emit(PageTextInputEvent::Changed);
             cx.notify();
@@ -1954,13 +2088,19 @@ impl EntityInputHandler for PageTextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Typed keys, or the commit of an input-method composition.
         self.edit_with(cx, |state| {
+            let composing = state.marked.is_some();
             let range = range
                 .as_ref()
                 .map(|range| state.range_from_utf16(range))
                 .or_else(|| state.marked.clone())
                 .unwrap_or_else(|| state.selection());
-            state.replace(range, text)
+            if composing {
+                state.commit_composition(range, text)
+            } else {
+                state.replace_as(range, text, Some(StepKind::Typing))
+            }
         });
     }
 
@@ -1982,10 +2122,11 @@ impl EntityInputHandler for PageTextInput {
             let changed = state.replace_marked(range, new_text);
             if changed && let Some(selected) = new_selected_range {
                 let base = state.utf16_offset(start);
-                let caret = state.index_from_utf16(base + selected.end);
-                let anchor = state.index_from_utf16(base + selected.start);
-                state.move_to(anchor, false);
-                state.move_to(caret, true);
+                // Set directly: a caret move ends the composition's undo step.
+                state.caret = state.index_from_utf16(base + selected.end).min(state.len());
+                state.anchor = state
+                    .index_from_utf16(base + selected.start)
+                    .min(state.len());
                 state.marked = Some(start..start + new_text.chars().count());
             }
             changed
@@ -2347,6 +2488,151 @@ mod tests {
         state.select_all();
         assert!(state.backspace());
         assert!(state.is_empty());
+    }
+
+    /// Types `text` one key at a time, as the keyboard does.
+    fn type_keys(state: &mut PageTextEditState, text: &str) {
+        for character in text.chars() {
+            assert!(state.type_text(&character.to_string()));
+        }
+    }
+
+    #[test]
+    fn typing_is_one_undo_step_for_each_word_and_its_space() {
+        let mut state = single();
+        state.move_to(0, false);
+        type_keys(&mut state, "one two");
+        assert_eq!(state.text(), "one twoHello world");
+        assert!(state.undo());
+        assert_eq!(state.text(), "one Hello world", "the last word goes");
+        assert!(state.undo());
+        assert_eq!(
+            state.text(),
+            "Hello world",
+            "the space after the word went with it"
+        );
+        assert!(!state.can_undo());
+
+        // Redo puts each step back; a new edit clears what is left to redo.
+        assert!(state.redo());
+        assert_eq!(state.text(), "one Hello world");
+        assert!(state.redo());
+        assert_eq!(state.text(), "one twoHello world");
+        assert!(!state.redo());
+        assert!(state.undo());
+        assert!(state.undo());
+        assert!(state.redo());
+        type_keys(&mut state, "x");
+        assert!(!state.can_redo(), "typing clears the redo list");
+        assert!(state.undo());
+        assert_eq!(state.text(), "one Hello world");
+
+        // Punctuation that ends a word stays with it; spaces after it too.
+        let mut state = single();
+        state.move_to(state.len(), false);
+        type_keys(&mut state, ", don't.  Go");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world, don't.  ");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world, ");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world");
+    }
+
+    #[test]
+    fn a_caret_move_or_another_kind_of_edit_starts_a_new_undo_step() {
+        let mut state = single();
+        state.move_to(5, false);
+        type_keys(&mut state, "ab");
+        state.move_left(false);
+        state.move_right(false);
+        type_keys(&mut state, "cd");
+        assert_eq!(state.text(), "Helloabcd world");
+        assert!(state.undo());
+        assert_eq!(
+            state.text(),
+            "Helloab world",
+            "the arrow keys ended the step"
+        );
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world");
+
+        // Typing then deleting, and Enter, paste and restyle: a step each.
+        type_keys(&mut state, "xy");
+        assert!(state.backspace());
+        assert!(state.insert_newline());
+        assert!(state.insert("pasted"));
+        type_keys(&mut state, "z");
+        state.select_all();
+        assert!(state.restyle(|style| TextRunStyle {
+            char_spacing: 1.,
+            ..style.clone()
+        }));
+        for expected in [
+            "Hellox\npastedz world",
+            "Hellox\npasted world",
+            "Hellox\n world",
+            "Hellox world",
+            "Helloxy world",
+            "Hello world",
+        ] {
+            assert!(state.undo());
+            assert_eq!(state.text(), expected);
+        }
+        assert!(!state.can_undo());
+    }
+
+    #[test]
+    fn a_run_of_backspace_or_delete_presses_is_one_undo_step_for_each_word() {
+        let mut state = single();
+        state.move_to(state.len(), false);
+        for _ in 0.."lo world".len() {
+            assert!(state.backspace());
+        }
+        assert_eq!(state.text(), "Hel");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello ", "the space starts the next step");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world");
+        assert!(state.redo());
+        assert!(state.redo());
+        assert_eq!(state.text(), "Hel");
+
+        let mut state = single();
+        state.move_to(0, false);
+        for _ in 0.."Hello w".len() {
+            assert!(state.delete_forward());
+        }
+        assert_eq!(state.text(), "orld");
+        assert!(state.undo());
+        assert_eq!(state.text(), "world");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world");
+
+        // Backspace after Delete is a new step.
+        state.move_to(5, false);
+        assert!(state.delete_forward());
+        assert!(state.backspace());
+        assert!(state.undo());
+        assert_eq!(state.text(), "Helloworld");
+    }
+
+    #[test]
+    fn an_input_method_composition_commits_as_one_undo_step() {
+        let mut state = single();
+        state.move_to(state.len(), false);
+        type_keys(&mut state, " ");
+        let start = state.len();
+        assert!(state.replace_marked(start..start, "n"));
+        assert!(state.replace_marked(start..start + 1, "ni"));
+        assert!(state.replace_marked(start..start + 2, "nih"));
+        assert!(state.commit_composition(start..start + 3, "nihao"));
+        assert_eq!(state.marked(), None);
+        type_keys(&mut state, "x");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world nihao");
+        assert!(state.undo());
+        assert_eq!(state.text(), "Hello world ", "the composition is one step");
     }
 
     #[test]
