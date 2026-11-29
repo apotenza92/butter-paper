@@ -34377,7 +34377,14 @@ fn real_semantic_snapping_line_and_length_save_close_and_fresh_workspace_reopen(
             workspace.semantic_snap_decision(document_id, cx)
         })
         .expect("the real Line gesture must resolve against retained markup");
-    assert_eq!(line_decision.point, expected_line_end);
+    // The snap takes the mean of the edges; the expectation adds half the
+    // width. Both are the midpoint, and they can differ in the last bits.
+    assert!(
+        (line_decision.point.x - expected_line_end.x).abs() <= 1e-9
+            && (line_decision.point.y - expected_line_end.y).abs() <= 1e-9,
+        "{:?} is the midpoint {expected_line_end:?}",
+        line_decision.point
+    );
     assert_eq!(line_decision.owner_id.as_ref(), Some(&reference_id));
     assert_eq!(line_decision.role, SemanticSnapRole::Midpoint);
     assert_eq!(
