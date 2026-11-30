@@ -694,3 +694,62 @@ mod optional_section {
         );
     }
 }
+
+/// The Text field's visible text rows: its height without the border and
+/// the editor padding, in line heights.
+fn text_field_rows(cx: &mut VisualTestContext) -> f32 {
+    // A medium input: a 1 px border and 8 px editor padding at the top and
+    // the bottom, and text at a line height of 1.25 rem.
+    let chrome = 2. * (1. + 8.);
+    let line_height = cx.update(|window, _| f32::from(window.rem_size()) * 1.25);
+    let field = cx.debug_bounds(TEXT_BOX_INSPECTOR_TEXT_ID).unwrap();
+    (f32::from(field.size.height) - chrome) / line_height
+}
+
+fn show_text(
+    cx: &mut VisualTestContext,
+    inspector: &Entity<TextBoxPropertyInspector>,
+    text: &str,
+) -> f32 {
+    cx.update(|window, cx| {
+        inspector.update(cx, |inspector, cx| inspector.sync_content(text, window, cx))
+    });
+    // The field measures its wrapped lines when it lays out, and grows on the
+    // next frame.
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    text_field_rows(cx)
+}
+
+#[gpui::test]
+fn the_text_field_shows_whole_lines_and_grows_with_wrapped_text(cx: &mut TestAppContext) {
+    let (cx, inspector) = open_text_box_inspector(cx);
+    // About as wide as the properties panel.
+    cx.simulate_resize(gpui::size(gpui::px(320.), gpui::px(800.)));
+    let whole = |rows: f32| (rows - rows.round()).abs() < 0.01;
+
+    let short = show_text(cx, &inspector, "Site note");
+    assert!(whole(short), "{short} rows: a line is cut");
+    assert_eq!(short.round(), 2., "an empty or short text shows two lines");
+
+    let paragraph = "This is a long line of text that wraps in the field. ";
+    let wrapped = show_text(cx, &inspector, paragraph);
+    assert!(whole(wrapped), "{wrapped} rows: a line is cut");
+    assert!(
+        wrapped.round() > 2. && wrapped.round() < 8.,
+        "the field grows with its wrapped lines, not {wrapped} rows"
+    );
+
+    let long = show_text(cx, &inspector, &paragraph.repeat(40));
+    assert!(whole(long), "{long} rows: a line is cut");
+    assert_eq!(
+        long.round(),
+        8.,
+        "the field stops at eight lines and scrolls"
+    );
+
+    let again = show_text(cx, &inspector, "Site note");
+    assert_eq!(again, short, "the field shrinks again with shorter text");
+}

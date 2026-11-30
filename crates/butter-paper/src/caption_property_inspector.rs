@@ -273,7 +273,7 @@ pub struct CaptionPropertyInspector {
 
 impl CaptionPropertyInspector {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let content = cx.new(|cx| TextareaState::new(window, cx).rows(2).soft_wrap(true));
+        let content = cx.new(|cx| PropertyTextField::state(window, cx));
         let picker = |window: &mut Window, cx: &mut Context<Self>, hex: &str| {
             let colour = try_parse_color(hex).expect("a built-in caption colour parses");
             cx.new(|cx| ColorPickerState::new(window, cx).default_value(colour))

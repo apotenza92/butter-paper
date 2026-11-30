@@ -48,6 +48,15 @@ All notable Butter Paper changes are recorded here.
 - After you place a new Cloud+, a drag on its knee, tip, cloud handles or
   the edge of its text box moves or resizes it while you type its text.
   Before, that drag only ended the typing.
+- A Cloud+ or Callout leader moves to the side of its text box that faces
+  the cloud or the knee when the text box or the cloud moves. A knee drag
+  still sets the other side, until the next move. Before, the leader kept
+  its side after every move.
+
+### Menus
+
+- Every menu item uses title case, such as "Cover Page Alone" and "Auto Fit
+  to Text". The toolbar menus and the menu bar now use the same names.
 
 ### Text
 
@@ -61,6 +70,9 @@ All notable Butter Paper changes are recorded here.
 ### Fixes
 
 - A menu no longer runs a disabled item when you press Enter on it.
+- The Text field in the Text Box, Callout and Cloud+ properties grows with
+  its text from 2 to 8 lines and shows only whole lines. Before, a wrapped
+  second line showed cut through its middle.
 
 ## [0.6.8]
 

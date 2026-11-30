@@ -103,6 +103,10 @@ loses focus or Enter is pressed.
   to the committed values
   (`DocumentWorkspace::cancel_property_slider_drag`). The blur that follows
   commits nothing.
+- Make a multi-line Text field with `PropertyTextField::state` and render it
+  with `PropertyTextField`. The field grows with its wrapped text from 2 to
+  8 lines, then scrolls. It always shows whole lines: a fixed `rows` count
+  does not set a gpui-component textarea's height.
 - A markup's Text field uses `PropertyPreviewEvent<PropertyTextEditEvent>`.
   The workspace runs the same `try_property_text_edit` for the preview and
   the commit.

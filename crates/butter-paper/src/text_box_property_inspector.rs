@@ -106,7 +106,7 @@ impl TextBoxPropertyInspector {
                 try_parse_color("#ff0000").expect("the built-in Text Box color must parse"),
             )
         });
-        let content = cx.new(|cx| TextareaState::new(window, cx).rows(2).soft_wrap(true));
+        let content = cx.new(|cx| PropertyTextField::state(window, cx));
         let opacity_input_for_slider = opacity_input.clone();
         let mut subscriptions = vec![
             // Enter starts a new line; leaving the field, or Cmd/Ctrl+Enter,

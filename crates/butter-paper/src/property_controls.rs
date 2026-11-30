@@ -5,12 +5,12 @@
 //! layout and the selected-property numeric presentation policy.
 
 use gpui::{
-    AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
+    AnyElement, App, Context, Edges, ElementId, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, rems,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rems,
 };
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, Size,
     StyledExt as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
@@ -781,6 +781,21 @@ pub struct PropertyTextField {
 }
 
 impl PropertyTextField {
+    /// The smallest and the largest number of text lines the field shows. It
+    /// grows with its wrapped text between them, then scrolls.
+    pub const MIN_LINES: usize = 2;
+    pub const MAX_LINES: usize = 8;
+
+    /// The state of a properties panel's Text field. It grows with its
+    /// wrapped lines: a fixed row count does not set the height of a
+    /// gpui-component textarea, which then shows only one line and a part of
+    /// the next.
+    pub fn state(window: &mut Window, cx: &mut gpui::Context<TextareaState>) -> TextareaState {
+        TextareaState::new(window, cx)
+            .auto_grow(Self::MIN_LINES, Self::MAX_LINES)
+            .soft_wrap(true)
+    }
+
     pub fn new(id: &'static str, state: &Entity<TextareaState>) -> Self {
         Self {
             id,
@@ -803,9 +818,20 @@ impl RenderOnce for PropertyTextField {
             .debug_selector(move || id.into())
             .w_full()
             .child(
+                // The textarea clips its text at its padding edge, so text
+                // rows above and below the visible rows show in the padding.
+                // Put the vertical padding outside the clip: the clip then
+                // holds only whole lines.
                 Textarea::new(&self.state)
                     .aria_label("Text")
-                    .disabled(self.disabled),
+                    .disabled(self.disabled)
+                    .editor_paddings(Edges {
+                        top: px(0.),
+                        right: Size::Medium.input_px(),
+                        bottom: px(0.),
+                        left: Size::Medium.input_px(),
+                    })
+                    .py(Size::Medium.input_py()),
             )
     }
 }
