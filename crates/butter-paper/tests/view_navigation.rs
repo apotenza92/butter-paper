@@ -404,6 +404,12 @@ impl Harness<'_> {
         }
     }
 
+    /// Closes the window, which frees its page images.
+    fn close(self) {
+        self.cx.update(|window, _| window.remove_window());
+        self.cx.run_until_parked();
+    }
+
     fn action(&mut self, action: impl gpui::Action) {
         self.cx.dispatch_action(action);
         self.settle();
@@ -1799,10 +1805,14 @@ fn the_viewer_settles_on_one_layout_in_every_mode(cx: &mut TestAppContext) {
         match mode {
             PageViewMode::Continuous => h.action(ContinuousView),
             PageViewMode::SinglePage => h.action(SinglePageView),
+            PageViewMode::TwoPagesContinuous => {
+                h.action(butter_paper::document_workspace::TwoPagesContinuousView)
+            }
             PageViewMode::TwoPages => h.action(butter_paper::document_workspace::TwoPagesView),
         }
-        // Two Pages turns a spread: its pages are the rows' first pages.
-        let step = if mode == PageViewMode::TwoPages { 2 } else { 1 };
+        // The two-page views turn a spread: its pages are the rows' first
+        // pages.
+        let step = if mode.pairs() { 2 } else { 1 };
         for page in (0..MIXED_PAGES.len() as u32).step_by(step) {
             h.go_to_page(page);
             for fit in ["width", "page", "manual"] {
@@ -2010,7 +2020,7 @@ fn the_page_navigator_turns_jumps_and_takes_a_typed_page(cx: &mut TestAppContext
         PAGE_PREVIOUS_ID,
     };
     let mut h = setup(cx, &UNIFORM_PAGES);
-    // Room for the full toolbar, page buttons and labels.
+    // Room for the full toolbar, page buttons.
     h.cx.simulate_resize(size(px(1440.), px(800.)));
     h.settle();
     h.action(SinglePageView);
@@ -2098,7 +2108,7 @@ fn the_page_field_opens_in_place_with_the_number_selected(cx: &mut TestAppContex
     // A four-digit page count: the widest field.
     for pages in [&UNIFORM_PAGES[..], &PAGES_1000[..]] {
         let mut h = setup(cx, pages);
-        // Room for the full toolbar, page buttons and labels.
+        // Room for the full toolbar, page buttons.
         h.cx.simulate_resize(size(px(1440.), px(800.)));
         h.settle();
         h.action(SinglePageView);
@@ -2198,7 +2208,7 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
     };
     // A four-digit page count: the widest page field the least window holds.
     let mut h = setup(cx, &PAGES_1000);
-    // Room for the full toolbar, page buttons and labels.
+    // Room for the full toolbar, page buttons.
     h.cx.simulate_resize(size(px(1440.), px(800.)));
     h.settle();
     let shown = |h: &mut Harness<'_>| {
@@ -2227,7 +2237,7 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
     // compact form needs, the narrowest; at the middle form's width, the
     // zoom steps with the page field alone; at the full form's width, every
     // page button too.
-    // Each form's least width, with the room its labels take.
+    // Each form's least width.
     let toolbar = h
         .workspace
         .read_with(h.cx, |workspace, _| workspace.viewer_toolbar());
@@ -2318,7 +2328,7 @@ fn a_960_px_window_keeps_the_fit_buttons_and_merges_the_views(cx: &mut TestAppCo
         PAGE_NEXT_ID,
         PAGE_LAST_ID,
         butter_paper::zoom_control::ZOOM_OUT_ID,
-        butter_paper::page_view_control::TWO_PAGES_SPLIT_ID,
+        butter_paper::page_view_control::TWO_PAGES_CONTINUOUS_SPLIT_ID,
     ] {
         assert!(h.cx.debug_bounds(id).is_none(), "{id} shows at 960 px");
     }
@@ -2331,11 +2341,11 @@ fn a_960_px_window_keeps_the_fit_buttons_and_merges_the_views(cx: &mut TestAppCo
     // Every group shows whole, in order, inside the toolbar.
     let order = [
         VIEWER_HISTORY_GROUP_ID,
+        EDIT_PDF_ID,
+        VIEWER_SCALE_ID,
         VIEWER_PAGES_GROUP_ID,
         VIEWER_ZOOM_GROUP_ID,
         VIEWER_PAGE_LAYOUT_ID,
-        EDIT_PDF_ID,
-        VIEWER_SCALE_ID,
     ]
     .map(|id| {
         h.cx.debug_bounds(id)
@@ -2345,7 +2355,7 @@ fn a_960_px_window_keeps_the_fit_buttons_and_merges_the_views(cx: &mut TestAppCo
         assert!(pair[0].right() <= pair[1].left(), "{order:?}");
     }
     assert!(order[0].left() >= toolbar.left() + px(8.));
-    assert!(order[5].right() <= toolbar.right() - px(8.));
+    assert!(order[5].right() <= toolbar.right());
     for id in [PAGE_INDICATOR_ID, VIEWER_SCALE_MENU_ID] {
         let bounds =
             h.cx.debug_bounds(id)
@@ -2436,9 +2446,10 @@ fn whole_toolbar_fits(h: &mut Harness<'_>, document: &str) {
     );
     let controls = h.cx.debug_bounds(VIEWER_TOOLBAR_CONTROLS_ID).unwrap();
     let edit_pdf = h.cx.debug_bounds(EDIT_PDF_ID).unwrap();
+    let scale_box = h.cx.debug_bounds(VIEWER_SCALE_ID).unwrap();
     assert!(
-        controls.right() <= edit_pdf.left(),
-        "Edit PDF overlaps the controls"
+        scale_box.right() <= controls.left(),
+        "the left group overlaps the controls"
     );
     assert!(edit_pdf.right() <= toolbar.right());
     // Narrow, the page navigator shows its page field alone (decided
@@ -2519,11 +2530,11 @@ fn every_toolbar_group_shows_at_every_window_width(h: &mut Harness<'_>, signed: 
             );
             assert_eq!(content.size.width, toolbar.size.width, "overflow {case}");
             let mut groups = vec![
+                EDIT_PDF_ID,
+                VIEWER_SCALE_ID,
                 PAGE_INDICATOR_ID,
                 "viewer-zoom-menu",
                 VIEWER_PAGE_LAYOUT_ID,
-                EDIT_PDF_ID,
-                VIEWER_SCALE_ID,
             ];
             if signed {
                 groups.push(VIEWER_SIGNATURES_ID);
@@ -2893,20 +2904,17 @@ fn absolute_path(path: &str) -> String {
     }
 }
 
-/// Two Pages, Cover page alone, Continuous scroll and Split View are part
-/// of the file's memory: closing the tab and opening the file again brings
-/// them back.
+/// Two Pages (one pair at a time), Cover Page Alone and Split View are
+/// part of the file's memory: closing the tab and opening the file again
+/// brings them back.
 #[gpui::test]
 fn a_file_reopens_in_two_pages_with_its_cover_and_split_view(cx: &mut TestAppContext) {
-    use butter_paper::document_workspace::{
-        ToggleContinuousScroll, ToggleCoverPageAlone, ToggleSplitView, TwoPagesView,
-    };
+    use butter_paper::document_workspace::{ToggleCoverPageAlone, ToggleSplitView, TwoPagesView};
     let name = absolute_path("/documents/memory-two-pages.pdf");
     let (mut h, documents) = setup_tabs(cx, &UNIFORM_PAGES, &[&name]);
     let document = documents[0];
     h.action(TwoPagesView);
     h.action(ToggleCoverPageAlone);
-    h.action(ToggleContinuousScroll);
     h.action(NavigateNextPage);
     h.action(ToggleSplitView);
     assert_eq!(h.frame().current_page, 1, "pages 2–3");
@@ -2930,16 +2938,14 @@ fn a_file_reopens_in_two_pages_with_its_cover_and_split_view(cx: &mut TestAppCon
     let opened = h.frame();
     assert_eq!(opened.mode, PageViewMode::TwoPages, "{opened:?}");
     assert_eq!(opened.current_page, 1, "{opened:?}");
-    let (cover, continuous, split) = h.workspace.read_with(h.cx, |workspace, cx| {
+    let (cover, split) = h.workspace.read_with(h.cx, |workspace, cx| {
         let view = workspace.document_view_state(reopened, cx).unwrap();
         (
             view.cover_alone(),
-            view.two_pages_continuous(),
             workspace.split_view_state(reopened, cx).is_some(),
         )
     });
     assert!(cover, "Cover page alone comes back");
-    assert!(!continuous, "Continuous scroll off comes back");
     assert!(split, "Split View comes back");
     assert!(
         opened.page(1).is_some_and(|page| {
@@ -3322,7 +3328,7 @@ fn rotate_all_pages_keeps_the_view_on_its_page_in_continuous_view(cx: &mut TestA
 // View motion
 // ---------------------------------------------------------------------------
 
-use butter_paper::page_view_control::TWO_PAGES_PRIMARY_ID;
+use butter_paper::page_view_control::TWO_PAGES_CONTINUOUS_PRIMARY_ID;
 
 /// The frame length the motion tests step by.
 const FRAME_MS: u64 = 20;
@@ -3435,6 +3441,8 @@ enum Start {
     Single300,
     TwoFitPage,
     TwoFitWidth,
+    PairsFitPage,
+    PairsFitWidth,
 }
 
 fn start_at(cx: &mut TestAppContext, start: Start) -> Harness<'_> {
@@ -3452,10 +3460,18 @@ fn start_at(cx: &mut TestAppContext, start: Start) -> Harness<'_> {
             h.set_zoom(300.);
         }
         Start::TwoFitPage => {
-            h.action(butter_paper::document_workspace::TwoPagesView);
+            h.action(butter_paper::document_workspace::TwoPagesContinuousView);
             h.action(FitPage);
         }
         Start::TwoFitWidth => {
+            h.action(butter_paper::document_workspace::TwoPagesContinuousView);
+            h.action(FitWidth);
+        }
+        Start::PairsFitPage => {
+            h.action(butter_paper::document_workspace::TwoPagesView);
+            h.action(FitPage);
+        }
+        Start::PairsFitWidth => {
             h.action(butter_paper::document_workspace::TwoPagesView);
             h.action(FitWidth);
         }
@@ -3479,16 +3495,12 @@ fn double_click_frames(h: &mut Harness<'_>, target: &'static str) -> Vec<Frame> 
 /// Double-clicking a page view, from any view, moves once to that view at
 /// its fit: the current page never jumps, turns back or snaps at the end,
 /// and the end is the one reduce motion gives at once.
-#[gpui::test]
-fn double_clicking_a_page_view_moves_once_to_its_fit(cx: &mut TestAppContext) {
-    let starts = [
-        Start::ContinuousFitWidth,
-        Start::Continuous70,
-        Start::SingleFitPage,
-        Start::Single300,
-        Start::TwoFitPage,
-        Start::TwoFitWidth,
-    ];
+///
+/// One test for each start: each check opens two windows, and the windows
+/// of one test share its app, so one test for every start drew dozens of
+/// windows on every frame.
+fn double_click_each_page_view_from(cx: &mut TestAppContext, start: Start) {
+    let starts = [start];
     let targets = [
         (
             CONTINUOUS_PRIMARY_ID,
@@ -3501,7 +3513,12 @@ fn double_clicking_a_page_view_moves_once_to_its_fit(cx: &mut TestAppContext) {
             ViewerZoomPreset::FitPage,
         ),
         (
-            TWO_PAGES_PRIMARY_ID,
+            TWO_PAGES_CONTINUOUS_PRIMARY_ID,
+            PageViewMode::TwoPagesContinuous,
+            ViewerZoomPreset::FitWidth,
+        ),
+        (
+            butter_paper::page_view_control::TWO_PAGES_PRIMARY_ID,
             PageViewMode::TwoPages,
             ViewerZoomPreset::FitPage,
         ),
@@ -3512,10 +3529,14 @@ fn double_clicking_a_page_view_moves_once_to_its_fit(cx: &mut TestAppContext) {
             let mut still = cx.clone();
             let mut h = start_at(&mut still, start);
             if h.frame().mode == mode {
+                h.close();
                 continue;
             }
             h.double_click(target);
             let at_once = h.frame();
+            // Each window keeps its page images: close it, so the windows
+            // of one test do not add up.
+            h.close();
 
             let mut moving = cx.clone();
             let mut h = start_at(&mut moving, start);
@@ -3527,16 +3548,25 @@ fn double_clicking_a_page_view_moves_once_to_its_fit(cx: &mut TestAppContext) {
                 (mode, preset, 2),
                 "{label}"
             );
-            // From Two Pages with a fit in force, the first click refits
-            // that fit in the new view; the double-click then asks for the
-            // other fit (Fit Page to Continuous's Fit Width, Fit Width to
-            // Single Page's Fit Page), so the view turns towards it, never
-            // jumping.
-            let other_fit = matches!(
-                (start, mode),
-                (Start::TwoFitPage, PageViewMode::Continuous)
-                    | (Start::TwoFitWidth, PageViewMode::SinglePage)
+            // To or from a two-page view with a fit in force, the first
+            // click refits that fit in the new view; the double-click then
+            // asks for the view's own fit, so with the other fit in force
+            // the view turns towards it, never jumping.
+            let start_fit = match start {
+                Start::ContinuousFitWidth | Start::TwoFitWidth | Start::PairsFitWidth => {
+                    Some(ViewerZoomPreset::FitWidth)
+                }
+                Start::SingleFitPage | Start::TwoFitPage | Start::PairsFitPage => {
+                    Some(ViewerZoomPreset::FitPage)
+                }
+                Start::Continuous70 | Start::Single300 => None,
+            };
+            let start_pairs = matches!(
+                start,
+                Start::TwoFitPage | Start::TwoFitWidth | Start::PairsFitPage | Start::PairsFitWidth
             );
+            let other_fit =
+                start_fit.is_some_and(|fit| fit != preset) && (start_pairs || mode.pairs());
             if let Err(fault) = one_motion(&label, 2, &frames, other_fit) {
                 panic!("{fault}");
             }
@@ -3550,19 +3580,63 @@ fn double_clicking_a_page_view_moves_once_to_its_fit(cx: &mut TestAppContext) {
                 "{label}: ends where reduce motion puts the page: {end:?} / {at_once:?}"
             );
             // The fit frames the page, or in Two Pages its row (pages 3–4).
-            let (left, right) = match mode {
-                PageViewMode::TwoPages => (
+            let (left, right) = if mode.pairs() {
+                (
                     f32::from(moved.left() - end.viewport.left()),
                     f32::from(end.viewport.right() - end.page(3).unwrap().right()),
-                ),
-                _ => end.horizontal_gaps(2),
+                )
+            } else {
+                end.horizontal_gaps(2)
             };
             assert!(
                 (left - right).abs() <= TOLERANCE * 2.,
                 "{label}: the fit centres across: {left} / {right}, {end:?}"
             );
+            h.close();
         }
     }
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_continuous_fit_width(
+    cx: &mut TestAppContext,
+) {
+    double_click_each_page_view_from(cx, Start::ContinuousFitWidth);
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_continuous_70(cx: &mut TestAppContext) {
+    double_click_each_page_view_from(cx, Start::Continuous70);
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_single_fit_page(cx: &mut TestAppContext) {
+    double_click_each_page_view_from(cx, Start::SingleFitPage);
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_single_300(cx: &mut TestAppContext) {
+    double_click_each_page_view_from(cx, Start::Single300);
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_two_fit_page(cx: &mut TestAppContext) {
+    double_click_each_page_view_from(cx, Start::TwoFitPage);
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_two_fit_width(cx: &mut TestAppContext) {
+    double_click_each_page_view_from(cx, Start::TwoFitWidth);
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_pairs_fit_page(cx: &mut TestAppContext) {
+    double_click_each_page_view_from(cx, Start::PairsFitPage);
+}
+
+#[gpui::test]
+fn double_clicking_a_page_view_moves_once_to_its_fit_from_pairs_fit_width(cx: &mut TestAppContext) {
+    double_click_each_page_view_from(cx, Start::PairsFitWidth);
 }
 
 /// From Fit Page in Single Page, Two Pages fits its row by the same Fit
@@ -3573,9 +3647,102 @@ fn a_double_click_that_ends_in_the_fit_already_moving_starts_one_motion(cx: &mut
     let mut h = start_at(cx, Start::SingleFitPage);
     h.motion_on();
     let before = h.motions_started();
-    let frames = double_click_frames(&mut h, TWO_PAGES_PRIMARY_ID);
+    let frames = double_click_frames(
+        &mut h,
+        butter_paper::page_view_control::TWO_PAGES_PRIMARY_ID,
+    );
     assert_eq!(h.motions_started() - before, 1, "{:?}", frames.last());
     assert_one_motion("Single Page → Two Pages", 2, &frames);
+}
+
+/// The double-click table (interactions.md): a view button switches to its
+/// view with its fit; Fit Width and Fit Page apply their fit and keep the
+/// number of pages across, turning on the view that scrolls (Fit Width) or
+/// the one that shows a page or pair at a time (Fit Page). The current page
+/// stays.
+#[gpui::test]
+fn the_double_click_table_holds_for_every_view(cx: &mut TestAppContext) {
+    use butter_paper::document_workspace::{TwoPagesContinuousView, TwoPagesView};
+    use butter_paper::page_view_control::{TWO_PAGES_CONTINUOUS_PRIMARY_ID, TWO_PAGES_PRIMARY_ID};
+    use butter_paper::viewer_toolbar_strip::{FIT_PAGE_ID, FIT_WIDTH_ID};
+    let set_view = |h: &mut Harness<'_>, mode: PageViewMode| match mode {
+        PageViewMode::Continuous => h.action(ContinuousView),
+        PageViewMode::SinglePage => h.action(SinglePageView),
+        PageViewMode::TwoPagesContinuous => h.action(TwoPagesContinuousView),
+        PageViewMode::TwoPages => h.action(TwoPagesView),
+    };
+    let check =
+        |start: PageViewMode, target: &'static str, expected: (PageViewMode, ViewerZoomPreset)| {
+            let mut cx = cx.clone();
+            let mut h = setup(&mut cx, &UNIFORM_PAGES);
+            set_view(&mut h, start);
+            h.set_zoom(70.);
+            h.go_to_page(2);
+            h.double_click(target);
+            h.settle();
+            let end = h.frame();
+            assert_eq!(
+                (end.mode, end.preset, end.current_page),
+                (expected.0, expected.1, 2),
+                "{start:?} → double-click {target}"
+            );
+        };
+    // A view button, from a view with the other number of pages across
+    // and the other scrolling.
+    for (start, target, expected) in [
+        (
+            PageViewMode::TwoPages,
+            CONTINUOUS_PRIMARY_ID,
+            (PageViewMode::Continuous, ViewerZoomPreset::FitWidth),
+        ),
+        (
+            PageViewMode::TwoPagesContinuous,
+            SINGLE_PAGE_PRIMARY_ID,
+            (PageViewMode::SinglePage, ViewerZoomPreset::FitPage),
+        ),
+        (
+            PageViewMode::SinglePage,
+            TWO_PAGES_CONTINUOUS_PRIMARY_ID,
+            (PageViewMode::TwoPagesContinuous, ViewerZoomPreset::FitWidth),
+        ),
+        (
+            PageViewMode::Continuous,
+            TWO_PAGES_PRIMARY_ID,
+            (PageViewMode::TwoPages, ViewerZoomPreset::FitPage),
+        ),
+    ] {
+        check(start, target, expected);
+    }
+    // Fit Width and Fit Page, from each view.
+    for (start, width_view, page_view) in [
+        (
+            PageViewMode::Continuous,
+            PageViewMode::Continuous,
+            PageViewMode::SinglePage,
+        ),
+        (
+            PageViewMode::SinglePage,
+            PageViewMode::Continuous,
+            PageViewMode::SinglePage,
+        ),
+        (
+            PageViewMode::TwoPagesContinuous,
+            PageViewMode::TwoPagesContinuous,
+            PageViewMode::TwoPages,
+        ),
+        (
+            PageViewMode::TwoPages,
+            PageViewMode::TwoPagesContinuous,
+            PageViewMode::TwoPages,
+        ),
+    ] {
+        check(
+            start,
+            FIT_WIDTH_ID,
+            (width_view, ViewerZoomPreset::FitWidth),
+        );
+        check(start, FIT_PAGE_ID, (page_view, ViewerZoomPreset::FitPage));
+    }
 }
 
 /// The second click of a double-click on Fit Width or Fit Page goes on with
@@ -3656,7 +3823,7 @@ fn quick_zoom_in_presses_each_add_a_step(cx: &mut TestAppContext) {
         }
         h.frames_for(300, &mut frames);
         let end = frames.last().unwrap();
-        assert!((end.zoom - 130.).abs() < 0.01, "button {button}: {end:?}");
+        assert!((end.zoom - 175.).abs() < 0.01, "button {button}: {end:?}");
         assert_one_motion("Zoom In ×3", end.current_page, &frames);
     }
 }
@@ -3676,7 +3843,7 @@ fn a_view_switch_during_a_zoom_keeps_the_new_view(cx: &mut TestAppContext) {
     h.frames_for(300, &mut frames);
     let end = frames.last().unwrap();
     assert_eq!(end.mode, PageViewMode::SinglePage, "{end:?}");
-    assert!((end.zoom - 110.).abs() < 0.01, "{end:?}");
+    assert!((end.zoom - 125.).abs() < 0.01, "{end:?}");
     assert_one_motion("Zoom In then Single Page", 2, &frames);
 }
 
@@ -3689,12 +3856,12 @@ fn a_page_change_during_a_zoom_starts_from_its_end(cx: &mut TestAppContext) {
         "thumbnail",
         "arrow key",
         "cover alone",
-        "continuous scroll",
+        "two pages",
     ] {
         let mut cx = cx.clone();
         let mut h = setup(&mut cx, &UNIFORM_PAGES);
-        if case == "cover alone" || case == "continuous scroll" {
-            h.action(butter_paper::document_workspace::TwoPagesView);
+        if case == "cover alone" || case == "two pages" {
+            h.action(butter_paper::document_workspace::TwoPagesContinuousView);
         }
         h.set_zoom(100.);
         h.go_to_page(2);
@@ -3710,9 +3877,9 @@ fn a_page_change_during_a_zoom_starts_from_its_end(cx: &mut TestAppContext) {
                 });
             }
             "arrow key" => h.cx.dispatch_action(NavigateDown),
-            "continuous scroll" => {
+            "two pages" => {
                 h.workspace.update(h.cx, |workspace, cx| {
-                    workspace.set_two_pages_continuous(document, false, cx);
+                    workspace.set_page_view_mode(document, PageViewMode::TwoPages, cx);
                 });
             }
             _ => {
@@ -3722,9 +3889,9 @@ fn a_page_change_during_a_zoom_starts_from_its_end(cx: &mut TestAppContext) {
             }
         }
         let changed = h.frame();
-        assert!((changed.zoom - 110.).abs() < 0.01, "{case}: {changed:?}");
+        assert!((changed.zoom - 125.).abs() < 0.01, "{case}: {changed:?}");
         let end = h.frame_after(300);
-        assert!((end.zoom - 110.).abs() < 0.01, "{case}: {end:?}");
+        assert!((end.zoom - 125.).abs() < 0.01, "{case}: {end:?}");
         assert_eq!(end.current_page, changed.current_page, "{case}: {end:?}");
         let page = changed.current_page;
         assert!(
@@ -3734,7 +3901,7 @@ fn a_page_change_during_a_zoom_starts_from_its_end(cx: &mut TestAppContext) {
             ) <= TOLERANCE,
             "{case}: nothing moves the view afterwards: {changed:?} → {end:?}"
         );
-        if !matches!(case, "cover alone" | "arrow key" | "continuous scroll") {
+        if !matches!(case, "cover alone" | "arrow key" | "two pages") {
             assert_eq!(page, 3, "{case}: {end:?}");
         }
     }
@@ -3745,10 +3912,10 @@ fn a_page_change_during_a_zoom_starts_from_its_end(cx: &mut TestAppContext) {
 #[gpui::test]
 fn fit_page_moves_smoothly_to_the_spread_shown(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(butter_paper::document_workspace::TwoPagesView);
+    h.action(butter_paper::document_workspace::TwoPagesContinuousView);
     let document = h.document;
     h.workspace.update(h.cx, |workspace, cx| {
-        workspace.set_two_pages_continuous(document, false, cx);
+        workspace.set_page_view_mode(document, PageViewMode::TwoPages, cx);
     });
     h.settle();
     h.set_zoom(150.);

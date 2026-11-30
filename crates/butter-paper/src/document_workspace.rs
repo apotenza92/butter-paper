@@ -61,6 +61,7 @@ pub use pages::{
     InsertPageBefore, PastePages, RotatePagesLeft, RotatePagesRight,
 };
 pub use tables::{DeleteTableRow, InsertTableRowAbove, InsertTableRowBelow};
+pub use text_selection::SelectAllMarkups;
 #[path = "document_workspace_sign.rs"]
 mod certificate_signing;
 #[path = "interaction_chrome.rs"]
@@ -176,6 +177,7 @@ pub use crate::document_session::{
 };
 pub use crate::document_viewer::{DocumentViewerSnapshot, ViewerFitPreset, ViewerRenderQuality};
 use crate::property_controls::PropertyPreviewEvent;
+use crate::text_fit::FitsText as _;
 use crate::viewer::CadOrganisation as PlannerCadOrganisation;
 use crate::{
     accessible_button::{accessible_disclosure_button, accessible_icon_button, close_icon_button},
@@ -370,9 +372,9 @@ gpui::actions!(
         FitPage,
         ContinuousView,
         SinglePageView,
+        TwoPagesContinuousView,
         TwoPagesView,
         ToggleCoverPageAlone,
-        ToggleContinuousScroll,
         ToggleSplitView,
         FindInDocument,
         FindInDocuments,
@@ -660,6 +662,7 @@ pub fn init_document_workspace_actions(cx: &mut App) {
     pages::init_page_actions(cx);
     search_panel::init_search_panel_actions(cx);
     split::init_split_actions(cx);
+    text_selection::init_text_selection_actions(cx);
 }
 
 pub fn register_document_workspace_global_actions(
@@ -1566,10 +1569,9 @@ pub struct DocumentCommandState {
     pub fit_page_checked: bool,
     pub continuous_view_checked: bool,
     pub single_page_view_checked: bool,
+    pub two_pages_continuous_view_checked: bool,
     pub two_pages_view_checked: bool,
     pub cover_page_alone_checked: bool,
-    /// Two Pages view's Continuous Scroll.
-    pub continuous_scroll_checked: bool,
     pub split_view_checked: bool,
     /// View ▸ Back and Forward have a place to go to.
     pub can_navigate_back: bool,
@@ -3363,6 +3365,7 @@ pub struct DocumentWorkspace {
     adjacent_page_renders_in_flight: HashSet<DocumentId>,
     /// Page text selected with the Select tool.
     text_selection: Option<text_selection::TextSelection>,
+    text_selection_drive: text_selection::TextSelectionDrive,
     /// The document whose page text is under the pointer, with Select.
     text_selection_hover: Option<DocumentId>,
     /// A press that dismissed something, until its release (`click_out`).
@@ -3405,6 +3408,11 @@ pub struct DocumentWorkspace {
     /// scroll when it shows or goes, so their content stays put on screen.
     edit_pdf_format_bar_height: f32,
     text_box_commit_error: Option<String>,
+    /// The new Text Box whose text was typed when the properties sidebar
+    /// was pressed. The press ends the typing first and keeps the Text Box
+    /// tool, so a change of its Auto fit to text that the press makes
+    /// applies to that box too.
+    text_box_typed_at_sidebar_press: Option<(DocumentId, MarkupId)>,
     annotation_statuses: HashMap<DocumentId, String>,
     /// The severity of each document's status message in `annotation_statuses`.
     annotation_status_severities: HashMap<DocumentId, StatusSeverity>,
@@ -3557,6 +3565,8 @@ pub struct DocumentEditCapabilities {
     pub can_copy: bool,
     pub can_paste: bool,
     pub can_select_all: bool,
+    /// Edit ▸ Select All Markups: the current page has markups.
+    pub can_select_all_markups: bool,
     pub can_delete: bool,
     /// A block (Form XObject) is selected alone in Edit PDF, to explode.
     pub can_explode_block: bool,
@@ -4868,9 +4878,11 @@ fn initial_pending_text_box_rect(
     resized_pending_text_box_rect(area, "", style, text_system, minimum)
 }
 
-/// A new Text Box with Auto fit to text on, as every new box has it. A box
-/// placed with a click fits its text alone; a drawn box keeps its drawn size
-/// now, and its drawn width as its narrowest.
+/// A new Text Box with Auto fit to text as the Text Box tool's default sets
+/// it (on unless the user turned it off). With it on, a box placed with a
+/// click fits its text alone; a drawn box keeps its drawn size now, and its
+/// drawn width as its narrowest.
+#[allow(clippy::too_many_arguments)]
 fn new_text_box_annotation(
     id: MarkupId,
     page_index: u32,
@@ -4879,11 +4891,12 @@ fn new_text_box_annotation(
     style: TextBoxStyle,
     minimum: (f64, f64),
     quick: bool,
+    auto_fit: bool,
 ) -> Result<TextBoxAnnotation, AnnotationError> {
     let min_width = if quick { 0. } else { minimum.0 };
     let mut annotation = TextBoxAnnotation::new(id, page_index, rect, content, style)?
-        .with_auto_fit(true, min_width);
-    if quick {
+        .with_auto_fit(auto_fit, min_width);
+    if quick && auto_fit {
         annotation.layout_rect = annotation.fitted_rect();
     }
     Ok(annotation)
@@ -5068,6 +5081,7 @@ impl DocumentWorkspace {
         );
         let continuous_control = cx.new(|_| ContinuousViewControl::continuous());
         let single_page_control = cx.new(|_| PageViewControl::single_page());
+        let two_pages_continuous_control = cx.new(|_| PageViewControl::two_pages_continuous());
         let two_pages_control = cx.new(|_| PageViewControl::two_pages());
         let zoom_control = cx.new(|_| ZoomControl::new());
         let viewer_toolbar = cx.new(|cx| {
@@ -5082,7 +5096,11 @@ impl DocumentWorkspace {
         let viewer_resizable = cx.new(|_| ResizableState::default());
         let scale_owner = cx.entity().downgrade();
         viewer_toolbar.update(cx, |toolbar, cx| {
-            toolbar.set_two_pages_control(two_pages_control.clone(), cx);
+            toolbar.set_two_pages_controls(
+                two_pages_continuous_control.clone(),
+                two_pages_control.clone(),
+                cx,
+            );
             toolbar.set_page_navigator(page_navigator.clone(), cx);
             toolbar.set_disabled(true, cx);
             toolbar.set_scale_handler(std::rc::Rc::new(move |request, window, cx| {
@@ -5100,6 +5118,12 @@ impl DocumentWorkspace {
             ),
             cx.subscribe(
                 &single_page_control,
+                |workspace, _, event: &PageViewControlEvent, cx| {
+                    workspace.handle_page_view_control_event(*event, cx);
+                },
+            ),
+            cx.subscribe(
+                &two_pages_continuous_control,
                 |workspace, _, event: &PageViewControlEvent, cx| {
                     workspace.handle_page_view_control_event(*event, cx);
                 },
@@ -5299,6 +5323,7 @@ impl DocumentWorkspace {
             navigation_in_flight: HashSet::new(),
             adjacent_page_renders_in_flight: HashSet::new(),
             text_selection: None,
+            text_selection_drive: Default::default(),
             text_selection_hover: None,
             click_out: Default::default(),
             selectable_text: HashMap::new(),
@@ -5315,6 +5340,7 @@ impl DocumentWorkspace {
             edit_pdf_content_property_inspector: None,
             edit_pdf_format_bar: None,
             edit_pdf_format_bar_height: crate::layout_metrics::BAR,
+            text_box_typed_at_sidebar_press: None,
             text_box_commit_error: None,
             annotation_statuses: HashMap::new(),
             annotation_status_severities: HashMap::new(),
@@ -5507,7 +5533,6 @@ impl DocumentWorkspace {
         let layout = crate::page_memory::FileLayout {
             mode: session.view_state.mode(),
             cover_alone: session.view_state.cover_alone(),
-            two_pages_continuous: session.view_state.two_pages_continuous(),
             split_view: session.split.is_some(),
         };
         self.page_memory.update(cx, |memory, cx| {
@@ -6910,40 +6935,64 @@ impl DocumentWorkspace {
             .update(cx, |toolbar, cx| toolbar.set_history(history, cx));
     }
 
-    /// The canvas menu's Auto fit to text item for the selected Text Boxes:
-    /// `None` when none is selected, else whether it is ticked (every box
-    /// has it on) and whether it can be chosen.
-    pub fn text_box_auto_fit_menu_state(
-        &self,
-        document_id: DocumentId,
-        cx: &App,
-    ) -> Option<(bool, bool)> {
+    /// The canvas menu's Auto fit to text item for the selected markups with
+    /// a text box (Text Box, Callout, Cloud+): `None` when none is selected,
+    /// else whether it is ticked (every one has it on) and whether it can be
+    /// chosen.
+    pub fn auto_fit_menu_state(&self, document_id: DocumentId, cx: &App) -> Option<(bool, bool)> {
         let session = self.session(document_id, cx)?.read(cx);
-        let (all_on, any_unlocked) = session
-            .annotations
-            .selected_text_boxes_auto_fit(document_id.value())?;
+        let (all_on, any_unlocked) = session.annotations.selected_text_fit(document_id.value())?;
         let busy = !matches!(session.status, NativeDocumentStatus::Ready)
             || session.save_status == NativeDocumentSaveStatus::Saving
             || session.pending_rotation_generation.is_some();
         Some((all_on, any_unlocked && !busy))
     }
 
-    /// Turns Auto fit to text on or off for every selected, unlocked Text
-    /// Box, as one undo step with the boxes it fits.
-    pub fn set_selected_text_boxes_auto_fit(
+    /// Turns Auto fit to text on or off for every selected, unlocked markup
+    /// with a text box, as one undo step with the boxes it fits and the
+    /// leaders it routes again.
+    pub fn set_selected_auto_fit(
         &mut self,
         document_id: DocumentId,
         auto_fit: bool,
         cx: &mut Context<Self>,
     ) -> Result<bool, String> {
+        let supplement = self.selected_caption_routing_supplement(document_id, cx);
         let changed =
             self.update_annotation_history_with_result(document_id, cx, move |annotations, id| {
-                annotations.set_selected_text_boxes_auto_fit(id, auto_fit)
+                annotations.set_selected_text_fit(id, auto_fit, &supplement)
             })?;
         if changed {
             cx.notify();
         }
         Ok(changed)
+    }
+
+    /// The caption outlines of the pages that hold a selected Cloud+, which
+    /// its leader routes around.
+    fn selected_caption_routing_supplement(
+        &self,
+        document_id: DocumentId,
+        cx: &App,
+    ) -> crate::annotation_model::AnnotationSelectionSupplement {
+        let Some(session) = self.session(document_id, cx) else {
+            return Default::default();
+        };
+        let pages = session
+            .read(cx)
+            .annotations
+            .selected_annotations_in_document_order(document_id.value())
+            .into_iter()
+            .filter_map(|annotation| match annotation {
+                Annotation::CloudPlus(cloud_plus) => Some(cloud_plus.page_index),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut supplement = crate::annotation_model::AnnotationSelectionSupplement::new();
+        for page_index in pages {
+            supplement.extend(self.annotation_caption_selection_paths(document_id, page_index, cx));
+        }
+        supplement
     }
 
     pub fn document_edit_capabilities(&self, cx: &App) -> DocumentEditCapabilities {
@@ -6991,7 +7040,7 @@ impl DocumentWorkspace {
         let has_content_selection = self.content_selection.as_ref().is_some_and(|selection| {
             selection.document_id == document_id && !selection.groups.is_empty()
         });
-        let has_page_text = self.selected_page_text(document_id, cx).is_some();
+        let has_page_text = self.has_selected_page_text(document_id, cx);
         // Copied content pastes on any page of any open PDF.
         let can_paste_content = cx.has_global::<content::CopiedContent>();
         DocumentEditCapabilities {
@@ -7001,7 +7050,9 @@ impl DocumentWorkspace {
             can_copy: has_selection || has_content_selection || has_page_text,
             can_paste: (!markup_clipboard(cx).annotations.is_empty() || can_paste_content)
                 && !saving,
-            can_select_all: page_has_annotations,
+            can_select_all: page_has_annotations
+                || self.current_page_has_selectable_text(document_id, cx),
+            can_select_all_markups: page_has_annotations,
             can_delete: (has_unlocked_selection || has_content_selection) && !saving,
             can_explode_block: !saving && self.selected_block(cx).is_some(),
         }
@@ -8933,6 +8984,20 @@ impl DocumentWorkspace {
                     annotations.set_primary_selected_locked(id, &annotation_id, value)
                 })?;
             }
+            CaptionPropertyPatch::AutoFit(_) if locked => return Ok(false),
+            CaptionPropertyPatch::AutoFit(value) => {
+                let value = *value;
+                let ids = [annotation_id];
+                let caption_supplement =
+                    self.annotation_caption_selection_paths(event.document_id, page_index, cx);
+                self.update_annotation_history_with_result(
+                    event.document_id,
+                    cx,
+                    move |annotations, id| {
+                        annotations.set_text_fit(id, &ids, value, &caption_supplement)
+                    },
+                )?;
+            }
             CaptionPropertyPatch::Values(_) if locked => return Ok(false),
             CaptionPropertyPatch::Values(values) => match values.as_ref() {
                 CaptionPropertyValues::Callout(appearance) => {
@@ -9980,6 +10045,18 @@ impl DocumentWorkspace {
         true
     }
 
+    /// The Text Box tool's Auto fit to text default, which a new box takes
+    /// when it is committed.
+    fn text_box_tool_auto_fit(&self, document_id: DocumentId, cx: &App) -> bool {
+        self.session(document_id, cx).is_none_or(|session| {
+            session
+                .read(cx)
+                .annotations
+                .tool_properties(AnnotationTool::TextBox)
+                .auto_fit
+        })
+    }
+
     fn update_pending_text_box_rect(
         &mut self,
         window: &mut Window,
@@ -10226,6 +10303,7 @@ impl DocumentWorkspace {
                 cx.notify();
                 return Ok(false);
             }
+            let auto_fit = self.text_box_tool_auto_fit(editor.document_id, cx);
             let annotation = new_text_box_annotation(
                 id.clone(),
                 editor.page_index,
@@ -10234,9 +10312,13 @@ impl DocumentWorkspace {
                 style.clone(),
                 *minimum,
                 *quick,
+                auto_fit,
             )
             .map_err(|error| error.to_string())?;
-            self.create_text_box(editor.document_id, annotation, cx)?;
+            let document_id = editor.document_id;
+            let id = id.clone();
+            self.create_text_box(document_id, annotation, cx)?;
+            self.keep_text_box_tool_for_sidebar_press(document_id, &id, cx);
             self.pending_text_box_editor.take();
             self.pending_text_box_subscriptions.clear();
             return Ok(true);
@@ -10271,6 +10353,8 @@ impl DocumentWorkspace {
                     cx.notify();
                     return Ok(false);
                 }
+                let auto_fit = self.text_box_tool_auto_fit(editor.document_id, cx);
+                let created_id = id.clone();
                 let annotation = new_text_box_annotation(
                     id,
                     editor.page_index,
@@ -10279,9 +10363,11 @@ impl DocumentWorkspace {
                     style,
                     minimum,
                     quick,
+                    auto_fit,
                 )
                 .map_err(|error| error.to_string())?;
                 self.create_text_box(editor.document_id, annotation, cx)?;
+                self.keep_text_box_tool_for_sidebar_press(editor.document_id, &created_id, cx);
                 Ok(true)
             }
             PendingTextEditorTarget::ExistingTextBox { id } => {
@@ -12579,9 +12665,12 @@ impl DocumentWorkspace {
                 .configure(session.view_state.mode(), session.view_state.zoom_percent());
             let (scroll_x, scroll_y) = session.view_state.scroll();
             session.viewer.set_scroll(scroll_x, scroll_y);
-            // A view from the file memory (Two Pages or Continuous, no
-            // scroll kept) goes to the page left once laid out.
-            if view.mode().scrolls() && view.scroll() == (0., 0.) && page_index > 0 {
+            // A view from the file memory (a two-page view or Continuous,
+            // no scroll kept) goes to the page left once laid out.
+            if view.mode() != PageViewMode::SinglePage
+                && view.scroll() == (0., 0.)
+                && page_index > 0
+            {
                 session.current_page = page_index;
                 session.requested_page = page_index;
                 session.pending_navigation_scroll = Some(page_index);
@@ -12638,9 +12727,6 @@ impl DocumentWorkspace {
             session
                 .viewer
                 .configure_cover_alone(session.view_state.cover_alone());
-            session
-                .viewer
-                .configure_two_pages_continuous(session.view_state.two_pages_continuous());
             let rotations = session.page_rotation_quarter_turns();
             let plan = session.viewer.plan(
                 document_id.value(),
@@ -12829,9 +12915,9 @@ impl DocumentWorkspace {
         state.fit_page_checked = view.zoom_preset() == ViewerZoomPreset::FitPage;
         state.continuous_view_checked = view.mode() == PageViewMode::Continuous;
         state.single_page_view_checked = view.mode() == PageViewMode::SinglePage;
+        state.two_pages_continuous_view_checked = view.mode() == PageViewMode::TwoPagesContinuous;
         state.two_pages_view_checked = view.mode() == PageViewMode::TwoPages;
         state.cover_page_alone_checked = view.cover_alone();
-        state.continuous_scroll_checked = view.two_pages_continuous();
         state.split_view_checked = session.split.is_some();
         state.can_navigate_back = session.view_history.can_go_back(session.arranged_revision);
         state.can_navigate_forward = session
@@ -12932,25 +13018,14 @@ impl DocumentWorkspace {
         }
     }
 
-    /// View ▸ Cover Page Alone: Two Pages view's option, which the menus
+    /// View ▸ Cover Page Alone: the two-page views' option, which the menus
     /// disable in the other views (their keyboard can still send it).
     fn toggle_active_cover_alone(&mut self, cx: &mut Context<Self>) {
         if let Some(document_id) = self.active_ready_document_id(cx)
             && let Some(state) = self.document_view_state(document_id, cx)
-            && state.mode() == PageViewMode::TwoPages
+            && state.mode().pairs()
         {
             self.set_cover_alone(document_id, !state.cover_alone(), cx);
-        }
-    }
-
-    /// View ▸ Continuous Scroll: Two Pages view's option, which the menus
-    /// disable in the other views (their keyboard can still send it).
-    fn toggle_active_two_pages_continuous(&mut self, cx: &mut Context<Self>) {
-        if let Some(document_id) = self.active_ready_document_id(cx)
-            && let Some(state) = self.document_view_state(document_id, cx)
-            && state.mode() == PageViewMode::TwoPages
-        {
-            self.set_two_pages_continuous(document_id, !state.two_pages_continuous(), cx);
         }
     }
 
@@ -12979,11 +13054,15 @@ impl DocumentWorkspace {
             PageViewControlEvent::Activated(mode) => {
                 self.set_page_view_mode(document_id, mode, cx);
             }
+            // A double-click on a view's button, or on Fit Width or Fit
+            // Page: the view, with its fit (the views that scroll fit the
+            // width, the others the page).
             PageViewControlEvent::FitActivated(mode) => {
                 self.set_page_view_mode(document_id, mode, cx);
-                let preset = match mode {
-                    PageViewMode::Continuous => ViewerFitPreset::Width,
-                    PageViewMode::SinglePage | PageViewMode::TwoPages => ViewerFitPreset::Page,
+                let preset = if mode.fits_width() {
+                    ViewerFitPreset::Width
+                } else {
+                    ViewerFitPreset::Page
                 };
                 self.set_fit_preset(document_id, preset, cx);
             }
@@ -12992,9 +13071,6 @@ impl DocumentWorkspace {
             }
             PageViewControlEvent::CoverAloneChanged(cover_alone) => {
                 self.set_cover_alone(document_id, cover_alone, cx);
-            }
-            PageViewControlEvent::ContinuousScrollChanged(continuous) => {
-                self.set_two_pages_continuous(document_id, continuous, cx);
             }
         }
     }
@@ -13134,9 +13210,7 @@ impl DocumentWorkspace {
             toolbar.sync_spreads(
                 state
                     .as_ref()
-                    .filter(|state| {
-                        state.mode() == PageViewMode::TwoPages && !state.cad_view_active()
-                    })
+                    .filter(|state| state.mode().pairs() && !state.cad_view_active())
                     .map(|state| state.cover_alone()),
                 cx,
             );
@@ -13169,9 +13243,9 @@ impl DocumentWorkspace {
                 ),
             };
             toolbar.sync_two_pages(
+                state.wheel_behavior(PageViewMode::TwoPagesContinuous),
                 state.wheel_behavior(PageViewMode::TwoPages),
                 state.cover_alone(),
-                state.two_pages_continuous(),
                 cx,
             );
             toolbar.sync_document_state(
@@ -13228,12 +13302,17 @@ impl DocumentWorkspace {
         let Some(session) = self.session(document_id, cx).cloned() else {
             return false;
         };
-        if session.read(cx).view_state.mode() == mode {
+        let before = session.read(cx).view_state.mode();
+        if before == mode {
             return false;
         }
+        // Between the two two-page views only the scrolling changes: the
+        // pairs stay, and the view shows the current page's row.
+        if before.pairs() && mode.pairs() {
+            return self.switch_two_pages_scrolling(document_id, mode, cx);
+        }
         let refit = session.update(cx, |session, cx| {
-            let pairs_changed = (session.view_state.mode() == PageViewMode::TwoPages)
-                != (mode == PageViewMode::TwoPages);
+            let pairs_changed = session.view_state.mode().pairs() != mode.pairs();
             session.hold_current_page_across_mode_change();
             session.view_state.set_mode(mode);
             session
@@ -13429,7 +13508,7 @@ impl DocumentWorkspace {
             }
         });
         match preset {
-            Some(preset) if session.read(cx).view_state.mode() == PageViewMode::TwoPages => {
+            Some(preset) if session.read(cx).view_state.mode().pairs() => {
                 self.apply_fit_preset_now(document_id, &session, preset, cx);
             }
             _ => self.replan_viewport_now(document_id, cx),
@@ -13439,22 +13518,20 @@ impl DocumentWorkspace {
         true
     }
 
-    /// Two Pages view's "Continuous Scroll" for `document_id`: on, the view
-    /// scrolls through every spread; off, it shows the spread holding the
-    /// current page alone, as Single Page view shows one page. The current
-    /// page stays in view, refitted when a fit is in force.
-    pub fn set_two_pages_continuous(
+    /// A switch between Two Pages Continuous and Two Pages (`mode`) for
+    /// `document_id`: Two Pages Continuous scrolls through every spread;
+    /// Two Pages shows the spread holding the current page alone, as Single
+    /// Page view shows one page. The current page stays in view, refitted
+    /// when a fit is in force.
+    fn switch_two_pages_scrolling(
         &mut self,
         document_id: DocumentId,
-        continuous: bool,
+        mode: PageViewMode,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(session) = self.session(document_id, cx).cloned() else {
             return false;
         };
-        if session.read(cx).view_state.two_pages_continuous() == continuous {
-            return false;
-        }
         // The layout changes under the view: a zoom or fit still moving
         // ends first, so the change starts from its end.
         self.finish_view_motion(document_id, cx);
@@ -13463,8 +13540,10 @@ impl DocumentWorkspace {
                 session.pending_navigation_scroll = Some(session.current_page);
             }
             session.requested_page = session.current_page;
-            session.view_state.set_two_pages_continuous(continuous);
-            session.viewer.configure_two_pages_continuous(continuous);
+            session.view_state.set_mode(mode);
+            session
+                .viewer
+                .configure(mode, session.view_state.zoom_percent());
             cx.notify();
             match session.view_state.zoom_preset() {
                 ViewerZoomPreset::FitWidth => Some(ViewerFitPreset::Width),
@@ -13473,10 +13552,8 @@ impl DocumentWorkspace {
             }
         });
         match preset {
-            Some(preset) if session.read(cx).view_state.mode() == PageViewMode::TwoPages => {
-                self.apply_fit_preset_now(document_id, &session, preset, cx);
-            }
-            _ => self.replan_viewport_now(document_id, cx),
+            Some(preset) => self.apply_fit_preset_now(document_id, &session, preset, cx),
+            None => self.replan_viewport_now(document_id, cx),
         }
         self.sync_active_viewer_toolbar(cx);
         cx.notify();
@@ -14059,9 +14136,6 @@ impl DocumentWorkspace {
             session
                 .viewer
                 .configure_cover_alone(session.view_state.cover_alone());
-            session
-                .viewer
-                .configure_two_pages_continuous(session.view_state.two_pages_continuous());
             let covered = session
                 .current_image
                 .as_ref()
@@ -14184,10 +14258,10 @@ impl DocumentWorkspace {
                 if cad_layout.is_some() {
                     scroll_x = (layout.logical_rect.x - PAGE_EDGE_ROOM).max(0.);
                 }
-                if keep_target && session.view_state.mode() != PageViewMode::TwoPages {
+                if keep_target && !session.view_state.mode().pairs() {
                     picked_target = Some(target);
                 }
-                if session.view_state.mode() == PageViewMode::TwoPages {
+                if session.view_state.mode().pairs() {
                     // The row comes to the top; a page off the view across
                     // comes into it, with its edge room.
                     scroll_x = scroll_into_view_across(rect, scroll_x, viewport_width);
@@ -14293,11 +14367,11 @@ impl DocumentWorkspace {
                     .picked_page_scroll
                     .filter(|picked| *picked == (scroll_x, scroll_y));
             }
-            // In Two Pages a row's pages share the view centre: the current
-            // page stays while its row is the one in view.
+            // In a two-page view a row's pages share the view centre: the
+            // current page stays while its row is the one in view.
             let same_row = |page: usize, other: usize| {
                 let cover = session.view_state.cover_alone();
-                session.view_state.mode() == PageViewMode::TwoPages
+                session.view_state.mode().pairs()
                     && crate::viewer::two_page_slot(page, cover).0
                         == crate::viewer::two_page_slot(other, cover).0
             };
@@ -17508,8 +17582,18 @@ impl DocumentWorkspace {
             cx.notify();
             return Ok(true);
         };
+        // A press on the checkbox while a new Text Box was typed ended the
+        // typing and committed the box, which may also have ended the tool:
+        // the change applies to that box and to the tool.
+        let typed_box =
+            self.text_box_typed_at_sidebar_press
+                .take()
+                .and_then(|(typed_document, id)| {
+                    (*tool == AnnotationTool::TextBox && typed_document == *document_id)
+                        .then_some(id)
+                });
         if self.active_document_id != Some(*document_id)
-            || self.annotation_tool(*document_id, cx) != Some(*tool)
+            || (self.annotation_tool(*document_id, cx) != Some(*tool) && typed_box.is_none())
             || self.pending_close_document_id == Some(*document_id)
             || self.close_after_save_document_id == Some(*document_id)
             || self.pending_save_prompt_document_id() == Some(*document_id)
@@ -17529,6 +17613,9 @@ impl DocumentWorkspace {
                 return Ok(false);
             }
         }
+        let auto_fit_changed = self
+            .tool_properties(*document_id, *tool, cx)
+            .is_some_and(|current| current.auto_fit != properties.auto_fit);
         self.update_native_session_history_with_result(*document_id, cx, move |session| {
             session
                 .annotations
@@ -17536,8 +17623,52 @@ impl DocumentWorkspace {
                 .map_err(|error| error.to_string())?;
             Ok::<(), String>(())
         })?;
+        if auto_fit_changed && let Some(id) = typed_box {
+            let ids = [id];
+            let auto_fit = properties.auto_fit;
+            let supplement = Default::default();
+            self.update_annotation_history_with_result(
+                *document_id,
+                cx,
+                move |annotations, id| annotations.set_text_fit(id, &ids, auto_fit, &supplement),
+            )?;
+        }
         cx.notify();
         Ok(true)
+    }
+
+    /// Notes the new Text Box whose text is typed at a press at `position`
+    /// on the properties sidebar (see `text_box_typed_at_sidebar_press`).
+    pub(super) fn note_text_box_typed_at_press(&mut self, position: Point<Pixels>) {
+        let on_sidebar = self.right_sidebar_sizing.bounds().contains(&position);
+        self.text_box_typed_at_sidebar_press = self
+            .pending_text_box_editor
+            .as_ref()
+            .filter(|_| on_sidebar)
+            .and_then(|editor| match &editor.target {
+                PendingTextEditorTarget::NewTextBox { id, .. } => {
+                    Some((editor.document_id, id.clone()))
+                }
+                _ => None,
+            });
+    }
+
+    /// After a new Text Box is committed by a press on the properties
+    /// sidebar, the Text Box tool stays, so its defaults stay in place under
+    /// the pointer.
+    fn keep_text_box_tool_for_sidebar_press(
+        &mut self,
+        document_id: DocumentId,
+        id: &MarkupId,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .text_box_typed_at_sidebar_press
+            .as_ref()
+            .is_some_and(|(typed_document, typed)| *typed_document == document_id && typed == id)
+        {
+            let _ = self.set_annotation_tool(document_id, AnnotationTool::TextBox, cx);
+        }
     }
 
     fn ensure_highlight_defaults_panel(
@@ -20500,6 +20631,13 @@ impl DocumentWorkspace {
         else {
             return;
         };
+        // With the Select tool, Select All selects the page's text, and
+        // again the whole PDF's; Select All Markups selects markups.
+        if self.select_all_takes_page_text(document_id, cx)
+            && self.select_all_page_text(document_id, cx)
+        {
+            return;
+        }
         self.select_all_annotations_on_page(document_id, page_index, cx);
     }
 
@@ -20932,9 +21070,10 @@ impl DocumentWorkspace {
             && now.saturating_duration_since(pressed_at) <= MIDDLE_DOUBLE_CLICK_INTERVAL
             && middle_click_distance(pressed_position, position) <= MIDDLE_CLICK_SLOP_PX
         {
-            let preset = match session.read(cx).view_state.mode() {
-                PageViewMode::Continuous => ViewerFitPreset::Width,
-                PageViewMode::SinglePage | PageViewMode::TwoPages => ViewerFitPreset::Page,
+            let preset = if session.read(cx).view_state.mode().fits_width() {
+                ViewerFitPreset::Width
+            } else {
+                ViewerFitPreset::Page
             };
             self.set_fit_preset(document_id, preset, cx);
             return true;
@@ -27167,7 +27306,7 @@ fn annotation_layer(
                                 workspace.document_edit_capabilities(cx),
                                 workspace.selected_block(cx).is_some(),
                                 workspace.page_scale(document_id, page_index, cx).is_some(),
-                                workspace.text_box_auto_fit_menu_state(document_id, cx),
+                                workspace.auto_fit_menu_state(document_id, cx),
                             )
                         },
                     );
@@ -27216,7 +27355,8 @@ fn annotation_layer(
                         }))
                 })
                 .menu_with_disabled("Delete", Box::new(Delete), !edit.can_delete)
-                // Selected Text Boxes: ticked when every one fits its text;
+                // Selected markups with a text box (Text Box, Callout,
+                // Cloud+): ticked when every one fits its text;
                 // choosing it turns it on for all of them, or off when all
                 // have it.
                 .when_some(auto_fit, |menu, (all_on, enabled)| {
@@ -27229,13 +27369,11 @@ fn annotation_layer(
                                     auto_fit_target.as_ref().and_then(WeakEntity::upgrade)
                                 {
                                     workspace.update(cx, |workspace, cx| {
-                                        if let Err(error) = workspace
-                                            .set_selected_text_boxes_auto_fit(
-                                                document_id,
-                                                !all_on,
-                                                cx,
-                                            )
-                                        {
+                                        if let Err(error) = workspace.set_selected_auto_fit(
+                                            document_id,
+                                            !all_on,
+                                            cx,
+                                        ) {
                                             workspace.set_status(
                                                 document_id,
                                                 error,
@@ -29546,7 +29684,7 @@ impl Render for DocumentWorkspace {
                 [Annotation::Callout(annotation)] => Some((
                     annotation.id.clone(),
                     CaptionPropertyValues::Callout(annotation.appearance.clone()),
-                    annotation.locked,
+                    (annotation.locked, annotation.text_fit().on()),
                     annotation.content().to_owned(),
                 )),
                 [Annotation::CloudPlus(annotation)] => Some((
@@ -29559,7 +29697,7 @@ impl Render for DocumentWorkspace {
                         )
                         .unwrap_or(crate::cloud_plus_routing::CLOUD_PLUS_LANDING_PT),
                     },
-                    annotation.locked,
+                    (annotation.locked, annotation.text_fit().on()),
                     annotation.content().to_owned(),
                 )),
                 _ => None,
@@ -30471,13 +30609,16 @@ impl Render for DocumentWorkspace {
             self.text_box_property_inspector_open = false;
             text_box_property_inspector.update(cx, |inspector, cx| inspector.clear(cx));
         }
-        if let Some((annotation_id, values, locked, content)) = selected_caption.as_ref() {
+        if let Some((annotation_id, values, (locked, auto_fit), content)) =
+            selected_caption.as_ref()
+        {
             let snapshot = CaptionPropertySnapshot {
                 document_id,
                 annotation_id: annotation_id.clone(),
                 expected_revision: annotation_scene.revision,
                 values: values.clone(),
                 locked: *locked,
+                auto_fit: *auto_fit,
                 mutation_disabled: ink_mutation_disabled,
             };
             if caption_property_inspector
@@ -31048,12 +31189,7 @@ impl Render for DocumentWorkspace {
                 h_flex()
                     // As high as the viewer toolbar beside it, its buttons
                     // in line with the toolbar's.
-                    .h(crate::layout_metrics::scaled(
-                        crate::toolbar_labels::toolbar_row_height(cx),
-                    ))
-                    .pb(crate::layout_metrics::scaled(
-                        crate::toolbar_labels::toolbar_row_extra(cx),
-                    ))
+                    .h(crate::layout_metrics::scaled(crate::layout_metrics::BAR))
                     .flex_none()
                     .w_full()
                     .relative()

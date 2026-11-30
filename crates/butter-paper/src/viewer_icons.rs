@@ -8,6 +8,7 @@ pub const FIT_PAGE_ICON_ID: &str = "viewer-fit-page-icon";
 pub const CONTINUOUS_ICON_ID: &str = "viewer-continuous-icon";
 pub const SINGLE_PAGE_ICON_ID: &str = "viewer-single-page-icon";
 pub const TWO_PAGES_ICON_ID: &str = "viewer-two-pages-icon";
+pub const TWO_PAGES_CONTINUOUS_ICON_ID: &str = "viewer-two-pages-continuous-icon";
 pub const SPLIT_VIEW_ICON_ID: &str = "viewer-split-view-icon";
 pub const ZOOM_OUT_ICON_ID: &str = "viewer-zoom-out-icon";
 pub const ZOOM_IN_ICON_ID: &str = "viewer-zoom-in-icon";
@@ -50,6 +51,15 @@ const ZOOM_LENS: (f32, f32, f32) = (11., 11., 8.);
 /// and drawn twice about the centre.
 const TWO_PAGES_RECTANGLES: [(f32, f32, f32, f32, f32); 2] =
     [(2., 4., 9., 16., 2.), (13., 4., 9., 16., 2.)];
+/// Two pages side by side that continue below: the two pages, shorter, and
+/// under them the tops of the next row's pair, cut off by the icon's
+/// bottom edge.
+const TWO_PAGES_CONTINUOUS_RECTANGLES: [(f32, f32, f32, f32, f32); 2] =
+    [(2., 2., 9., 12., 2.), (13., 2., 9., 12., 2.)];
+/// The top of the next row's pages: where it starts, and its lowest
+/// point, the icon's bottom edge.
+const TWO_PAGES_NEXT_ROW_TOP: f32 = 18.;
+const TWO_PAGES_NEXT_ROW_BOTTOM: f32 = 22.;
 /// Lucide's columns-2: a rounded square split down its middle.
 const SPLIT_VIEW_RECTANGLE: (f32, f32, f32, f32, f32) = (3., 3., 18., 18., 2.);
 const SPLIT_VIEW_DIVIDER: Segment = ((12., 3.), (12., 21.));
@@ -61,6 +71,7 @@ enum ViewerIconKind {
     Continuous,
     SinglePage,
     TwoPages,
+    TwoPagesContinuous,
     SplitView,
     ZoomOut,
     ZoomIn,
@@ -88,6 +99,28 @@ pub fn single_page_icon(color: Hsla) -> impl IntoElement {
 
 pub fn two_pages_icon(color: Hsla) -> impl IntoElement {
     viewer_icon(TWO_PAGES_ICON_ID, ViewerIconKind::TwoPages, color)
+}
+
+pub fn two_pages_continuous_icon(color: Hsla) -> impl IntoElement {
+    viewer_icon(
+        TWO_PAGES_CONTINUOUS_ICON_ID,
+        ViewerIconKind::TwoPagesContinuous,
+        color,
+    )
+}
+
+/// The icon of `mode`'s button.
+pub fn page_view_icon(
+    mode: crate::page_view_control::PageViewMode,
+    color: Hsla,
+) -> gpui::AnyElement {
+    use crate::page_view_control::PageViewMode;
+    match mode {
+        PageViewMode::Continuous => continuous_icon(color).into_any_element(),
+        PageViewMode::SinglePage => single_page_icon(color).into_any_element(),
+        PageViewMode::TwoPagesContinuous => two_pages_continuous_icon(color).into_any_element(),
+        PageViewMode::TwoPages => two_pages_icon(color).into_any_element(),
+    }
 }
 
 pub fn split_view_icon(color: Hsla) -> impl IntoElement {
@@ -171,6 +204,24 @@ fn paint_icon(
         ViewerIconKind::TwoPages => {
             for rectangle in TWO_PAGES_RECTANGLES {
                 rounded_rect(&mut path, rectangle);
+            }
+        }
+        ViewerIconKind::TwoPagesContinuous => {
+            for rectangle in TWO_PAGES_CONTINUOUS_RECTANGLES {
+                rounded_rect(&mut path, rectangle);
+            }
+            // The next row's tops: each page's rounded top corners and
+            // sides, open at the bottom.
+            for (x, _, width, _, radius) in TWO_PAGES_CONTINUOUS_RECTANGLES {
+                let radii = point(px(radius * scale), px(radius * scale));
+                let top = TWO_PAGES_NEXT_ROW_TOP;
+                let bottom = TWO_PAGES_NEXT_ROW_BOTTOM;
+                path.move_to(at(x, bottom));
+                path.line_to(at(x, top + radius));
+                path.arc_to(radii, px(0.), false, true, at(x + radius, top));
+                path.line_to(at(x + width - radius, top));
+                path.arc_to(radii, px(0.), false, true, at(x + width, top + radius));
+                path.line_to(at(x + width, bottom));
             }
         }
         ViewerIconKind::SplitView => {
@@ -271,5 +322,22 @@ mod tests {
         assert_eq!(FIT_PAGE_SEGMENTS[11], ((9., 9.), (3., 3.)));
         assert_eq!(RECTANGLE_VERTICAL, (6., 2., 12., 20., 2.));
         assert_eq!(ZOOM_LENS, (11., 11., 8.));
+    }
+
+    #[test]
+    fn two_pages_continuous_icon_keeps_the_two_pages_columns_and_grid() {
+        // The same columns as Two Pages, inside the 24-unit grid, with the
+        // next row's tops below the pair.
+        for (continuous, paged) in TWO_PAGES_CONTINUOUS_RECTANGLES
+            .iter()
+            .zip(TWO_PAGES_RECTANGLES.iter())
+        {
+            assert_eq!(
+                (continuous.0, continuous.2, continuous.4),
+                (paged.0, paged.2, paged.4)
+            );
+            assert!(continuous.1 >= 2. && continuous.1 + continuous.3 < TWO_PAGES_NEXT_ROW_TOP);
+        }
+        const { assert!(TWO_PAGES_NEXT_ROW_BOTTOM <= 22.) };
     }
 }

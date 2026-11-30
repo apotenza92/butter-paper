@@ -8,8 +8,8 @@ use crate::property_controls::{
     FieldPhase, PropertyColor, PropertyGroup, PropertyInspectorPanel, PropertyPreviewEvent,
     PropertySliderInput, PropertyStepInput, PropertyTextEditEvent, PropertyTextField,
     canonical_picker_opacity, format_property_number, format_property_percentage,
-    parse_property_percentage, property_body, property_lock_toggle, property_row,
-    property_slider_row, subscribe_property_color,
+    parse_property_percentage, property_auto_fit_row, property_body, property_lock_toggle,
+    property_row, property_slider_row, subscribe_property_color,
 };
 use gpui::{
     App, AppContext as _, Context, EventEmitter, InteractiveElement as _, IntoElement,
@@ -18,7 +18,6 @@ use gpui::{
 use gpui_component::{
     Disableable as _, Selectable as _,
     button::{Button, ButtonGroup},
-    checkbox::Checkbox,
     color_picker::ColorPickerState,
     input::{InputEvent, InputState, TextareaState},
     slider::{SliderEvent, SliderState},
@@ -116,7 +115,10 @@ impl TextBoxPropertyInspector {
                 window,
                 |this, content, event: &InputEvent, window, cx| match event {
                     InputEvent::Change => this.preview_content(cx),
-                    InputEvent::Blur => this.emit_content(cx),
+                    InputEvent::Blur => {
+                        this.emit_content(cx);
+                        PropertyTextField::show_from_start(content, window, cx);
+                    }
                     InputEvent::PressEnter {
                         secondary: true, ..
                     } => {
@@ -568,19 +570,15 @@ impl Render for TextBoxPropertyInspector {
                 ),
         );
         // The box follows its text as it is typed and restyled.
-        let auto_fit = property_row(
-            "Size",
-            Checkbox::new(TEXT_BOX_INSPECTOR_AUTO_FIT_ID)
-                .debug_selector(|| TEXT_BOX_INSPECTOR_AUTO_FIT_ID.into())
-                .label("Auto fit to text")
-                .checked(snapshot.auto_fit)
-                .disabled(disabled)
-                .tooltip("The box grows and shrinks to fit its text")
-                .on_click(move |checked, _, cx| {
-                    let _ = auto_fit_control.update(cx, |this, cx| {
-                        this.emit_patch(TextBoxPropertyPatch::AutoFit(*checked), cx)
-                    });
-                }),
+        let auto_fit = property_auto_fit_row(
+            TEXT_BOX_INSPECTOR_AUTO_FIT_ID,
+            snapshot.auto_fit,
+            disabled,
+            move |checked, _, cx| {
+                let _ = auto_fit_control.update(cx, |this, cx| {
+                    this.emit_patch(TextBoxPropertyPatch::AutoFit(checked), cx)
+                });
+            },
         );
         let mut rows = PropertyGroup::new();
         if let Some(text) = text {

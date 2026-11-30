@@ -14,8 +14,9 @@ use crate::property_controls::{
     FieldPhase, PropertyColor, PropertyGroup, PropertyInspectorPanel, PropertyPreviewEvent,
     PropertySliderInput, PropertyStepInput, PropertyTextEditEvent, PropertyTextField,
     canonical_picker_opacity, format_property_geometry, format_property_number,
-    format_property_percentage, parse_property_percentage, property_body, property_lock_toggle,
-    property_row, property_slider_row, subscribe_property_color, subscribe_property_slider,
+    format_property_percentage, parse_property_percentage, property_auto_fit_row, property_body,
+    property_lock_toggle, property_row, property_slider_row, subscribe_property_color,
+    subscribe_property_slider,
 };
 use gpui::{
     App, AppContext as _, Context, EventEmitter, InteractiveElement as _, IntoElement,
@@ -47,6 +48,7 @@ pub const CAPTION_INSPECTOR_FILL_OPACITY_ID: &str = "caption-property-fill-opaci
 pub const CAPTION_INSPECTOR_INTENSITY_ID: &str = "caption-property-intensity";
 pub const CAPTION_INSPECTOR_OPACITY_ID: &str = "caption-property-opacity";
 pub const CAPTION_INSPECTOR_LANDING_ID: &str = "caption-property-landing";
+pub const CAPTION_INSPECTOR_AUTO_FIT_ID: &str = "caption-property-auto-fit";
 const CAPTION_INSPECTOR_HEADER_ID: &str = "caption-property-inspector-header";
 const CAPTION_INSPECTOR_SCROLL_ID: &str = "caption-property-inspector-scroll";
 const CAPTION_INSPECTOR_FILL_SWITCH_ID: &str = "caption-property-fill-enabled-switch";
@@ -135,6 +137,8 @@ pub struct CaptionPropertySnapshot {
     pub expected_revision: u64,
     pub values: CaptionPropertyValues,
     pub locked: bool,
+    /// Auto fit to text for the caption box.
+    pub auto_fit: bool,
     pub mutation_disabled: bool,
 }
 
@@ -142,6 +146,7 @@ pub struct CaptionPropertySnapshot {
 pub enum CaptionPropertyPatch {
     Locked(bool),
     Values(Box<CaptionPropertyValues>),
+    AutoFit(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -331,7 +336,10 @@ impl CaptionPropertyInspector {
                 window,
                 |this, content, event: &InputEvent, window, cx| match event {
                     InputEvent::Change => this.preview_content(cx),
-                    InputEvent::Blur => this.emit_content(cx),
+                    InputEvent::Blur => {
+                        this.emit_content(cx);
+                        PropertyTextField::show_from_start(content, window, cx);
+                    }
                     InputEvent::PressEnter {
                         secondary: true, ..
                     } => {
@@ -750,6 +758,7 @@ impl CaptionPropertyInspector {
             || match &patch {
                 CaptionPropertyPatch::Locked(value) => *value == snapshot.locked,
                 CaptionPropertyPatch::Values(values) => **values == snapshot.values,
+                CaptionPropertyPatch::AutoFit(value) => *value == snapshot.auto_fit,
             }
         {
             return None;
@@ -917,6 +926,18 @@ impl Render for CaptionPropertyInspector {
                     .disabled(disabled),
             ));
         }
+        // The caption box follows its text as it is typed and restyled.
+        let auto_fit = cx.entity().downgrade();
+        rows = rows.row(property_auto_fit_row(
+            CAPTION_INSPECTOR_AUTO_FIT_ID,
+            snapshot.auto_fit,
+            disabled,
+            move |checked, _, cx| {
+                let _ = auto_fit.update(cx, |this, cx| {
+                    this.emit_patch(CaptionPropertyPatch::AutoFit(checked), cx)
+                });
+            },
+        ));
         let lock = cx.entity().downgrade();
         PropertyInspectorPanel::new(
             CAPTION_PROPERTY_INSPECTOR_ID,

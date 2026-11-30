@@ -44,9 +44,9 @@ fn zoom_actions_change_state_and_respect_disabled_state(cx: &mut TestAppContext)
     zoom.update(cx, |zoom, cx| zoom.zoom_in(cx));
     assert_eq!(
         zoom.read_with(cx, |zoom, _| zoom.displayed_percentage()),
-        "110%"
+        "125%"
     );
-    assert_eq!(*events.borrow(), vec![ZoomControlEvent::Changed(1.1)]);
+    assert_eq!(*events.borrow(), vec![ZoomControlEvent::Changed(1.25)]);
     zoom.update(cx, |zoom, cx| zoom.zoom_out(cx));
     assert_eq!(
         zoom.read_with(cx, |zoom, _| zoom.zoom()),

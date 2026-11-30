@@ -754,9 +754,8 @@ fn the_panel_uses_medium_controls_on_the_grid(cx: &mut TestAppContext) {
     f.open_panel();
     let panel = f.cx.debug_bounds(DOCUMENT_SEARCH_PANEL_ID).unwrap();
     let header = f.cx.debug_bounds(DOCUMENT_SEARCH_HEADER_ID).unwrap();
-    // The sidebar header bar, as high as the viewer toolbar beside it with
-    // its label line.
-    assert_eq!(header.size.height, gpui::px(64.), "the sidebar header bar");
+    // The sidebar header bar, as high as the viewer toolbar beside it.
+    assert_eq!(header.size.height, gpui::px(48.), "the sidebar header bar");
     assert_eq!(header.top(), panel.top());
     let controls = f.cx.debug_bounds(DOCUMENT_SEARCH_CONTROLS_ID).unwrap();
     assert_eq!(controls.top(), header.bottom());

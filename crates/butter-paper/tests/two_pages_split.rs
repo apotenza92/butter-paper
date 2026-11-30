@@ -17,10 +17,9 @@ use butter_paper::document_workspace::{
     NativeDocumentOpener, NativeDocumentResource, NavigateEnd, NavigateNextPage,
     NavigatePreviousPage, OpenDocumentRequest, OpenedNativeDocument, RasterSurface,
     RotatePageRight, SPLIT_ACTIVE_RING_ID, SPLIT_DIVIDER_ID, SPLIT_OTHER_VIEWPORT_ID,
-    SPLIT_PANE_LEFT_ID, SPLIT_PANE_RIGHT_ID, ThumbnailSurface, ToggleContinuousScroll,
-    ToggleCoverPageAlone, ToggleEditPdf, ToggleSplitView, TwoPagesView, ZoomIn,
-    document_edit_pdf_overlay_id, document_thumbnail_id, document_viewer_page_id,
-    init_document_workspace_actions,
+    SPLIT_PANE_LEFT_ID, SPLIT_PANE_RIGHT_ID, ThumbnailSurface, ToggleCoverPageAlone, ToggleEditPdf,
+    ToggleSplitView, TwoPagesContinuousView, TwoPagesView, ZoomIn, document_edit_pdf_overlay_id,
+    document_thumbnail_id, document_viewer_page_id, init_document_workspace_actions,
 };
 use butter_paper::native_document_view_state::ViewerZoomPreset;
 use butter_paper::page_view_control::PageViewMode;
@@ -392,8 +391,8 @@ fn near(a: Pixels, b: Pixels) -> bool {
 #[gpui::test]
 fn two_pages_shows_pairs_side_by_side_and_the_cover_alone(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
-    assert_eq!(h.view().mode(), PageViewMode::TwoPages);
+    h.action(TwoPagesContinuousView);
+    assert_eq!(h.view().mode(), PageViewMode::TwoPagesContinuous);
     // The view centre falls between the pair: page 1 stays current.
     assert_eq!(h.current_page(), 0);
     let (first, second) = (h.page(0), h.page(1));
@@ -436,7 +435,7 @@ fn two_pages_shows_pairs_side_by_side_and_the_cover_alone(cx: &mut TestAppContex
 #[gpui::test]
 fn two_pages_fits_the_pair_and_aligns_mixed_sizes_at_their_tops(cx: &mut TestAppContext) {
     let mut h = setup(cx, &MIXED_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(FitWidth);
     let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
     let (letter, tabloid) = (h.page(0), h.page(1));
@@ -487,7 +486,7 @@ fn two_pages_fits_the_pair_and_aligns_mixed_sizes_at_their_tops(cx: &mut TestApp
 #[gpui::test]
 fn two_pages_keeps_the_page_gone_to_current_and_moves_by_rows(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(FitPage);
     assert_eq!(h.current_page(), 0);
     // Next turns a spread: to the first page of the next row, which comes
@@ -554,7 +553,7 @@ fn two_pages_keeps_the_page_gone_to_current_and_moves_by_rows(cx: &mut TestAppCo
 #[gpui::test]
 fn two_pages_turns_one_page_of_a_pair_on_its_own(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(FitPage);
     // A click on the right page makes it current.
     let right = h.page(1).center();
@@ -574,7 +573,7 @@ fn two_pages_turns_one_page_of_a_pair_on_its_own(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_rectangle_drawn_on_the_right_page_lands_on_it(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(FitPage);
     h.cx.simulate_keystrokes("r");
     h.settle();
@@ -797,11 +796,11 @@ fn centre_point(h: &mut Harness<'_>, viewport_id: &'static str, prefix: &str) ->
 #[gpui::test]
 fn the_new_pane_shows_the_current_row_in_its_own_width(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(ToggleCoverPageAlone);
     let document = h.document;
     h.workspace.update(h.cx, |workspace, cx| {
-        workspace.set_view_configuration(document, PageViewMode::TwoPages, 150., cx);
+        workspace.set_view_configuration(document, PageViewMode::TwoPagesContinuous, 150., cx);
     });
     h.settle();
     // A page under the centre: pan right onto the right column.
@@ -867,10 +866,10 @@ fn the_new_pane_shows_the_current_row_in_its_own_width(cx: &mut TestAppContext) 
 #[gpui::test]
 fn split_view_off_centres_the_pair_across(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     let document = h.document;
     h.workspace.update(h.cx, |workspace, cx| {
-        workspace.set_view_configuration(document, PageViewMode::TwoPages, 60., cx);
+        workspace.set_view_configuration(document, PageViewMode::TwoPagesContinuous, 60., cx);
     });
     h.settle();
     h.action(ToggleSplitView);
@@ -950,7 +949,7 @@ fn split_view_keeps_the_current_page_in_both_panes(cx: &mut TestAppContext) {
     h.cx.simulate_click(rail, Modifiers::default());
     h.settle();
     assert!(h.cx.debug_bounds("document-thumbnail-strip").is_some());
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(ToggleCoverPageAlone);
     h.action(FitPage);
     let document = h.document;
@@ -1267,7 +1266,7 @@ fn every_view_leaves_room_for_the_page_outline_at_its_edges(cx: &mut TestAppCont
         sides.iter().all(|side| *side >= room),
         "Single Page Fit Page cuts the outline: {sides:?}"
     );
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(FitPage);
     // The last row, page 5 alone and still centred, then the pair before.
     assert_eq!(h.current_page(), 4);
@@ -1358,7 +1357,7 @@ fn a_press_that_activates_the_other_split_pane_starts_no_selection_box(cx: &mut 
 #[gpui::test]
 fn a_press_on_empty_space_of_the_other_page_only_makes_it_current(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(FitPage);
     assert_eq!(h.current_page(), 0);
     let right = h.page(1);
@@ -1390,7 +1389,7 @@ fn a_press_on_a_markup_of_the_other_page_selects_it_and_makes_the_page_current(
     cx: &mut TestAppContext,
 ) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(FitPage);
     h.cx.simulate_keystrokes("r");
     h.settle();
@@ -1422,18 +1421,17 @@ fn a_press_on_a_markup_of_the_other_page_selects_it_and_makes_the_page_current(
     assert_eq!(h.current_page(), 1, "and made its page current");
 }
 
-/// Two Pages with Continuous scroll off shows one spread at a time, as
+/// Two Pages (not Two Pages Continuous) shows one spread at a time, as
 /// Single Page view shows one page: only that spread is laid out, Page
 /// Down, Next, End and Home turn spreads, and a swipe past the spread's
 /// edge turns to the next or previous spread.
 #[gpui::test]
-fn two_pages_without_continuous_scroll_shows_one_spread_at_a_time(cx: &mut TestAppContext) {
+fn two_pages_shows_one_spread_at_a_time(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
-    assert!(h.view().two_pages_continuous(), "on by default");
+    h.action(TwoPagesContinuousView);
     h.action(FitPage);
-    h.action(ToggleContinuousScroll);
-    assert!(!h.view().two_pages_continuous());
+    h.action(TwoPagesView);
+    assert_eq!(h.view().mode(), PageViewMode::TwoPages);
     assert_eq!(h.painted(), vec![0, 1], "only the first spread");
     let (first, second) = (h.page(0), h.page(1));
     assert!(near(first.top(), second.top()) && second.left() > first.right());
@@ -1526,25 +1524,24 @@ fn two_pages_without_continuous_scroll_shows_one_spread_at_a_time(cx: &mut TestA
     assert_eq!(h.current_page(), 0, "the zoomed spread scrolls");
     assert!(h.view().scroll().1 > top + 50., "it scrolled down");
 
-    // On again, every spread is laid out once more.
+    // In Two Pages Continuous again, every spread is laid out once more.
     h.action(FitWidth);
-    h.action(ToggleContinuousScroll);
-    assert!(h.view().two_pages_continuous());
+    h.action(TwoPagesContinuousView);
+    assert_eq!(h.view().mode(), PageViewMode::TwoPagesContinuous);
     h.workspace.update(h.cx, |workspace, cx| {
-        workspace.set_view_configuration(document, PageViewMode::TwoPages, 20., cx);
+        workspace.set_view_configuration(document, PageViewMode::TwoPagesContinuous, 20., cx);
     });
     h.settle();
     assert_eq!(h.painted(), vec![0, 1, 2, 3, 4], "every spread at 20%");
 }
 
-/// With the cover alone and Continuous scroll off, the cover shows alone
+/// With the cover alone in Two Pages view, the cover shows alone
 /// and centred first, then pages 2–3.
 #[gpui::test]
 fn one_spread_at_a_time_shows_the_cover_alone_first(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
     h.action(TwoPagesView);
     h.action(FitPage);
-    h.action(ToggleContinuousScroll);
     h.action(ToggleCoverPageAlone);
     assert_eq!(h.painted(), vec![0], "the cover alone");
     let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
@@ -1569,7 +1566,6 @@ fn one_spread_at_a_time_shows_the_cover_alone_first(cx: &mut TestAppContext) {
 fn one_spread_at_a_time_fits_each_spread(cx: &mut TestAppContext) {
     let mut h = setup(cx, &MIXED_PAGES);
     h.action(TwoPagesView);
-    h.action(ToggleContinuousScroll);
     h.action(FitPage);
     let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
     let room = 2. * butter_paper::viewer::PAGE_EDGE_ROOM;
@@ -1607,15 +1603,20 @@ fn one_spread_at_a_time_fits_each_spread(cx: &mut TestAppContext) {
     );
 }
 
-/// In Split View each pane has its own Continuous scroll setting.
+/// In Split View each pane has its own view: one pane can show Two Pages
+/// and the other Two Pages Continuous.
 #[gpui::test]
-fn each_split_view_pane_keeps_its_own_continuous_scroll(cx: &mut TestAppContext) {
+fn each_split_view_pane_keeps_its_own_two_page_view(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.action(TwoPagesView);
+    h.action(TwoPagesContinuousView);
     h.action(ToggleSplitView);
-    h.action(ToggleContinuousScroll);
-    assert!(!h.view().two_pages_continuous(), "the active pane");
-    assert!(h.other().0.two_pages_continuous(), "the other pane");
+    h.action(TwoPagesView);
+    assert_eq!(h.view().mode(), PageViewMode::TwoPages, "the active pane");
+    assert_eq!(
+        h.other().0.mode(),
+        PageViewMode::TwoPagesContinuous,
+        "the other pane"
+    );
     let document = h.document;
     h.workspace.update(h.cx, |workspace, cx| {
         workspace.set_view_configuration(document, PageViewMode::TwoPages, 20., cx);
@@ -1640,12 +1641,17 @@ fn each_split_view_pane_keeps_its_own_continuous_scroll(cx: &mut TestAppContext)
         });
     });
     h.settle();
-    assert!(h.view().two_pages_continuous(), "now active, still on");
-    assert!(
-        !h.other().0.two_pages_continuous(),
-        "the first pane stays off"
+    assert_eq!(
+        h.view().mode(),
+        PageViewMode::TwoPagesContinuous,
+        "now active, still Two Pages Continuous"
     );
-    h.action(ToggleContinuousScroll);
-    assert!(!h.view().two_pages_continuous());
-    assert!(!h.other().0.two_pages_continuous());
+    assert_eq!(
+        h.other().0.mode(),
+        PageViewMode::TwoPages,
+        "the first pane stays Two Pages"
+    );
+    h.action(TwoPagesView);
+    assert_eq!(h.view().mode(), PageViewMode::TwoPages);
+    assert_eq!(h.other().0.mode(), PageViewMode::TwoPages);
 }

@@ -286,8 +286,12 @@ app-appearance match
 page-appearance original
 expect-paper 0 real
 
-# Two Pages and Split View, as the View menu sends them. A press in the
-# other pane makes it the active one, and Split View off keeps the view.
+# Two Pages Continuous, Two Pages and Split View, as the View menu sends
+# them. A press in the other pane makes it the active one, and Split View
+# off keeps the view.
+dispatch 0 two-pages-continuous
+wait 600
+expect-view 0 two-continuous
 dispatch 0 two-pages
 wait 600
 expect-view 0 two

@@ -73,11 +73,13 @@ const CLOUD_PLUS_FIELDS: &[ToolPropertyField] = &[
     ToolPropertyField::Opacity,
     ToolPropertyField::CloudIntensity,
     ToolPropertyField::LandingPt,
+    ToolPropertyField::AutoFit,
 ];
 const CALLOUT_FIELDS: &[ToolPropertyField] = &[
     ToolPropertyField::Colour,
     ToolPropertyField::FontSizePt,
     ToolPropertyField::Opacity,
+    ToolPropertyField::AutoFit,
 ];
 const DIMENSION_FIELDS: &[ToolPropertyField] = &[
     ToolPropertyField::Colour,
@@ -90,6 +92,7 @@ const TEXT_BOX_FIELDS: &[ToolPropertyField] = &[
     ToolPropertyField::FontSizePt,
     ToolPropertyField::FontFamily,
     ToolPropertyField::Opacity,
+    ToolPropertyField::AutoFit,
 ];
 const OPACITY_FIELDS: &[ToolPropertyField] = &[ToolPropertyField::Opacity];
 
@@ -107,6 +110,9 @@ pub enum ToolPropertyField {
     CloudIntensity,
     /// The length of a Cloud+ leader's level landing at its text.
     LandingPt,
+    /// Auto fit to text for a new markup with a text box (Text Box,
+    /// Callout, Cloud+).
+    AutoFit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,6 +141,8 @@ pub struct ToolProperties {
     pub cloud_style: bool,
     pub cloud_intensity: f64,
     pub landing_pt: f64,
+    /// Auto fit to text for a new markup with a text box.
+    pub auto_fit: bool,
 }
 
 impl ToolProperties {
@@ -158,6 +166,7 @@ impl ToolProperties {
             cloud_style: false,
             cloud_intensity: 2.0,
             landing_pt: CLOUD_PLUS_LANDING_PT,
+            auto_fit: true,
         }
     }
 
@@ -229,7 +238,8 @@ impl ToolProperties {
             | ToolPropertyField::FillColour
             | ToolPropertyField::FontFamily
             | ToolPropertyField::SmoothCurves
-            | ToolPropertyField::CloudStyle => None,
+            | ToolPropertyField::CloudStyle
+            | ToolPropertyField::AutoFit => None,
         }
     }
 
@@ -281,7 +291,8 @@ impl ToolProperties {
                 | ToolPropertyField::FillColour
                 | ToolPropertyField::FontFamily
                 | ToolPropertyField::SmoothCurves
-                | ToolPropertyField::CloudStyle => None,
+                | ToolPropertyField::CloudStyle
+                | ToolPropertyField::AutoFit => None,
             };
             if let (Some(value), Some(range)) = (value, Self::range(tool, *field))
                 && !(range.min..=range.max).contains(&value)
@@ -325,6 +336,7 @@ impl ToolProperties {
                     canonical.cloud_intensity = self.cloud_intensity
                 }
                 ToolPropertyField::LandingPt => canonical.landing_pt = self.landing_pt,
+                ToolPropertyField::AutoFit => canonical.auto_fit = self.auto_fit,
             }
         }
         Ok(canonical)
@@ -344,6 +356,7 @@ impl ToolPropertyField {
             Self::CloudStyle => "cloud style",
             Self::CloudIntensity => "bump size",
             Self::LandingPt => "landing",
+            Self::AutoFit => "auto fit to text",
         }
     }
 }

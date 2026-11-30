@@ -140,9 +140,13 @@ pub fn route_cloud_plus_leader(
 /// the landing to the other side of the text. That side holds until the
 /// text box or the cloud moves or changes size: then routing chooses again
 /// (see [`route_cloud_plus_leader`]). The landing keeps its length until the
-/// pointer is farther out from that side. The tip stays, unless the leader then crosses the cloud or
-/// the text or turns back over the landing: then it moves to the point of
-/// the cloud nearest the knee.
+/// pointer is farther out from that side. The tip stays, unless the leader
+/// then crosses the cloud, turns back over the landing, or comes nearer the
+/// text than 6 pt (less only for a landing that short): then it moves to the
+/// nearest point of the cloud that gives a clear leader. Where no point does (the
+/// leader runs back past the text from its far side), the knee goes out to
+/// the shortest landing that gives one. Where no landing does, the leader
+/// stays as it was.
 pub fn drag_cloud_plus_knee(
     visible_path: &[PdfPoint],
     text_box: PdfRect,
@@ -181,11 +185,13 @@ pub fn drag_cloud_plus_knee(
     let landing = fit_landing(connection, direction, landing_pt, &outline);
     let knee = point(connection.x + direction * landing, connection.y);
     let kept = [tip, knee, connection];
-    if !leader_is_clear(&kept, &outline, text_box, direction) {
-        let nearest = closest_point_on_polyline(&outline, knee).unwrap_or(tip);
-        return Ok(vec![nearest, knee, connection]);
+    if leader_is_clear(&kept, &outline, text_box, direction) {
+        return Ok(kept.to_vec());
     }
-    Ok(kept.to_vec())
+    Ok(
+        clear_leader(&outline, text_box, connection, direction, landing)
+            .map_or_else(|| leader.to_vec(), Vec::from),
+    )
 }
 
 pub fn place_initial_cloud_plus_text_box(
@@ -305,6 +311,15 @@ const EPSILON: f64 = 0.000_001;
 /// The least room a landing leaves between its knee and the cloud when the
 /// cloud is in its way.
 const LANDING_CLEARANCE_PT: f64 = 6.;
+/// The least room the leader's slant, from its tip to its knee, leaves
+/// between itself and the edges and corners of its text. The same room as a
+/// landing leaves before the cloud. Only a knee nearer than this (a short
+/// landing) brings the slant nearer, and then never nearer than the knee.
+const LEADER_TEXT_CLEARANCE_PT: f64 = LANDING_CLEARANCE_PT;
+/// How far apart the cloud points lie that are tried as a leader's tip.
+const TIP_SAMPLE_SPACING_PT: f64 = 1.;
+/// How near the shortest clear landing a lengthened landing comes.
+const LANDING_SEARCH_PRECISION_PT: f64 = 0.1;
 /// What a change of side costs a route, so that of two almost equal sides
 /// the leader keeps the one it meets.
 const SIDE_SWITCH_PENALTY: f64 = 24.;
@@ -346,8 +361,13 @@ fn build_route_candidate(
     let connection = connection_point(text_box, side);
     let direction = side.outward();
     let landing = fit_landing(connection, direction, landing_pt, outline);
-    let knee = point(connection.x + direction * landing, connection.y);
-    let tip = closest_point_on_polyline(outline, knee).unwrap_or_else(|| rect_center(cloud_bounds));
+    let [tip, knee, connection] = clear_leader(outline, text_box, connection, direction, landing)
+        .unwrap_or_else(|| {
+            let knee = point(connection.x + direction * landing, connection.y);
+            let tip = closest_point_on_polyline(outline, knee)
+                .unwrap_or_else(|| rect_center(cloud_bounds));
+            [tip, knee, connection]
+        });
     let points = vec![tip, knee, connection];
     let text_center = rect_center(text_box);
     let cloud_center = rect_center(cloud_bounds);
@@ -359,7 +379,9 @@ fn build_route_candidate(
     if leader_crosses_outline(&points, outline) {
         score += CLOUD_CROSSING_PENALTY;
     }
-    if segment_intersects_rect_interior(tip, knee, text_box) {
+    if segment_intersects_rect_interior(tip, knee, text_box)
+        || !slant_clears_text(tip, knee, text_box, direction)
+    {
         score += TEXT_CROSSING_PENALTY;
     }
     let turn_back = (knee.x - tip.x) * direction;
@@ -438,7 +460,106 @@ fn leader_is_clear(
     let [tip, knee, _] = *points;
     !leader_crosses_outline(points, outline)
         && !segment_intersects_rect_interior(tip, knee, text_box)
+        && slant_clears_text(tip, knee, text_box, direction)
         && (knee.x - tip.x) * direction <= EPSILON
+}
+
+/// Whether the slant from `tip` to `knee` keeps [`LEADER_TEXT_CLEARANCE_PT`]
+/// from the text. A slant that runs out from the knee is never nearer the
+/// text than its knee, so it needs only as much room as the knee has. A
+/// slant that turns back past the text needs the whole clearance.
+fn slant_clears_text(tip: PdfPoint, knee: PdfPoint, text_box: PdfRect, direction: f64) -> bool {
+    let required = if (knee.x - tip.x) * direction > EPSILON {
+        LEADER_TEXT_CLEARANCE_PT
+    } else {
+        LEADER_TEXT_CLEARANCE_PT.min(point_outside_distance(knee, text_box))
+    };
+    segment_distance_to_rect(tip, knee, text_box) >= required - EPSILON
+}
+
+/// The leader from `connection` with a landing of `landing` and the tip at
+/// the cloud point nearest the knee that gives a clear leader: one that does
+/// not cross the cloud or the text and keeps its room from the text (see
+/// [`slant_clears_text`]). Where no tip does, the landing goes out to the
+/// shortest length, within 0.1 pt, that has one. A leader that turns back
+/// past the text from its far side needs this, so its slant can clear the
+/// near corner. `None` when no landing gives a clear leader. The leader has
+/// only its tip, knee and connection (the `/CL` callout line), so it cannot
+/// bend round the corner.
+fn clear_leader(
+    outline: &[PdfPoint],
+    text_box: PdfRect,
+    connection: PdfPoint,
+    direction: f64,
+    landing: f64,
+) -> Option<[PdfPoint; 3]> {
+    let leader_with = |landing: f64| {
+        let knee = point(connection.x + direction * landing, connection.y);
+        nearest_clear_tip(outline, text_box, knee, connection, direction)
+            .map(|tip| [tip, knee, connection])
+    };
+    if let Some(leader) = leader_with(landing) {
+        return Some(leader);
+    }
+    let longest = fit_landing(
+        connection,
+        direction,
+        CLOUD_PLUS_MAX_LANDING_PT.max(landing),
+        outline,
+    );
+    if longest <= landing + LANDING_SEARCH_PRECISION_PT {
+        return None;
+    }
+    let mut found = leader_with(longest)?;
+    let (mut short, mut long) = (landing, longest);
+    while long - short > LANDING_SEARCH_PRECISION_PT {
+        let middle = (short + long) * 0.5;
+        match leader_with(middle) {
+            Some(leader) => {
+                found = leader;
+                long = middle;
+            }
+            None => short = middle,
+        }
+    }
+    Some(found)
+}
+
+/// The point of the cloud nearest `knee` from which the leader is clear of
+/// the cloud and the text. The outline is sampled at most
+/// [`TIP_SAMPLE_SPACING_PT`] apart, with the exact nearest point of each of
+/// its segments.
+fn nearest_clear_tip(
+    outline: &[PdfPoint],
+    text_box: PdfRect,
+    knee: PdfPoint,
+    connection: PdfPoint,
+    direction: f64,
+) -> Option<PdfPoint> {
+    let mut candidates = open_segments(outline)
+        .into_iter()
+        .flat_map(|(start, end)| {
+            let length = squared_distance(start, end).sqrt();
+            let steps = ((length / TIP_SAMPLE_SPACING_PT).ceil() as usize).clamp(1, 256);
+            closest_point_on_polyline(&[start, end], knee)
+                .into_iter()
+                .chain((0..=steps).map(move |step| {
+                    let amount = step as f64 / steps as f64;
+                    point(
+                        start.x + (end.x - start.x) * amount,
+                        start.y + (end.y - start.y) * amount,
+                    )
+                }))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|left, right| {
+        squared_distance(*left, knee).total_cmp(&squared_distance(*right, knee))
+    });
+    candidates.into_iter().find(|tip| {
+        slant_clears_text(*tip, knee, text_box, direction)
+            && !segment_intersects_rect_interior(*tip, knee, text_box)
+            && !leader_crosses_outline(&[*tip, knee, connection], outline)
+    })
 }
 
 /// The drawn cloud as a closed path.
@@ -623,6 +744,28 @@ fn segment_intersects_rect_interior(start: PdfPoint, end: PdfPoint, rect: PdfRec
         || closed_segments(&rect_corners(rect))
             .iter()
             .any(|(a, b)| segments_properly_intersect(start, end, *a, *b))
+}
+
+/// The least distance from the segment to `rect` (0 where they meet).
+fn segment_distance_to_rect(start: PdfPoint, end: PdfPoint, rect: PdfRect) -> f64 {
+    let corners = rect_corners(rect);
+    if closed_segments(&corners)
+        .iter()
+        .any(|(a, b)| segments_intersect(start, end, *a, *b))
+    {
+        return 0.;
+    }
+    corners
+        .iter()
+        .filter_map(|corner| {
+            closest_point_on_polyline(&[start, end], *corner)
+                .map(|closest| squared_distance(closest, *corner).sqrt())
+        })
+        .chain([
+            point_outside_distance(start, rect),
+            point_outside_distance(end, rect),
+        ])
+        .fold(f64::INFINITY, f64::min)
 }
 
 fn point_strictly_in_rect(point: PdfPoint, rect: PdfRect) -> bool {
@@ -1307,11 +1450,20 @@ mod tests {
         assert_eq!(route.side, Some(CloudPlusLeaderSide::Left));
 
         // Over the text's right half: the landing leaves its right side,
-        // level, at its first length.
+        // level, at its first length or, where the leader cannot turn back
+        // past the text's corner from there, at the shortest length that
+        // can.
         let across =
             drag_cloud_plus_knee(&visible, text_box, &route.points, point(425., 380.)).unwrap();
         assert_eq!(across[2], point(440., 355.));
-        assert_eq!(across[1], point(440. + CLOUD_PLUS_LANDING_PT, 355.));
+        assert_eq!(across[1].y, 355.);
+        assert!(across[1].x >= 440. + CLOUD_PLUS_LANDING_PT);
+        assert_leader_clears_text("across", text_box, &across);
+        let clear = sampled_segment_distance_to_rect(across[0], across[1], text_box);
+        assert!(
+            clear < LEADER_TEXT_CLEARANCE_PT + 0.5,
+            "the landing is no longer than the clearance needs: {across:?}, {clear} pt"
+        );
         // Out from that side, it takes the pointer's distance as before.
         let out =
             drag_cloud_plus_knee(&visible, text_box, &route.points, point(500., 380.)).unwrap();
@@ -1350,6 +1502,219 @@ mod tests {
             assert_eq!(rerouted.points[2].x, text_box.x);
             assert!((cloud_plus_landing_pt(&rerouted.points).unwrap() - 60.).abs() < 1e-9);
         }
+    }
+
+    /// The distance from `target` to the nearest point of `rect` (0 inside).
+    fn distance_to_rect(target: PdfPoint, rect: PdfRect) -> f64 {
+        let dx = (rect.x - target.x)
+            .max(target.x - rect.x - rect.width)
+            .max(0.);
+        let dy = (rect.y - target.y)
+            .max(target.y - rect.y - rect.height)
+            .max(0.);
+        dx.hypot(dy)
+    }
+
+    /// The least distance from the segment to `rect`, found by sampling the
+    /// segment finely, so that it does not share code with the routing.
+    fn sampled_segment_distance_to_rect(start: PdfPoint, end: PdfPoint, rect: PdfRect) -> f64 {
+        const STEPS: usize = 2_000;
+        (0..=STEPS)
+            .map(|step| {
+                let amount = step as f64 / STEPS as f64;
+                distance_to_rect(
+                    point(
+                        start.x + (end.x - start.x) * amount,
+                        start.y + (end.y - start.y) * amount,
+                    ),
+                    rect,
+                )
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Checks that a leader stays clear of its text: the landing meets the
+    /// text only at its connection, and the slant from the tip to the knee
+    /// keeps the clearance from every edge and corner of the text. Only a
+    /// knee nearer than the clearance (a short landing) brings the slant
+    /// nearer, and then never nearer than the knee itself.
+    fn assert_leader_clears_text(name: &str, text_box: PdfRect, leader: &[PdfPoint]) {
+        let [tip, knee, connection] = *leader else {
+            panic!("{name}: a leader has a tip, a knee and a connection: {leader:?}");
+        };
+        assert!(
+            distance_to_rect(connection, text_box) < 1e-9,
+            "{name}: the connection is on the text: {leader:?}"
+        );
+        // The landing is level and runs out from the text.
+        let landing_middle = point((knee.x + connection.x) * 0.5, connection.y);
+        assert!(
+            (knee.x - connection.x).abs() < 1e-9
+                || distance_to_rect(landing_middle, text_box) > 1e-9,
+            "{name}: the landing runs out from the text: {leader:?}"
+        );
+        let required = LEADER_TEXT_CLEARANCE_PT.min(distance_to_rect(knee, text_box));
+        let slant = sampled_segment_distance_to_rect(tip, knee, text_box);
+        assert!(
+            slant >= required - 1e-6,
+            "{name}: the leader comes {slant:.3} pt from the text, less than {required} pt: \
+             {leader:?}, text {text_box:?}"
+        );
+    }
+
+    /// The square cloud of [`square_cloud`] with round bumps out from each
+    /// side, sampled as finely as a drawn cloud's path.
+    fn scalloped_square_cloud(left: f64, bottom: f64, size: f64) -> (Vec<PdfPoint>, Vec<PdfPoint>) {
+        const BUMPS: usize = 5;
+        const SAMPLES: usize = 16;
+        let (control, _) = square_cloud(left, bottom, size);
+        let mut visible = Vec::new();
+        for (index, start) in control.iter().enumerate() {
+            let end = control[(index + 1) % control.len()];
+            let along = point(
+                (end.x - start.x) / BUMPS as f64,
+                (end.y - start.y) / BUMPS as f64,
+            );
+            // Outward from a counter-clockwise outline is to the right.
+            let outward = point(along.y * 0.5, -along.x * 0.5);
+            for bump in 0..BUMPS {
+                for sample in 0..SAMPLES {
+                    let angle = std::f64::consts::PI * sample as f64 / SAMPLES as f64;
+                    let amount = bump as f64 + (1. - angle.cos()) * 0.5;
+                    visible.push(point(
+                        start.x + along.x * amount + outward.x * angle.sin(),
+                        start.y + along.y * amount + outward.y * angle.sin(),
+                    ));
+                }
+            }
+        }
+        visible.push(control[0]);
+        (control, visible)
+    }
+
+    #[test]
+    fn a_knee_dragged_anywhere_keeps_the_leader_clear_of_the_text() {
+        for (control, visible) in [
+            square_cloud(200., 200., 100.),
+            scalloped_square_cloud(200., 200., 100.),
+        ] {
+            sweep_knee_round_the_text(&control, &visible);
+        }
+    }
+
+    fn sweep_knee_round_the_text(control: &[PdfPoint], visible: &[PdfPoint]) {
+        let outline = closed_outline(visible);
+        let text_boxes = [
+            ("above right", rect(380., 340., 60., 30.)),
+            ("level right", rect(380., 260., 60., 30.)),
+            ("below right", rect(380., 120., 60., 30.)),
+            ("above left", rect(60., 340., 60., 30.)),
+            ("level left", rect(60., 240., 60., 30.)),
+            ("above, wide", rect(150., 340., 200., 30.)),
+            ("above, offset right", rect(270., 330., 80., 30.)),
+            ("tall right", rect(330., 150., 60., 200.)),
+        ];
+        for (name, text_box) in text_boxes {
+            for landing in [0., 3., CLOUD_PLUS_LANDING_PT, 60.] {
+                let route = route_cloud_plus_leader(
+                    control,
+                    visible,
+                    text_box,
+                    &[],
+                    landing,
+                    &CloudPlusRoutingContext::default(),
+                )
+                .unwrap();
+                assert_leader_clears_text(
+                    &format!("{name}, routed, landing {landing}"),
+                    text_box,
+                    &route.points,
+                );
+                // Sweep the knee round the text box, and past it on each side.
+                for column in 0..=30 {
+                    for row in 0..=18 {
+                        let pointer = point(
+                            text_box.x - 150. + column as f64 * (text_box.width + 300.) / 30.,
+                            text_box.y - 100. + row as f64 * (text_box.height + 200.) / 18.,
+                        );
+                        if point_in_polygon(pointer, &outline) {
+                            continue;
+                        }
+                        let dragged =
+                            drag_cloud_plus_knee(visible, text_box, &route.points, pointer)
+                                .unwrap();
+                        let case = format!("{name}, landing {landing}, knee to {pointer:?}");
+                        assert_leader_clears_text(&case, text_box, &dragged);
+                        assert!(
+                            !leader_crosses_outline(&dragged, &outline),
+                            "{case}: the dragged leader does not cross the cloud: {dragged:?}"
+                        );
+                        // The next move routes the leader again by itself.
+                        let rerouted = reroute_cloud_plus_leader(
+                            control,
+                            visible,
+                            text_box,
+                            &dragged,
+                            &CloudPlusRoutingContext::default(),
+                        )
+                        .unwrap();
+                        assert_leader_clears_text(
+                            &format!("{case}, routed again"),
+                            text_box,
+                            &rerouted.points,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_knee_dragged_to_the_far_side_turns_the_leader_clear_of_the_text_corner() {
+        // The case from the report: the text lies above and right of the
+        // cloud, and the knee goes out past the text's right side. The tip
+        // nearest the knee, the cloud's top-right corner, gave a leader
+        // 1.4 pt from the text's lower-right corner.
+        let (control, visible) = square_cloud(200., 200., 100.);
+        let text_box = rect(380., 340., 60., 30.);
+        let route = route_cloud_plus_leader(
+            &control,
+            &visible,
+            text_box,
+            &[],
+            CLOUD_PLUS_LANDING_PT,
+            &CloudPlusRoutingContext::default(),
+        )
+        .unwrap();
+        let dragged =
+            drag_cloud_plus_knee(&visible, text_box, &route.points, point(500., 380.)).unwrap();
+        assert_eq!(dragged[2], point(440., 355.), "the landing is on the right");
+        assert_eq!(dragged[1], point(500., 355.), "the knee stays the user's");
+        assert!(
+            (dragged[0].x - 300.).abs() < 1e-9 && dragged[0].y < 300.,
+            "the tip moves down the cloud's right side: {dragged:?}"
+        );
+        assert_leader_clears_text("far side", text_box, &dragged);
+
+        // Text taller than the cloud and level with it: a leader from the far
+        // side would run through the text whatever its tip and its landing,
+        // so the knee keeps its place.
+        let level = rect(380., 180., 60., 140.);
+        let route = route_cloud_plus_leader(
+            &control,
+            &visible,
+            level,
+            &[],
+            CLOUD_PLUS_LANDING_PT,
+            &CloudPlusRoutingContext::default(),
+        )
+        .unwrap();
+        let blocked =
+            drag_cloud_plus_knee(&visible, level, &route.points, point(500., 250.)).unwrap();
+        assert_eq!(
+            blocked, route.points,
+            "the knee stays where it can be clear"
+        );
     }
 
     #[test]

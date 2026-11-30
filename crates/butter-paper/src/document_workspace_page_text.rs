@@ -535,6 +535,7 @@ impl DocumentWorkspace {
                     .filter(|(interaction, _)| interaction.page_index == page_index);
                 workspace.refresh_content_snapping_for_text(document_id, page_index, cx);
                 workspace.select_pending_pasted_content(document_id, page_index, cx);
+                workspace.page_text_read_for_selection(document_id, cx);
                 if let Some((interaction, point)) = probe
                     && workspace.editing_content(document_id, cx)
                 {
@@ -596,6 +597,14 @@ impl DocumentWorkspace {
     }
 
     /// A loaded page's text, paragraphs and tables.
+    /// Whether the worker is still reading a page's text.
+    pub(super) fn page_text_pending(&self, document_id: DocumentId, page_index: u32) -> bool {
+        self.page_text
+            .get(&document_id)
+            .and_then(|state| state.layers.get(&page_index))
+            .is_some_and(|layer| matches!(layer, PageTextLayerState::Pending))
+    }
+
     pub(super) fn loaded_page_text(
         &self,
         document_id: DocumentId,
@@ -1121,10 +1130,17 @@ impl DocumentWorkspace {
             let tolerance = tolerance_points / line_scale(line);
             let at = (point.x - offset.0, point.y - offset.1);
             if let Some(block) = block.filter(|block| block.cell.is_none())
-                && let Some((dx, dy)) = line_gap(line, span, at)
+                && let Some((_, dy)) = line_gap(line, span, at)
             {
+                // The row across the lines decides, also where two lines'
+                // boxes overlap: how far outside the box, then how far
+                // from its middle. Never a longer line above or below.
                 let scale = line_scale(line);
-                let gap = (dy * scale, dx * scale);
+                let middle = line.rise + (line.descent + line.ascent) / 2.;
+                let across = line
+                    .text_space_point(at.0, at.1)
+                    .map_or(f64::MAX, |(_, y)| (y - middle).abs());
+                let gap = (dy * scale, across * scale);
                 let quad = line
                     .quad(span.0, span.1)
                     .map(|(x, y)| (x + offset.0, y + offset.1));
@@ -1200,24 +1216,27 @@ impl DocumentWorkspace {
                 }
             }
         }
-        let mut hit = match best {
-            Some((_, hit)) => hit,
-            // Off the lines but inside a paragraph's frame, as right of a
-            // short line or between lines: its nearest line. The band
-            // outside the frame still moves the paragraph.
-            None => {
-                let area = |r: [f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
-                frames
-                    .into_iter()
-                    .filter_map(|(_, quads, _, hit)| {
-                        let frame = super::content::quads_bounds(&quads)?;
-                        ((frame[0]..=frame[2]).contains(&point.x)
-                            && (frame[1]..=frame[3]).contains(&point.y))
-                        .then_some((area(frame), hit))
-                    })
-                    .min_by(|a, b| a.0.total_cmp(&b.0))?
-                    .1
-            }
+        // Inside a paragraph's frame, as right of a short line or between
+        // lines, the line in the row under the point: before a line of the
+        // same paragraph that is only within the tolerance, or whose box
+        // overlaps the row. The band outside the frame still moves the
+        // paragraph.
+        let area = |r: [f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+        let framed = frames
+            .into_iter()
+            .filter_map(|(_, quads, _, hit)| {
+                let frame = super::content::quads_bounds(&quads)?;
+                ((frame[0]..=frame[2]).contains(&point.x)
+                    && (frame[1]..=frame[3]).contains(&point.y))
+                .then_some((area(frame), hit))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, hit)| hit);
+        let paragraph = |hit: &PageTextHit| hit.block.as_ref().map(|block| block.lines[0]);
+        let mut hit = match (best, framed) {
+            (Some((_, best)), Some(framed)) if paragraph(&best) == paragraph(&framed) => framed,
+            (Some((_, best)), _) => best,
+            (None, framed) => framed?,
         };
         hit.cell = self.hit_table_cell(interaction, &hit, cx);
         Some(hit)

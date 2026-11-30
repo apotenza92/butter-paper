@@ -13,11 +13,13 @@ editable.
 
 Settings with no standard or Bluebeam field are not saved per markup: pen
 smooth-curves, image and Snapshot aspect lock, measurement show-caption,
-Text Box Auto fit to text. An opened Text Box has Auto fit to text on when
-its `/Rect` already fits its text (within 0.5 pt: as tall as its lines and
-at least as wide as its longest line), so opening never resizes it. A box
-wider than its text keeps that width as its narrowest. A fitted box's
-appearance is drawn at its fitted size, as for any other box.
+Auto fit to text (Text Box, Callout, Cloud+). An opened markup has Auto fit
+to text on when its text box (a Text Box's `/Rect`, a Callout's or Cloud+'s
+caption box from `/Rect` and `/RD`) already fits its text (within 0.5 pt:
+as tall as its lines and at least as wide as its longest line), so opening
+never resizes it. A box wider than its text keeps that width as its
+narrowest. A fitted box's appearance is drawn at its fitted size, as for
+any other box.
 
 ## Ground truth
 

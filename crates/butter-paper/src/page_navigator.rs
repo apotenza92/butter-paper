@@ -26,10 +26,14 @@ pub const PAGE_NAVIGATOR_ID: &str = "viewer-page-navigator";
 pub const PAGE_FIRST_ID: &str = "viewer-page-first";
 pub const PAGE_PREVIOUS_ID: &str = "viewer-page-previous";
 pub const PAGE_NEXT_ID: &str = "viewer-page-next";
+/// The debug-selector prefix of the divider between Next and Last page.
+pub const PAGE_NAVIGATOR_END_ID: &str = "viewer-page-navigator-end";
 pub const PAGE_LAST_ID: &str = "viewer-page-last";
 /// The page field and "/ 12" at rest: the field is a stock input holding the
 /// page number, read-only until clicked.
 pub const PAGE_INDICATOR_ID: &str = "viewer-page-indicator";
+/// The second line of the page field's tooltip: what a click does.
+pub const PAGE_FIELD_HINT: &str = "Click to type a page to go to";
 /// The same field and "/ 12" while it is open for typing; it has the
 /// bounds of the page indicator.
 pub const PAGE_INPUT_ID: &str = "viewer-page-input";
@@ -483,14 +487,11 @@ impl Render for PageNavigator {
             }
         }
         let unavailable = self.disabled || self.page_count == 0;
+        // The page, and on a second line what a click does.
         let tooltip = if self.page_count == 0 {
             "Page".to_owned()
         } else {
-            format!(
-                "Page {} of {}. Click to type a page to go to.",
-                self.current + 1,
-                self.page_count
-            )
+            format!("Page {} of {}", self.current + 1, self.page_count)
         };
         let id = if editing {
             PAGE_INPUT_ID
@@ -516,7 +517,9 @@ impl Render for PageNavigator {
             .when(!editing && !unavailable, |group| {
                 group
                     .tooltip(move |window, cx| {
-                        gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                        gpui_component::tooltip::Tooltip::new(tooltip.clone())
+                            .description(PAGE_FIELD_HINT)
+                            .build(window, cx)
                     })
                     .capture_any_mouse_down(cx.listener(
                         |this, event: &MouseDownEvent, window, cx| {
@@ -565,21 +568,30 @@ impl Render for PageNavigator {
             .tab_group()
             .flex_shrink_0()
             .items_center()
-            .children(crate::toolbar_group::divided(
-                PAGE_NAVIGATOR_ID,
-                if buttons {
-                    vec![
-                        first.into_any_element(),
-                        previous.into_any_element(),
-                        indicator,
-                        next.into_any_element(),
-                        last.into_any_element(),
-                    ]
-                } else {
-                    vec![indicator]
-                },
-                cx,
-            ))
+            .children(if buttons {
+                // The buttons keep a frame in two joined pairs; the page
+                // field and "/ 12" between them have no frame of their
+                // own, only the field's input box.
+                vec![
+                    crate::toolbar_group::toolbar_group(cx)
+                        .children(crate::toolbar_group::divided(
+                            PAGE_NAVIGATOR_ID,
+                            vec![first.into_any_element(), previous.into_any_element()],
+                            cx,
+                        ))
+                        .into_any_element(),
+                    indicator,
+                    crate::toolbar_group::toolbar_group(cx)
+                        .children(crate::toolbar_group::divided(
+                            PAGE_NAVIGATOR_END_ID,
+                            vec![next.into_any_element(), last.into_any_element()],
+                            cx,
+                        ))
+                        .into_any_element(),
+                ]
+            } else {
+                vec![indicator]
+            })
     }
 }
 

@@ -59,6 +59,7 @@ use crate::semantic_snapping::{
     resolve_construction_grid_point_on_ray, snap_angle_degrees, toggle_acquired_tracking_point,
     turn_snap_guide,
 };
+use crate::text_fit::{FitsText as _, TextFit, caption_box_height, caption_box_width};
 
 pub const FROZEN_TEXT_CREATE: &str = "Beam B-12 / revision 3";
 pub const NATURAL_IMAGE_MAX_PAGE_FRACTION: f64 = 0.45;
@@ -67,8 +68,6 @@ const TEXT_WIDTH_PT: f64 = 240.0;
 const TEXT_HEIGHT_PT: f64 = 72.0;
 const HIGHLIGHT_MIN_DISTANCE_PT: f64 = 0.5;
 const POINTER_DRAG_THRESHOLD_CSS_PX: f64 = 3.0;
-const CAPTION_MIN_WIDTH_PT: f64 = 24.0;
-const CAPTION_HEIGHT_PT: f64 = 44.0;
 const CALLOUT_DEFAULT_TEXT: &str = "Callout";
 const CLOUD_PLUS_TEXT_HEIGHT_PT: f64 = 44.0;
 const LENGTH_MINIMUM_PDF_DISTANCE: f64 = 2.0;
@@ -12004,7 +12003,7 @@ impl AnnotationAdapter {
             CALLOUT_DEFAULT_TEXT,
             appearance,
         ) {
-            Ok(annotation) => annotation,
+            Ok(annotation) => annotation.with_text_fit(tool_text_fit(&properties)),
             Err(AnnotationError::InvalidGeometry(_)) => {
                 return Ok(PointerPhaseOutcome::Ignored);
             }
@@ -12051,7 +12050,8 @@ impl AnnotationAdapter {
             placement.text_box,
             "Cloud+",
             appearance,
-        )?;
+        )?
+        .with_text_fit(tool_text_fit(&properties));
         self.documents
             .get_mut(&document_id)
             .ok_or(AnnotationError::NoActiveGesture)?
@@ -12399,7 +12399,8 @@ impl AnnotationAdapter {
             annotation.content(),
             appearance.clone(),
         )?
-        .with_cloud_appearance_path(cloud_appearance_path)?;
+        .with_cloud_appearance_path(cloud_appearance_path)?
+        .with_text_fit(annotation.text_fit());
         let routing_context = self.cloud_plus_routing_context(
             document_id,
             restyled.page_index,
@@ -12537,40 +12538,72 @@ impl AnnotationAdapter {
             .unwrap_or_default()
     }
 
-    /// Auto fit to text across the selected Text Boxes: `None` when none is
-    /// selected, else whether every one has it on and whether any one is
-    /// unlocked.
-    pub fn selected_text_boxes_auto_fit(&self, document_id: u64) -> Option<(bool, bool)> {
-        let boxes = self
-            .selected_annotations_in_document_order(document_id)
-            .into_iter()
-            .filter_map(|annotation| match annotation {
-                Annotation::TextBox(text_box) => Some(text_box),
-                _ => None,
-            })
+    /// Auto fit to text across the selected markups with a text box (Text
+    /// Box, Callout, Cloud+): `None` when none is selected, else whether
+    /// every one has it on and whether any one is unlocked.
+    pub fn selected_text_fit(&self, document_id: u64) -> Option<(bool, bool)> {
+        let document = self.documents.get(&document_id)?;
+        let fits = document
+            .selected_ids()
+            .iter()
+            .filter_map(|id| document.text_fit_of(id))
             .collect::<Vec<_>>();
-        if boxes.is_empty() {
+        if fits.is_empty() {
             return None;
         }
         Some((
-            boxes.iter().all(TextBoxAnnotation::auto_fit),
-            boxes.iter().any(|text_box| !text_box.locked),
+            fits.iter().all(|(fit, _)| fit.on()),
+            fits.iter().any(|(_, locked)| !locked),
         ))
     }
 
-    /// Sets Auto fit to text on every selected, unlocked Text Box as one
-    /// undoable change. Returns whether anything changed.
-    pub fn set_selected_text_boxes_auto_fit(
+    /// Sets Auto fit to text on every selected, unlocked markup with a text
+    /// box as one undoable change. Returns whether anything changed.
+    pub fn set_selected_text_fit(
         &mut self,
         document_id: u64,
         auto_fit: bool,
+        caption_supplement: &AnnotationSelectionSupplement,
     ) -> Result<bool, AnnotationError> {
-        let document = self
-            .documents
+        let ids = self.selected_ids(document_id).to_vec();
+        self.set_text_fit(document_id, &ids, auto_fit, caption_supplement)
+    }
+
+    /// Sets Auto fit to text on the unlocked markups with a text box among
+    /// `ids` as one undoable change. A Cloud+ turned on has its caption
+    /// refitted and its leader routed again, as after a move.
+    pub fn set_text_fit(
+        &mut self,
+        document_id: u64,
+        ids: &[MarkupId],
+        auto_fit: bool,
+        caption_supplement: &AnnotationSelectionSupplement,
+    ) -> Result<bool, AnnotationError> {
+        let mut cloud_plus_layouts = HashMap::new();
+        if auto_fit {
+            for id in ids {
+                let Some(annotation) = self.cloud_plus(document_id, id) else {
+                    continue;
+                };
+                if annotation.locked || annotation.text_fit().on() {
+                    continue;
+                }
+                let fitted = annotation.clone().with_text_fit(TextFit::ON);
+                let routing_context = self.cloud_plus_routing_context(
+                    document_id,
+                    fitted.page_index,
+                    Some(id),
+                    caption_supplement,
+                );
+                let layout =
+                    cloud_plus_text_layout(&fitted, fitted.content(), None, &routing_context)?;
+                cloud_plus_layouts.insert(id.clone(), layout);
+            }
+        }
+        self.documents
             .get_mut(&document_id)
-            .ok_or(AnnotationError::NoSelection)?;
-        let ids = document.selected_ids().to_vec();
-        document.set_text_boxes_auto_fit(&ids, auto_fit)
+            .ok_or(AnnotationError::NoSelection)?
+            .set_text_fit(ids, auto_fit, &cloud_plus_layouts)
     }
 
     pub fn selected_has_unlocked(&self, document_id: u64) -> bool {
@@ -17204,6 +17237,7 @@ fn resolve_cloud_plus_pointer_edit(
     )?
     .with_cloud_appearance_path(cloud_appearance_path)?;
     resolved.locked = original.locked;
+    resolved.set_text_fit(original.text_fit());
     Ok(resolved)
 }
 
@@ -17469,32 +17503,13 @@ fn cloud_plus_hit(annotation: &CloudPlusAnnotation, point: PdfPoint, tolerance: 
         || cloud_plus_cloud_hit(annotation, point, tolerance)
 }
 
-/// The width of a Callout or Cloud+ caption box that holds `content`, whose
-/// lines never wrap, at `style`.
-pub(crate) fn caption_box_width(content: &str, style: &TextBoxStyle) -> f64 {
-    let text_width = crate::pdf_engine::appearance_text_block_width_pt(
-        content,
-        style.font_size_pt(),
-        style.font_family(),
-    )
-    .unwrap_or_else(|| {
-        content
-            .split('\n')
-            .map(|line| line.chars().count())
-            .max()
-            .unwrap_or(0) as f64
-            * style.font_size_pt()
-            * 0.6
-    });
-    // A little slack keeps the last glyph clear of the border when the
-    // canvas font measures slightly wider than the saved appearance.
-    (text_width + style.inset_pt() * 2. + 2.).max(CAPTION_MIN_WIDTH_PT)
-}
-
-/// The height of a caption box that holds `content` without clipping it.
-fn caption_box_height(content: &str, style: &TextBoxStyle) -> f64 {
-    let line_count = content.split('\n').count().max(1) as f64;
-    (line_count * style.font_size_pt() * 1.15 + 12.).max(CAPTION_HEIGHT_PT)
+/// Auto fit to text for a new markup, from its tool's default.
+pub(crate) fn tool_text_fit(properties: &ToolProperties) -> TextFit {
+    if properties.auto_fit {
+        TextFit::ON
+    } else {
+        TextFit::OFF
+    }
 }
 
 /// A Callout's text box and leader as drawn from `start`, its arrow tip, to
@@ -17519,52 +17534,21 @@ fn callout_initial_layout(
     Ok((text_box, vec![start, knee, connection]))
 }
 
-/// A Callout's text box refitted to `content`. The side its leader meets
-/// stays put and the box keeps its vertical centre.
+/// A Callout's text box as it will be with `content`: refitted when Auto
+/// fit to text is on, about the side its leader meets and its vertical
+/// middle (see [`crate::text_fit`]).
 pub(crate) fn callout_fitted_text_box(annotation: &CalloutAnnotation, content: &str) -> PdfRect {
-    let style = annotation.appearance.text();
-    let current = annotation.text_box;
-    let width = caption_box_width(content, style);
-    let height = caption_box_height(content, style);
-    let right = current.x + current.width;
-    let leader_meets_right = annotation
-        .leader_points()
-        .last()
-        .is_some_and(|connection| (connection.x - right).abs() < (connection.x - current.x).abs());
-    PdfRect {
-        x: if leader_meets_right {
-            right - width
-        } else {
-            current.x
-        },
-        y: current.y + (current.height - height) * 0.5,
-        width,
-        height,
-    }
+    annotation.fitted_box_for(content)
 }
 
-/// A Cloud+ caption box resized to fit `content`. The side its leader meets
-/// stays put, so the text never drifts away from the leader.
+/// A Cloud+ caption box as it will be with `content`: refitted when Auto fit
+/// to text is on, about the side its leader meets, so the text never drifts
+/// away from the leader.
 pub(crate) fn cloud_plus_fitted_text_box(
     annotation: &CloudPlusAnnotation,
     content: &str,
 ) -> PdfRect {
-    let current = annotation.text_box;
-    let width = caption_box_width(content, annotation.appearance.text());
-    let right = current.x + current.width;
-    let leader_meets_right = annotation
-        .leader_points()
-        .last()
-        .is_some_and(|connection| (connection.x - right).abs() < (connection.x - current.x).abs());
-    PdfRect {
-        x: if leader_meets_right {
-            right - width
-        } else {
-            current.x
-        },
-        width,
-        ..current
-    }
+    annotation.fitted_box_for(content)
 }
 
 /// A Cloud+ caption box fitted to `content`, with its leader routed again.
@@ -17575,32 +17559,8 @@ fn cloud_plus_text_layout(
     landing_pt: Option<f64>,
     routing_context: &CloudPlusRoutingContext,
 ) -> Result<(PdfRect, Vec<PdfPoint>), AnnotationError> {
-    let normalized_content = content.replace("\r\n", "\n").replace('\r', "\n");
-    let line_count = normalized_content.split('\n').count().max(1) as f64;
-    let line_height = annotation.appearance.text().font_size_pt() * 1.15;
-    let height = annotation
-        .text_box
-        .height
-        .max(line_count * line_height + 12.);
-    let fitted = cloud_plus_fitted_text_box(annotation, &normalized_content);
-    let connection = annotation.leader_points().last().copied();
-    let existing_center_y = annotation.text_box.y + annotation.text_box.height * 0.5;
-    let connects_to_vertical_side = connection.is_some_and(|connection| {
-        (connection.x - annotation.text_box.x)
-            .abs()
-            .min((connection.x - (annotation.text_box.x + annotation.text_box.width)).abs())
-            <= (connection.y - annotation.text_box.y)
-                .abs()
-                .min((connection.y - (annotation.text_box.y + annotation.text_box.height)).abs())
-    });
-    let center_y = if connects_to_vertical_side {
-        connection
-            .expect("a vertical-side connection was checked above")
-            .y
-    } else {
-        existing_center_y
-    };
-    let text_box = PdfRect::new(fitted.x, center_y - height * 0.5, fitted.width, height)?;
+    let fitted = cloud_plus_fitted_text_box(annotation, content);
+    let text_box = PdfRect::new(fitted.x, fitted.y, fitted.width, fitted.height)?;
     let leader = route_cloud_plus_leader(
         annotation.cloud_points(),
         &annotation.scallop_path(),
@@ -19555,7 +19515,9 @@ mod tests {
                     "Note",
                     appearance,
                 )
-                .unwrap(),
+                .unwrap()
+                // Its own size, so a new width does not refit it.
+                .with_text_fit(TextFit::OFF),
             )))
             .unwrap();
         let original = adapter.snapshot(7).unwrap().callouts[0].clone();
@@ -25534,6 +25496,218 @@ mod tests {
         let long = adapter.snapshot(7).unwrap().cloud_pluses[0].clone();
         assert!(long.text_box.width > short.text_box.width);
         assert_eq!(long.text_box.x + long.text_box.width, 176.);
+    }
+
+    #[test]
+    fn callout_and_cloud_plus_captions_follow_auto_fit_to_text_as_a_text_box_does() {
+        let mut adapter = AnnotationAdapter::default();
+        let callout = seed_callout(&mut adapter);
+        let cloud_plus = seed_cloud_plus(&mut adapter);
+        let snapshot = adapter.snapshot(7).unwrap();
+        assert!(
+            snapshot.callouts[0].text_fit().on(),
+            "a new Callout fits its text"
+        );
+        assert!(
+            snapshot.cloud_pluses[0].text_fit().on(),
+            "a new Cloud+ fits its text"
+        );
+
+        // On: the caption follows its text, as it always did.
+        adapter
+            .replace_callout_text(7, &callout, "A much longer callout text")
+            .unwrap();
+        adapter
+            .replace_cloud_plus_text(7, &cloud_plus, "A much longer Cloud+ text")
+            .unwrap();
+        let fitted = adapter.snapshot(7).unwrap();
+        let callout_style = fitted.callouts[0].appearance.text().clone();
+        assert_eq!(
+            fitted.callouts[0].text_box.width,
+            caption_box_width("A much longer callout text", &callout_style)
+        );
+        let cloud_style = fitted.cloud_pluses[0].appearance.text().clone();
+        assert_eq!(
+            fitted.cloud_pluses[0].text_box.width,
+            caption_box_width("A much longer Cloud+ text", &cloud_style)
+        );
+        assert_eq!(
+            fitted.cloud_pluses[0].text_box.height,
+            caption_box_height("A much longer Cloud+ text", &cloud_style)
+        );
+
+        // Off for both in one undo step: each box keeps its size as its
+        // text changes, and the cloud keeps its shape.
+        adapter.clear_selection(7);
+        assert!(adapter.select_id(7, &callout));
+        assert!(adapter.toggle_selection(7, &cloud_plus));
+        assert_eq!(adapter.selected_text_fit(7), Some((true, true)));
+        let depth = adapter.history_depths(7);
+        assert!(
+            adapter
+                .set_selected_text_fit(7, false, &AnnotationSelectionSupplement::new())
+                .unwrap()
+        );
+        assert_eq!(adapter.history_depths(7).0, depth.0 + 1);
+        assert_eq!(adapter.selected_text_fit(7), Some((false, true)));
+        let off = adapter.snapshot(7).unwrap();
+        assert_eq!(off.callouts[0].text_box, fitted.callouts[0].text_box);
+        assert_eq!(
+            off.cloud_pluses[0].text_box,
+            fitted.cloud_pluses[0].text_box
+        );
+        adapter.replace_callout_text(7, &callout, "Hi").unwrap();
+        adapter
+            .replace_cloud_plus_text(7, &cloud_plus, "Hi")
+            .unwrap();
+        let kept = adapter.snapshot(7).unwrap();
+        assert_eq!(kept.callouts[0].text_box, fitted.callouts[0].text_box);
+        assert_eq!(
+            kept.cloud_pluses[0].text_box,
+            fitted.cloud_pluses[0].text_box
+        );
+
+        // On again: both fit their text at once, the Cloud+ leader still
+        // meets its caption, and its cloud does not change.
+        adapter.clear_selection(7);
+        assert!(adapter.select_id(7, &callout));
+        assert!(adapter.toggle_selection(7, &cloud_plus));
+        assert!(
+            adapter
+                .set_selected_text_fit(7, true, &AnnotationSelectionSupplement::new())
+                .unwrap()
+        );
+        let on = adapter.snapshot(7).unwrap();
+        assert_eq!(
+            on.callouts[0].text_box.width,
+            caption_box_width("Hi", &callout_style)
+        );
+        let cloud = &on.cloud_pluses[0];
+        assert_eq!(cloud.text_box.width, caption_box_width("Hi", &cloud_style));
+        assert_eq!(cloud.cloud_points(), kept.cloud_pluses[0].cloud_points());
+        let connection = *cloud.leader_points().last().unwrap();
+        let meets_side = (connection.x - cloud.text_box.x).abs() < 1e-6
+            || (connection.x - (cloud.text_box.x + cloud.text_box.width)).abs() < 1e-6;
+        assert!(
+            meets_side,
+            "the leader meets the refitted caption: {cloud:?}"
+        );
+        let callout_connection = *on.callouts[0].leader_points().last().unwrap();
+        let callout_box = on.callouts[0].text_box;
+        assert!(
+            (callout_connection.x - callout_box.x).abs() < 1e-4
+                || (callout_connection.x - (callout_box.x + callout_box.width)).abs() < 1e-4,
+            "the Callout leader meets its refitted box"
+        );
+
+        // Undo turns both off again and restores both boxes.
+        adapter.undo(7).unwrap();
+        let undone = adapter.snapshot(7).unwrap();
+        assert!(!undone.callouts[0].text_fit().on());
+        assert!(!undone.cloud_pluses[0].text_fit().on());
+        assert_eq!(undone.callouts[0].text_box, kept.callouts[0].text_box);
+        assert_eq!(
+            undone.cloud_pluses[0].text_box,
+            kept.cloud_pluses[0].text_box
+        );
+    }
+
+    #[test]
+    fn a_caption_resize_keeps_or_ends_auto_fit_as_a_text_box_resize_does() {
+        let mut adapter = AnnotationAdapter::default();
+        let callout = seed_callout(&mut adapter);
+        adapter.replace_callout_text(7, &callout, "Note").unwrap();
+        let fitted = adapter.snapshot(7).unwrap().callouts[0].clone();
+        let document = adapter.documents.get_mut(&7).unwrap();
+        // A new width alone keeps it on, as the narrowest the box gets.
+        let wider = PdfRect {
+            width: fitted.text_box.width + 40.,
+            ..fitted.text_box
+        };
+        document
+            .apply_command(AnnotationCommand::EditAnnotation {
+                id: callout.clone(),
+                edit: AnnotationEdit::SetCalloutTextBox(wider),
+            })
+            .unwrap();
+        let widened = adapter.snapshot(7).unwrap().callouts[0].clone();
+        assert!(widened.text_fit().on());
+        assert!((widened.text_fit().min_width_pt() - wider.width).abs() < 1e-3);
+        // A new height turns it off.
+        let taller = PdfRect {
+            height: widened.text_box.height + 30.,
+            ..widened.text_box
+        };
+        adapter
+            .documents
+            .get_mut(&7)
+            .unwrap()
+            .apply_command(AnnotationCommand::EditAnnotation {
+                id: callout.clone(),
+                edit: AnnotationEdit::SetCalloutTextBox(taller),
+            })
+            .unwrap();
+        assert!(!adapter.snapshot(7).unwrap().callouts[0].text_fit().on());
+
+        let cloud_plus = seed_cloud_plus(&mut adapter);
+        let original = adapter.snapshot(7).unwrap().cloud_pluses[0].clone();
+        let taller = PdfRect {
+            height: original.text_box.height + 30.,
+            ..original.text_box
+        };
+        adapter
+            .documents
+            .get_mut(&7)
+            .unwrap()
+            .apply_command(AnnotationCommand::EditAnnotation {
+                id: cloud_plus.clone(),
+                edit: AnnotationEdit::SetCloudPlusTextBox {
+                    text_box: taller,
+                    leader_points: original.leader_points().to_vec(),
+                },
+            })
+            .unwrap();
+        assert!(!adapter.snapshot(7).unwrap().cloud_pluses[0].text_fit().on());
+    }
+
+    #[test]
+    fn a_new_callout_and_cloud_plus_take_auto_fit_from_their_tool_default() {
+        for on in [true, false] {
+            let mut adapter = AnnotationAdapter::default();
+            adapter.documents.entry(7).or_default();
+            for tool in [AnnotationTool::Callout, AnnotationTool::CloudPlus] {
+                let mut properties = adapter.tool_properties(tool);
+                assert!(properties.auto_fit, "the default is on");
+                properties.auto_fit = on;
+                adapter.set_tool_properties(tool, properties).unwrap();
+            }
+            adapter
+                .commit_callout(
+                    7,
+                    0,
+                    MarkupId::new("callout:new").unwrap(),
+                    point(20., 20.),
+                    point(80., 60.),
+                )
+                .unwrap();
+            adapter
+                .commit_cloud_plus(
+                    7,
+                    0,
+                    MarkupId::new("cloud-plus:new").unwrap(),
+                    vec![
+                        point(200., 200.),
+                        point(260., 200.),
+                        point(260., 260.),
+                        point(200., 260.),
+                    ],
+                    &AnnotationSelectionSupplement::new(),
+                )
+                .unwrap();
+            let snapshot = adapter.snapshot(7).unwrap();
+            assert_eq!(snapshot.callouts[0].text_fit().on(), on);
+            assert_eq!(snapshot.cloud_pluses[0].text_fit().on(), on);
+        }
     }
 
     #[test]

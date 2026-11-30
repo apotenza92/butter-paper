@@ -169,18 +169,15 @@ fn open_harness(cx: &mut TestAppContext) -> (&mut gpui::VisualTestContext, Harne
 /// start to the last group, and the edge inset after it.
 fn viewer_toolbar_required_width(cx: &mut gpui::VisualTestContext) -> Pixels {
     let content = bounds(cx, VIEWER_TOOLBAR_CONTENT_ID);
-    let last = [
-        butter_paper::viewer_toolbar_strip::VIEWER_SCALE_ID,
-        butter_paper::viewer_toolbar_strip::EDIT_PDF_ID,
-        butter_paper::viewer_toolbar_strip::VIEWER_PAGE_LAYOUT_ID,
-    ]
-    .into_iter()
-    .find_map(|id| cx.debug_bounds(id))
-    .expect("the toolbar lays out its groups");
+    // The right group, with its edge inset, ends the toolbar's content.
+    let last = bounds(
+        cx,
+        butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_RIGHT_ID,
+    );
     bounds(cx, VIEWER_TOOLBAR_ID)
         .size
         .width
-        .max(last.right() + px(butter_paper::layout_metrics::SPACE) - content.left())
+        .max(last.right() - content.left())
 }
 
 fn bounds(cx: &mut gpui::VisualTestContext, selector: &'static str) -> Bounds<Pixels> {

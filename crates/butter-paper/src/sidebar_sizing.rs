@@ -38,6 +38,11 @@ impl SidebarSizing {
         }
     }
 
+    /// The sidebar's bounds in the window, as last painted.
+    pub(crate) fn bounds(&self) -> Bounds<Pixels> {
+        self.bounds.get()
+    }
+
     pub(crate) fn preferred_width(&self, rem: Pixels) -> Pixels {
         rem * self.preferred_rems.get()
     }

@@ -5564,6 +5564,7 @@ fn application_shell_edit_shortcuts_use_production_workspace_action_bootstrap_an
         workspace.read_with(cx, |workspace, cx| workspace.document_edit_capabilities(cx)),
         DocumentEditCapabilities {
             can_select_all: true,
+            can_select_all_markups: true,
             ..Default::default()
         }
     );

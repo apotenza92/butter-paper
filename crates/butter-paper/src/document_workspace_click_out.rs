@@ -18,6 +18,7 @@ use super::{
     PageInteraction, PendingTextEditorTarget,
 };
 use crate::annotation_model::PdfPoint;
+use crate::page_view_control::PageViewMode;
 
 /// What a left press on the page may do. Hover, cursor, status bar and press
 /// all read it, so the pointer never promises a gesture the press refuses.
@@ -253,6 +254,9 @@ impl DocumentWorkspace {
                 .map(|editor| &editor.target),
             Some(PendingTextEditorTarget::NewTextBox { .. })
         );
+        // This press ends the typing of a new Text Box: a change of the
+        // tool's Auto fit to text that the press makes applies to it.
+        self.note_text_box_typed_at_press(position);
         let inside_typing_target = typing == Some(TypingTarget::CanvasText)
             && self
                 .pending_text_editor_window_bounds(cx)
@@ -524,10 +528,10 @@ impl DocumentWorkspace {
         }
     }
 
-    /// Continuous view: a left press on a page makes it the current page
-    /// (page field, thumbnail, Rotate and page scale), with no scroll. It
-    /// holds until the view scrolls. Single Page view shows one page, which
-    /// is current already. Returns whether the press changed the current
+    /// Continuous and the two-page views: a left press on a page makes it
+    /// the current page (page field, thumbnail, Rotate and page scale), with
+    /// no scroll. It holds until the view scrolls. Single Page view shows
+    /// one page, which is current already. Returns whether the press changed the current
     /// page.
     pub(super) fn pick_current_page_at(
         &mut self,
@@ -541,7 +545,7 @@ impl DocumentWorkspace {
             return false;
         };
         let picked = session.update(cx, |session, cx| {
-            if !session.view_state.mode().scrolls()
+            if session.view_state.mode() == PageViewMode::SinglePage
                 || !matches!(session.status, NativeDocumentStatus::Ready)
                 || interaction.page_index as usize >= session.page_count()
             {
@@ -734,7 +738,7 @@ impl DocumentWorkspace {
     /// Whether page text is highlighted in the document: a selection with
     /// text in it, not only a caret.
     pub fn text_highlighted(&self, document_id: DocumentId, cx: &gpui::App) -> bool {
-        self.selected_page_text(document_id, cx).is_some()
+        self.has_selected_page_text(document_id, cx)
     }
 }
 

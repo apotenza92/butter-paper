@@ -3975,3 +3975,492 @@ fn select_tool_selects_text_from_blank_space_beside_a_short_line(cx: &mut TestAp
     );
     assert!(!box_armed(cx), "the drag selects text, not a box");
 }
+
+/// A PDF whose pages each have their own text, as [`text_page`] reads it.
+struct PagesTextResource {
+    layers: Vec<PageTextLayer>,
+    released: AtomicBool,
+}
+
+impl NativeDocumentResource for PagesTextResource {
+    fn worker_pid(&self) -> Option<u32> {
+        Some(4301)
+    }
+
+    fn render_page(&self, page_index: u32, width: u32) -> Result<RasterSurface, String> {
+        Ok(raster(width, page_index + 2))
+    }
+
+    fn render_thumbnail(
+        &self,
+        page_index: u32,
+        width: u32,
+        _paper: butter_paper::paper_appearance::PaperAppearance,
+    ) -> Result<RasterSurface, String> {
+        Ok(raster(width, page_index + 2))
+    }
+
+    fn render_tile(
+        &self,
+        request: butter_paper::viewer::TileRequest,
+    ) -> Result<RasterSurface, String> {
+        Ok(raster(
+            request.crop.width as u32,
+            request.crop.height as u32,
+        ))
+    }
+
+    fn page_text(&self, page_index: u32) -> Result<PageTextLayer, String> {
+        self.layers
+            .get(page_index as usize)
+            .cloned()
+            .ok_or_else(|| "no such page".to_owned())
+    }
+
+    fn close(&self) -> Result<(), String> {
+        self.released.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    fn is_released(&self) -> bool {
+        self.released.load(Ordering::Acquire)
+    }
+}
+
+/// Opens a PDF of `pages` (each page's content stream) in `mode` at
+/// `zoom` percent, with the Select tool and Edit PDF off.
+fn text_pages_workspace<'a>(
+    cx: &'a mut TestAppContext,
+    pages: &[&[u8]],
+    mode: PageViewMode,
+    zoom: f32,
+) -> (
+    gpui::Entity<DocumentWorkspace>,
+    butter_paper::document_workspace::DocumentId,
+    &'a mut gpui::VisualTestContext,
+) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_reduce_motion(true);
+        init_document_workspace_actions(cx);
+    });
+    let workspace_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (_, cx) = cx.add_window_view({
+        let workspace_slot = workspace_slot.clone();
+        move |window, cx| {
+            let workspace = cx.new(DocumentWorkspace::new);
+            workspace_slot.replace(Some(workspace.clone()));
+            Root::new(workspace, window, cx)
+        }
+    });
+    let workspace = workspace_slot.borrow_mut().take().unwrap();
+    cx.update(|window, _| window.activate_window());
+    let layers = pages
+        .iter()
+        .enumerate()
+        .map(|(index, content)| {
+            let mut layer = text_page(content, lopdf::Dictionary::new());
+            layer.page_index = index as u32;
+            layer
+        })
+        .collect::<Vec<_>>();
+    let count = layers.len();
+    let resource = Arc::new(PagesTextResource {
+        layers,
+        released: AtomicBool::new(false),
+    });
+    let request = workspace.update(cx, |workspace, cx| {
+        workspace.begin_open(PathBuf::from("pages.pdf"), cx)
+    });
+    let document_id = request.document_id;
+    workspace.update(cx, |workspace, cx| {
+        let opened = OpenedNativeDocument::new(
+            "pages.pdf",
+            vec![(612., 792.); count],
+            raster(32, 40),
+            (0..count)
+                .map(|page| ThumbnailSurface::new(page as u32, raster(8, 10)))
+                .collect(),
+            resource,
+        )
+        .unwrap();
+        workspace.apply_open_result(&request, Ok(opened), cx);
+        workspace.set_view_configuration(document_id, mode, zoom, cx);
+        workspace
+            .refresh_viewport_async(document_id, 800., 600., 1., cx)
+            .unwrap();
+    });
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    (workspace, document_id, cx)
+}
+
+/// The window position of point (`x`, `y`) on unrotated page `page`.
+fn page_point(
+    cx: &mut gpui::VisualTestContext,
+    document_id: butter_paper::document_workspace::DocumentId,
+    page: u32,
+    (x, y): (f64, f64),
+) -> gpui::Point<gpui::Pixels> {
+    let layer_id = Box::leak(document_annotation_layer_id(document_id, page).into_boxed_str());
+    let layer = cx
+        .debug_bounds(layer_id)
+        .unwrap_or_else(|| panic!("page {page} is not in view"));
+    let scale = (f32::from(layer.size.width) / 612.).min(f32::from(layer.size.height) / 792.);
+    let origin = point(
+        layer.origin.x + (layer.size.width - px(612. * scale)) / 2.,
+        layer.origin.y + (layer.size.height - px(792. * scale)) / 2.,
+    );
+    point(
+        origin.x + px(x as f32 * scale),
+        origin.y + px((792. - y) as f32 * scale),
+    )
+}
+
+/// Two lines per page in 12pt Helvetica: "Alpha <page>" near the top and
+/// "Bravo <page>" near the bottom.
+const THREE_TEXT_PAGES: [&[u8]; 3] = [
+    b"BT /F1 12 Tf 72 700 Td (Alpha one) Tj 0 -600 Td (Bravo one) Tj ET",
+    b"BT /F1 12 Tf 72 700 Td (Alpha two) Tj 0 -600 Td (Bravo two) Tj ET",
+    b"BT /F1 12 Tf 72 700 Td (Alpha three) Tj 0 -600 Td (Bravo three) Tj ET",
+];
+
+/// Just after "Alpha " (2.835 em of 12pt Helvetica from x = 72), on the
+/// line's upper half.
+const AFTER_ALPHA: (f64, f64) = (72. + 34. + 1., 703.);
+
+#[cfg(target_os = "macos")]
+const SELECT_ALL_KEYS: &str = "cmd-a";
+#[cfg(not(target_os = "macos"))]
+const SELECT_ALL_KEYS: &str = "ctrl-a";
+#[cfg(target_os = "macos")]
+const SELECT_ALL_MARKUPS_KEYS: &str = "cmd-shift-a";
+#[cfg(not(target_os = "macos"))]
+const SELECT_ALL_MARKUPS_KEYS: &str = "ctrl-shift-a";
+#[cfg(target_os = "macos")]
+const COPY_KEYS: &str = "cmd-c";
+#[cfg(not(target_os = "macos"))]
+const COPY_KEYS: &str = "ctrl-c";
+
+fn drag_text(
+    cx: &mut gpui::VisualTestContext,
+    from: gpui::Point<gpui::Pixels>,
+    path: &[gpui::Point<gpui::Pixels>],
+) {
+    cx.simulate_mouse_move(from, None, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(from, None, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::default());
+    for at in path {
+        cx.simulate_mouse_move(*at, Some(gpui::MouseButton::Left), Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+}
+
+/// Select All with the Select tool selects the current page's text; again,
+/// the whole PDF's, which Copy copies page by page in reading order once
+/// the worker has read every page. Select All Markups clears it.
+#[gpui::test]
+fn select_all_selects_the_pages_text_then_the_whole_pdfs(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) =
+        text_pages_workspace(cx, &THREE_TEXT_PAGES, PageViewMode::SinglePage, 100.);
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.selected_page_text(document_id, cx)
+        })
+    };
+    let focus = workspace.read_with(cx, |workspace, _| workspace.focus_handle());
+    cx.update(|window, cx| focus.focus(window, cx));
+
+    // The first page's text may not be read yet: Select All waits for it.
+    cx.simulate_keystrokes(SELECT_ALL_KEYS);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(selected(cx).as_deref(), Some("Alpha one\nBravo one"));
+    assert!(
+        workspace.read_with(cx, |workspace, cx| workspace
+            .document_edit_capabilities(cx)
+            .can_select_all),
+        "the page's text can be selected"
+    );
+
+    // Again: the whole PDF. Only the page in view is read so far.
+    cx.simulate_keystrokes(SELECT_ALL_KEYS);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(selected(cx).as_deref(), Some("Alpha one\nBravo one"));
+    cx.simulate_keystrokes(COPY_KEYS);
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some("Alpha one\nBravo one\nAlpha two\nBravo two\nAlpha three\nBravo three".to_owned())
+    );
+    // A third Select All keeps the whole PDF.
+    cx.simulate_keystrokes(SELECT_ALL_KEYS);
+    assert_eq!(
+        selected(cx).as_deref(),
+        Some("Alpha one\nBravo one\nAlpha two\nBravo two\nAlpha three\nBravo three")
+    );
+
+    // Select All Markups selects markups only: the text is cleared.
+    cx.simulate_keystrokes(SELECT_ALL_MARKUPS_KEYS);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(selected(cx), None);
+
+    // A drag selection, then Select All: the page's text again, not the
+    // whole PDF's.
+    let from = page_point(cx, document_id, 0, AFTER_ALPHA);
+    let to = page_point(cx, document_id, 0, (72. + 70., 703.));
+    drag_text(cx, from, &[to]);
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::default());
+    assert_eq!(selected(cx).as_deref(), Some("one"));
+    cx.simulate_keystrokes(SELECT_ALL_KEYS);
+    assert_eq!(selected(cx).as_deref(), Some("Alpha one\nBravo one"));
+}
+
+/// A text drag continues across pages in continuous view: through the
+/// whole pages between, to the place on the page under the pointer; in
+/// the gap between pages, to the nearer page's end or start. Dragging back
+/// shrinks it. Copy copies it in reading order.
+#[gpui::test]
+fn a_text_drag_selects_across_pages_in_continuous_view(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) =
+        text_pages_workspace(cx, &THREE_TEXT_PAGES, PageViewMode::Continuous, 30.);
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.selected_page_text(document_id, cx)
+        })
+    };
+    let from = page_point(cx, document_id, 0, AFTER_ALPHA);
+    let on_second = page_point(cx, document_id, 1, AFTER_ALPHA);
+    // Halfway between the first page's bottom and the second's top.
+    let first_bottom = page_point(cx, document_id, 0, (300., 0.));
+    let second_top = page_point(cx, document_id, 1, (300., 792.));
+    assert!(second_top.y > first_bottom.y, "a gap between the pages");
+    let gap_upper = point(
+        first_bottom.x,
+        first_bottom.y + (second_top.y - first_bottom.y) / 4.,
+    );
+    let gap_lower = point(
+        first_bottom.x,
+        first_bottom.y + (second_top.y - first_bottom.y) * 3. / 4.,
+    );
+    drag_text(cx, from, &[on_second]);
+    assert_eq!(selected(cx).as_deref(), Some("one\nBravo one\nAlpha "));
+    // The gap: nearer the first page, its end; nearer the second, its
+    // start.
+    drag_text_move(cx, gap_upper);
+    assert_eq!(selected(cx).as_deref(), Some("one\nBravo one"));
+    drag_text_move(cx, gap_lower);
+    assert_eq!(selected(cx).as_deref(), Some("one\nBravo one"));
+    // Back onto the first page: the selection shrinks.
+    let on_bravo = page_point(cx, document_id, 0, (72. + 34. + 1., 103.));
+    drag_text_move(cx, on_bravo);
+    assert_eq!(selected(cx).as_deref(), Some("one\nBravo "));
+    // And on to the third page, through the whole second one.
+    let on_third = page_point(cx, document_id, 2, AFTER_ALPHA);
+    drag_text_move(cx, on_third);
+    cx.simulate_mouse_up(on_third, gpui::MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let expected = "one\nBravo one\nAlpha two\nBravo two\nAlpha ";
+    assert_eq!(selected(cx).as_deref(), Some(expected));
+    cx.simulate_keystrokes(COPY_KEYS);
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(expected.to_owned())
+    );
+}
+
+fn drag_text_move(cx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    cx.simulate_mouse_move(at, Some(gpui::MouseButton::Left), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+}
+
+/// In Two Pages a text drag runs from the left page to the right one.
+#[gpui::test]
+fn a_text_drag_selects_across_pages_in_two_pages_view(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) =
+        text_pages_workspace(cx, &THREE_TEXT_PAGES, PageViewMode::TwoPagesContinuous, 50.);
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.selected_page_text(document_id, cx)
+        })
+    };
+    let from = page_point(cx, document_id, 0, AFTER_ALPHA);
+    let on_right = page_point(cx, document_id, 1, AFTER_ALPHA);
+    assert!(on_right.x > from.x, "the second page is right of the first");
+    drag_text(cx, from, &[on_right]);
+    cx.simulate_mouse_up(on_right, gpui::MouseButton::Left, Modifiers::default());
+    assert_eq!(selected(cx).as_deref(), Some("one\nBravo one\nAlpha "));
+}
+
+/// A text drag held near the view's lower edge scrolls the view and
+/// extends the selection onto the pages it brings into view.
+#[gpui::test]
+fn a_text_drag_at_the_views_edge_scrolls_it(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) =
+        text_pages_workspace(cx, &THREE_TEXT_PAGES, PageViewMode::Continuous, 100.);
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.selected_page_text(document_id, cx)
+        })
+    };
+    let viewport = cx
+        .debug_bounds(butter_paper::document_workspace::DOCUMENT_VIEWPORT_ID)
+        .unwrap();
+    let from = page_point(cx, document_id, 0, AFTER_ALPHA);
+    let edge = point(from.x, viewport.bottom() - px(4.));
+    drag_text(cx, from, &[edge]);
+    let before = page_point(cx, document_id, 0, (0., 792.)).y;
+    // Held there, the view scrolls on until the selection reaches the
+    // second page.
+    let mut steps = 0;
+    while !selected(cx)
+        .unwrap_or_default()
+        .starts_with("one\nBravo one\n")
+    {
+        steps += 1;
+        assert!(steps < 1000, "{:?}", selected(cx));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        // The app plans the scrolled view on its next frame; a test window
+        // is given none.
+        workspace.update(cx, |workspace, cx| {
+            let size = viewport.size;
+            workspace
+                .refresh_viewport_async(
+                    document_id,
+                    f32::from(size.width),
+                    f32::from(size.height),
+                    1.,
+                    cx,
+                )
+                .unwrap();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    let layer_id = Box::leak(document_annotation_layer_id(document_id, 0).into_boxed_str());
+    let after = cx
+        .debug_bounds(layer_id)
+        .map_or(f32::NEG_INFINITY, |bounds| f32::from(bounds.origin.y));
+    assert!(after < f32::from(before), "the view scrolled down");
+    cx.simulate_mouse_up(edge, gpui::MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // The release stops the scrolling.
+    let stopped = page_point(cx, document_id, 1, (0., 792.)).y;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert_eq!(page_point(cx, document_id, 1, (0., 792.)).y, stopped);
+}
+
+/// A press in blank space right of a short line, between two longer
+/// lines, places the start at the end of the line in the pointer's row,
+/// even near the line above: it selects nothing by itself, also when the
+/// pointer moves a little, and only a drag selects other lines.
+#[gpui::test]
+fn a_press_beside_a_short_line_selects_nothing_and_starts_at_its_end(cx: &mut TestAppContext) {
+    // A long first line, a short one and a long one, 14 points apart.
+    let layer = text_page(
+        b"/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (The quick brown fox jumps over) Tj 0 -14 Td (the lazy) Tj 0 -14 Td (dog and the quick brown cat.) Tj ET EMC",
+        lopdf::Dictionary::new(),
+    );
+    let space = PageCoordinateSpace::new(
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        Rotation::Degrees0,
+        1.,
+    )
+    .unwrap();
+    let (workspace, document_id, _, cx) =
+        edit_pdf_content_workspace(cx, layer, space, PageRotation::Degrees0, false);
+    workspace.update(cx, |workspace, cx| {
+        workspace.set_content_edit_mode(document_id, false, cx);
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.selected_page_text(document_id, cx)
+        })
+    };
+    // Right of "the lazy" (baseline 686), high in its row, near the line
+    // above; and low in its row, near the line below.
+    for y in [694., 685.] {
+        let (press, _) = plain_page_point(cx, document_id, (180., y));
+        let (jitter, _) = plain_page_point(cx, document_id, (181., y + 0.6));
+        cx.simulate_mouse_move(press, None, Modifiers::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(press, None, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            workspace.read_with(cx, |workspace, _| workspace.viewport_cursor()),
+            gpui::CursorStyle::IBeam
+        );
+        cx.simulate_mouse_down(press, gpui::MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(selected(cx), None, "a press at {y} selects nothing");
+        cx.simulate_mouse_move(jitter, Some(gpui::MouseButton::Left), Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(selected(cx), None, "a small move at {y} selects nothing");
+        // A drag back into "the" selects from the end of "the lazy" only.
+        let (into_the, _) = plain_page_point(cx, document_id, (72. + 12. * 0.834 + 0.5, 689.));
+        cx.simulate_mouse_move(
+            into_the,
+            Some(gpui::MouseButton::Left),
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_up(into_the, gpui::MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(selected(cx).as_deref(), Some("e lazy"), "from {y}");
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
+/// Edit PDF: a click right of a short line, high in its row where the
+/// box of the line above overlaps it, edits at that line's end, not in the
+/// line above.
+#[gpui::test]
+fn edit_pdf_blank_space_high_beside_a_short_line_edits_that_line(cx: &mut TestAppContext) {
+    let layer = text_page(
+        b"/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (The quick brown fox jumps over) Tj 0 -10 Td (the lazy) Tj 0 -10 Td (dog and the quick brown cat.) Tj ET EMC",
+        lopdf::Dictionary::new(),
+    );
+    let space = PageCoordinateSpace::new(
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        Rotation::Degrees0,
+        1.,
+    )
+    .unwrap();
+    let (_workspace, document_id, shown, cx) =
+        edit_pdf_content_workspace(cx, layer, space, PageRotation::Degrees0, false);
+    // Lines 10 points apart: the boxes of "the lazy" (baseline 690) and
+    // of the line above overlap across. High in the row of "the lazy",
+    // inside both boxes but nearer its middle.
+    let (high, _) = plain_page_point(cx, document_id, (180., 697.8));
+    cx.simulate_mouse_move(high, None, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(high, None, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_click(high, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("X");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    // The typing goes at the end of "the lazy" (which then wraps), not
+    // into the line above.
+    let shown = format!("{:?}", shown.lock().unwrap().last());
+    assert!(
+        shown.contains("y_centipoints: 69000") && shown.contains("lazyX\""),
+        "{shown}"
+    );
+    assert!(!shown.contains("overX"), "{shown}");
+}

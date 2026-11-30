@@ -20,12 +20,14 @@ pub const ZOOM_GROUP_ID: &str = "viewer-zoom-controls";
 pub const ZOOM_OUT_ID: &str = "viewer-zoom-out";
 pub const ZOOM_IN_ID: &str = "viewer-zoom-in";
 pub const ZOOM_MENU_ID: &str = "viewer-zoom-menu";
+/// The second line of the zoom menu's tooltip: what a double-click does.
+pub const ZOOM_RESET_HINT: &str = "Double-click to reset to 100%";
 
 pub const MIN_VIEWER_ZOOM: f64 = 0.0625;
 pub const MAX_VIEWER_ZOOM: f64 = 64.;
 pub const DEFAULT_VIEWER_ZOOM: f64 = 1.;
 /// Zoom In and Zoom Out step to the next whole step of this much zoom.
-pub const ZOOM_STEP: f64 = 0.1;
+pub const ZOOM_STEP: f64 = 0.25;
 /// The zoom percentage button's fixed width, in rems: "6400%" and its caret.
 pub const ZOOM_PERCENTAGE_REMS: f32 = 5.5;
 pub const ZOOM_PRESETS: [f64; 14] = [
@@ -225,10 +227,10 @@ impl Default for ZoomControl {
 }
 
 /// The zoom Zoom In (`in_`) or Zoom Out goes to from `zoom`: the next
-/// whole 10% up or down, so 136% goes to 140% or 130%, and 140% to 150% or
-/// 130%. Callers clamp it to the zoom range, as they do every zoom.
+/// whole 25% up or down, so 136% goes to 150% or 125%, and 150% to 175% or
+/// 125%. Callers clamp it to the zoom range, as they do every zoom.
 pub fn stepped_zoom(zoom: f64, in_: bool) -> f64 {
-    // To a thousandth of a step, so 140% is a whole step, not just short.
+    // To a thousandth of a step, so 150% is a whole step, not just short.
     let steps = ((zoom / ZOOM_STEP) * 1_000.).round() / 1_000.;
     let next = if in_ {
         steps.floor() + 1.
@@ -327,14 +329,15 @@ impl Render for ZoomControl {
                 }
             })
             .dropdown_caret(true)
-            .tooltip(if steps_in_menu {
-                format!(
-                    "Zoom {displayed_percentage}: Zoom In, Zoom Out and fit. Double-click to \
-                     reset to 100%."
-                )
-            } else {
-                format!("Zoom {displayed_percentage}. Double-click to reset to 100%.")
-            })
+            .tooltip_with_description(
+                if steps_in_menu {
+                    format!("Zoom {displayed_percentage}: Zoom In, Zoom Out and fit")
+                } else {
+                    format!("Zoom {displayed_percentage}")
+                },
+                ZOOM_RESET_HINT,
+                None,
+            )
             .disabled(disabled)
             .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
                 if event.click_count() == 2 {
@@ -469,23 +472,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zoom_steps_go_to_the_next_whole_ten_percent() {
+    fn zoom_steps_go_to_the_next_whole_quarter() {
         let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
         for (from, up, down) in [
-            (1.36, 1.4, 1.3),
-            (1.4, 1.5, 1.3),
-            (1., 1.1, 0.9),
-            (1.459, 1.5, 1.4),
+            (1.36, 1.5, 1.25),
+            (1.5, 1.75, 1.25),
+            (1., 1.25, 0.75),
+            (1.459, 1.5, 1.25),
             // A zoom read back through `f32` is still a whole step.
-            (f64::from(140_f32) / 100., 1.5, 1.3),
+            (f64::from(150_f32) / 100., 1.75, 1.25),
         ] {
             assert!(close(stepped_zoom(from, true), up), "{from} up");
             assert!(close(stepped_zoom(from, false), down), "{from} down");
         }
         // Clamped, the ends hold.
         let clamped = |zoom, in_| clamp_viewer_zoom(stepped_zoom(zoom, in_));
-        assert!(close(clamped(MIN_VIEWER_ZOOM, true), 0.1));
-        assert!(close(clamped(0.1, false), MIN_VIEWER_ZOOM));
+        assert!(close(clamped(MIN_VIEWER_ZOOM, true), 0.25));
+        assert!(close(clamped(0.25, false), MIN_VIEWER_ZOOM));
         assert!(close(clamped(MAX_VIEWER_ZOOM, true), MAX_VIEWER_ZOOM));
     }
 }

@@ -54591,7 +54591,7 @@ fn the_canvas_menu_item_sets_auto_fit_for_every_selected_text_box_in_one_step(
     }
     let menu = |cx: &mut gpui::VisualTestContext| {
         workspace.read_with(cx, |workspace, cx| {
-            workspace.text_box_auto_fit_menu_state(document_id, cx)
+            workspace.auto_fit_menu_state(document_id, cx)
         })
     };
     assert_eq!(menu(cx), None, "no item without a selected Text Box");
@@ -54609,7 +54609,7 @@ fn the_canvas_menu_item_sets_auto_fit_for_every_selected_text_box_in_one_step(
     assert!(
         workspace
             .update(cx, |workspace, cx| {
-                workspace.set_selected_text_boxes_auto_fit(document_id, true, cx)
+                workspace.set_selected_auto_fit(document_id, true, cx)
             })
             .unwrap()
     );
@@ -54639,7 +54639,7 @@ fn the_canvas_menu_item_sets_auto_fit_for_every_selected_text_box_in_one_step(
     assert!(
         workspace
             .update(cx, |workspace, cx| {
-                workspace.set_selected_text_boxes_auto_fit(document_id, false, cx)
+                workspace.set_selected_auto_fit(document_id, false, cx)
             })
             .unwrap()
     );
@@ -54785,7 +54785,7 @@ fn real_auto_fit_text_boxes_save_their_fitted_size_and_reopen_with_auto_fit_infe
     assert!(
         workspace
             .update(cx, |workspace, cx| {
-                workspace.set_selected_text_boxes_auto_fit(document_id, false, cx)
+                workspace.set_selected_auto_fit(document_id, false, cx)
             })
             .unwrap()
     );
@@ -55009,7 +55009,7 @@ fn the_canvas_menu_shows_auto_fit_for_a_right_clicked_text_box_and_chooses_it(
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(
         workspace.read_with(cx, |workspace, cx| {
-            workspace.text_box_auto_fit_menu_state(document_id, cx)
+            workspace.auto_fit_menu_state(document_id, cx)
         }),
         Some((false, true)),
         "the right-clicked box is selected and the item is offered, not ticked"
@@ -55138,4 +55138,681 @@ fn a_text_box_quick_box_and_a_cloud_plus_snap_to_markup_corners(cx: &mut TestApp
     for (actual, expected) in [(min_x, 100.), (max_x, 200.), (min_y, 100.), (max_y, 200.)] {
         assert!((actual - expected).abs() < 1e-3, "{points:?}");
     }
+}
+
+/// While the text of a new markup is typed, the setting is in reach: a new
+/// Cloud+ is selected, so its properties and the canvas menu offer it, and
+/// a new Text Box takes the Text Box tool's default, whose checkbox shows
+/// beside it and applies to the box when pressed.
+#[gpui::test]
+fn auto_fit_is_in_reach_while_the_text_of_a_new_markup_is_typed(cx: &mut TestAppContext) {
+    use butter_paper::caption_property_inspector::CAPTION_INSPECTOR_AUTO_FIT_ID;
+    use butter_paper::text_fit::FitsText as _;
+    use butter_paper::tool_defaults_panel::TOOL_DEFAULTS_AUTO_FIT_ID;
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let project = page_projection(cx, document_id);
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::CloudPlus, cx)
+        })
+        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let actions = cx.debug_bounds("document-workspace-rail-actions").unwrap();
+    cx.simulate_click(actions.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_click(project(120., 420.), Modifiers::default());
+    cx.simulate_mouse_move(project(220., 500.), None, Modifiers::default());
+    cx.simulate_click(project(220., 500.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        workspace
+            .read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx))
+            .is_some(),
+        "the new Cloud+ text is typed"
+    );
+    assert!(
+        cx.debug_bounds(CAPTION_INSPECTOR_AUTO_FIT_ID).is_some(),
+        "the new Cloud+ properties show Auto fit to text"
+    );
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.auto_fit_menu_state(document_id, cx)
+        }),
+        Some((true, true)),
+        "the canvas menu offers it for the new Cloud+"
+    );
+    cx.simulate_keystrokes("N o t e enter");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(snapshot(cx).cloud_pluses[0].text_fit().on());
+
+    // A new Text Box: the tool defaults beside it show the checkbox, and
+    // a press on it while the text is typed applies to the box.
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::TextBox, cx)
+        })
+        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let at = project(200., 300.);
+    cx.simulate_click(at, Modifiers::default());
+    cx.simulate_click(at, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("H i");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let checkbox = cx
+        .debug_bounds(TOOL_DEFAULTS_AUTO_FIT_ID)
+        .expect("the Text Box tool defaults show Auto fit to text while a box is typed");
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let typed = snapshot(cx);
+    assert_eq!(typed.text_boxes.len(), 1);
+    assert_eq!(typed.text_boxes[0].content(), "Hi");
+    assert!(
+        !typed.text_boxes[0].auto_fit(),
+        "the press turned it off for the box being typed"
+    );
+    assert!(
+        !workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.tool_properties(document_id, AnnotationTool::TextBox, cx)
+            })
+            .unwrap()
+            .auto_fit
+    );
+    // A later change of the default leaves that box as it is.
+    let checkbox = cx.debug_bounds(TOOL_DEFAULTS_AUTO_FIT_ID).unwrap();
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(!snapshot(cx).text_boxes[0].auto_fit());
+}
+
+/// A Callout and a Cloud+ that fit their text save at their fitted size and
+/// reopen with Auto fit to text on; a Cloud+ made with it off, whose text
+/// then outgrew its box, reopens with it off. No key stores the setting.
+#[gpui::test]
+#[ignore = "requires the checksum-pinned development PDFium library; production redistribution remains blocked"]
+fn real_auto_fit_captions_save_their_fitted_size_and_reopen_with_auto_fit_inferred(
+    cx: &mut TestAppContext,
+) {
+    use butter_paper::text_fit::{FitsText as _, TextFit};
+    use butter_paper::tool_defaults_panel::ToolDefaultsEvent;
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let test_executable = std::env::current_exe().expect("the test executable path must exist");
+    let worker = test_executable
+        .parent()
+        .and_then(|deps| deps.parent())
+        .expect("the Cargo target layout must have a debug directory")
+        .join(if cfg!(windows) {
+            "butter-paper-pdf-worker.exe"
+        } else {
+            "butter-paper-pdf-worker"
+        });
+    let library = std::env::var_os("BP_PDFIUM_LIBRARY")
+        .map(PathBuf::from)
+        .expect("BP_PDFIUM_LIBRARY names libpdfium (cargo xtask pdfium prints its path)");
+    let fixture = manifest_dir
+        .join("tests/fixtures/bp-multi-page-v1.pdf")
+        .canonicalize()
+        .unwrap();
+    assert!(worker.is_file() && library.is_file());
+    let surface_root = manifest_dir
+        .join("target/test-scratch/real-caption-auto-fit-surfaces")
+        .join(std::process::id().to_string());
+    let _scratch_directories = ScratchDirectories(vec![surface_root.clone()]);
+    let saved_path = manifest_dir.join(format!(
+        "target/test-scratch/real-caption-auto-fit-{}.pdf",
+        std::process::id()
+    ));
+    let _scratch_files = ScratchFiles(vec![saved_path.clone()]);
+    let backend = Arc::new(PdfiumWorkerBackend::new(
+        worker,
+        library,
+        surface_root.clone(),
+    ));
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_reduce_motion(true);
+        init_document_workspace_actions(cx);
+    });
+    let workspace_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (_, cx) = cx.add_window_view({
+        let workspace_slot = workspace_slot.clone();
+        let backend = backend.clone();
+        move |window, cx| {
+            let workspace = cx.new(|cx| DocumentWorkspace::with_opener(backend, cx));
+            workspace_slot.replace(Some(workspace.clone()));
+            Root::new(workspace, window, cx)
+        }
+    });
+    let workspace = workspace_slot.borrow_mut().take().unwrap();
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    cx.update(|window, _| window.activate_window());
+    workspace.update(cx, |workspace, cx| {
+        workspace.set_semantic_snap_angle_enabled(false, cx)
+    });
+    let document_id =
+        workspace.update(cx, |workspace, cx| workspace.open_path(fixture.clone(), cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    fit_page_to_window(cx, &workspace, document_id);
+    let project = page_projection(cx, document_id);
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+    let set_tool = |tool, cx: &mut gpui::VisualTestContext| {
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_annotation_tool(document_id, tool, cx)
+            })
+            .unwrap();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+
+    // A Callout, fitted to its text.
+    set_tool(AnnotationTool::Callout, cx);
+    cx.simulate_click(project(72., 120.), Modifiers::default());
+    cx.simulate_mouse_move(project(216., 192.), None, Modifiers::default());
+    cx.simulate_click(project(216., 192.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("F i t t e d space c a l l o u t enter");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // A Cloud+, fitted to its text.
+    set_tool(AnnotationTool::CloudPlus, cx);
+    cx.simulate_click(project(120., 420.), Modifiers::default());
+    cx.simulate_mouse_move(project(220., 500.), None, Modifiers::default());
+    cx.simulate_click(project(220., 500.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("F i t t e d space c l o u d enter");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // A Cloud+ made with Auto fit to text off: its box keeps the size of its
+    // first text, which the typed text outgrows.
+    set_tool(AnnotationTool::CloudPlus, cx);
+    let mut properties = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.tool_properties(document_id, AnnotationTool::CloudPlus, cx)
+        })
+        .unwrap();
+    properties.auto_fit = false;
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.apply_tool_defaults_event(
+                &ToolDefaultsEvent::Change {
+                    document_id,
+                    tool: AnnotationTool::CloudPlus,
+                    properties,
+                },
+                cx,
+            )
+        })
+        .unwrap()
+        .then_some(())
+        .expect("the Cloud+ tool default changes");
+    cx.simulate_click(project(320., 620.), Modifiers::default());
+    cx.simulate_mouse_move(project(420., 700.), None, Modifiers::default());
+    cx.simulate_click(project(420., 700.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("A space m u c h space l o n g e r space t e x t enter");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    let created = snapshot(cx);
+    assert_eq!(created.callouts.len(), 1);
+    assert_eq!(created.cloud_pluses.len(), 2);
+    let callout = created.callouts[0].clone();
+    assert_eq!(callout.content(), "Fitted callout");
+    assert!(callout.text_fit().on());
+    assert_eq!(
+        callout.text_box,
+        callout.box_fitted_with(TextFit::ON, callout.content())
+    );
+    let fitted_cloud = created
+        .cloud_pluses
+        .iter()
+        .find(|cloud| cloud.content() == "Fitted cloud")
+        .unwrap()
+        .clone();
+    assert!(fitted_cloud.text_fit().on());
+    let fixed_cloud = created
+        .cloud_pluses
+        .iter()
+        .find(|cloud| cloud.content() == "A much longer text")
+        .unwrap()
+        .clone();
+    assert!(!fixed_cloud.text_fit().on());
+    assert!(
+        fixed_cloud.text_box.width
+            < fixed_cloud
+                .box_fitted_with(TextFit::ON, fixed_cloud.content())
+                .width
+                - 10.,
+        "off, the box keeps the size of its first text: {fixed_cloud:?}"
+    );
+
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.save_as_path(document_id, saved_path.clone(), cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(!snapshot(cx).dirty);
+
+    // No key stores the setting.
+    let file = LopdfDocument::load(&saved_path).unwrap();
+    for object in file.objects.values() {
+        let Ok(dictionary) = object.as_dict() else {
+            continue;
+        };
+        for (key, _) in dictionary.iter() {
+            assert!(
+                !key.starts_with(b"BP") && !key.eq_ignore_ascii_case(b"AutoFit"),
+                "no private key: {}",
+                String::from_utf8_lossy(key)
+            );
+        }
+    }
+
+    let independent = PdfPersistenceSession::open(&saved_path).unwrap();
+    let reopened_callout = independent
+        .callouts()
+        .iter()
+        .find(|reopened| reopened.id == callout.id)
+        .unwrap();
+    assert!(
+        reopened_callout
+            .text_box
+            .same_pdf_geometry_as(callout.text_box)
+    );
+    assert!(
+        reopened_callout.text_fit().on(),
+        "a Callout that fits its text reopens with Auto fit on"
+    );
+    let reopened_fitted = independent
+        .cloud_pluses()
+        .iter()
+        .find(|reopened| reopened.id == fitted_cloud.id)
+        .unwrap();
+    assert!(
+        reopened_fitted
+            .text_box
+            .same_pdf_geometry_as(fitted_cloud.text_box)
+    );
+    assert!(
+        reopened_fitted.text_fit().on(),
+        "a Cloud+ that fits its text reopens with Auto fit on"
+    );
+    let reopened_fixed = independent
+        .cloud_pluses()
+        .iter()
+        .find(|reopened| reopened.id == fixed_cloud.id)
+        .unwrap();
+    assert!(
+        reopened_fixed
+            .text_box
+            .same_pdf_geometry_as(fixed_cloud.text_box)
+    );
+    assert!(
+        !reopened_fixed.text_fit().on(),
+        "a Cloud+ whose text outgrew its box reopens with it off"
+    );
+
+    // PDFium draws the saved captions.
+    let pixel_proof = backend
+        .open(&OpenDocumentRequest {
+            document_id: DocumentId::new(9_078),
+            generation: 1,
+            path: saved_path.clone(),
+        })
+        .unwrap();
+    assert_ne!(
+        Sha256::digest(
+            pixel_proof
+                .render_page_with_pdf_annotations(0, 320)
+                .unwrap()
+                .pixels_bgra()
+        ),
+        Sha256::digest(pixel_proof.render_page(0, 320).unwrap().pixels_bgra()),
+    );
+    let pixel_worker_pid = pixel_proof.worker_pid().unwrap();
+    pixel_proof.close().unwrap();
+    assert!(!worker_process_exists(pixel_worker_pid));
+
+    assert_eq!(
+        workspace.update(cx, |workspace, cx| workspace
+            .request_close_document(document_id, cx)),
+        CloseRequestDisposition::Closed,
+    );
+    // A fresh workspace opens the captions at their saved size, with the
+    // same settings, and nothing to save.
+    let fresh_workspace = cx.new(|cx| DocumentWorkspace::with_opener(backend, cx));
+    let reopened_document = fresh_workspace.update(cx, |workspace, cx| {
+        workspace.open_path(saved_path.clone(), cx)
+    });
+    cx.run_until_parked();
+    let reopened = fresh_workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(reopened_document, cx)
+        })
+        .unwrap();
+    assert!(!reopened.dirty);
+    assert!(reopened.callouts[0].text_fit().on());
+    for cloud in &reopened.cloud_pluses {
+        let before = created
+            .cloud_pluses
+            .iter()
+            .find(|before| before.id == cloud.id)
+            .unwrap();
+        assert!(cloud.text_box.same_pdf_geometry_as(before.text_box));
+        assert_eq!(cloud.text_fit().on(), before.text_fit().on());
+    }
+    let reopened_worker_pid = fresh_workspace
+        .read_with(cx, |workspace, cx| {
+            workspace
+                .session(reopened_document, cx)
+                .and_then(|session| session.read(cx).worker_pid())
+        })
+        .unwrap();
+    assert_eq!(
+        fresh_workspace.update(cx, |workspace, cx| {
+            workspace.request_close_document(reopened_document, cx)
+        }),
+        CloseRequestDisposition::Closed,
+    );
+    assert!(!worker_process_exists(reopened_worker_pid));
+}
+
+/// The Text Box, Callout and Cloud+ tool defaults show the Auto fit to text
+/// checkbox, on by default; off, a new box of each kind keeps its size.
+#[gpui::test]
+fn the_text_markup_tool_defaults_offer_auto_fit_and_new_markups_take_it(cx: &mut TestAppContext) {
+    use butter_paper::tool_defaults_panel::TOOL_DEFAULTS_AUTO_FIT_ID;
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let tool_auto_fit = |tool, cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.tool_properties(document_id, tool, cx)
+            })
+            .unwrap()
+            .auto_fit
+    };
+    let mut rail_opened = false;
+    for tool in [
+        AnnotationTool::TextBox,
+        AnnotationTool::Callout,
+        AnnotationTool::CloudPlus,
+    ] {
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_annotation_tool(document_id, tool, cx)
+            })
+            .unwrap();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        if !rail_opened {
+            let actions = cx.debug_bounds("document-workspace-rail-actions").unwrap();
+            cx.simulate_click(actions.center(), Modifiers::default());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            rail_opened = true;
+        }
+        assert!(tool_auto_fit(tool, cx), "{tool:?}: on by default");
+        let checkbox = cx
+            .debug_bounds(TOOL_DEFAULTS_AUTO_FIT_ID)
+            .unwrap_or_else(|| panic!("{tool:?}: the tool defaults show Auto fit to text"));
+        cx.simulate_click(checkbox.center(), Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            !tool_auto_fit(tool, cx),
+            "{tool:?}: the checkbox turns it off"
+        );
+    }
+    // Other tools have no such setting.
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::Rectangle, cx)
+        })
+        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds(TOOL_DEFAULTS_AUTO_FIT_ID).is_none());
+
+    // A quick box and a dragged box made with it off keep their size.
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::TextBox, cx)
+        })
+        .unwrap();
+    let project = page_projection(cx, document_id);
+    let at = project(200., 500.);
+    cx.simulate_click(at, Modifiers::default());
+    cx.simulate_click(at, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("H i");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let typed = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_rect())
+        .unwrap();
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let quick = only_text_box(&workspace, document_id, cx);
+    assert!(!quick.auto_fit());
+    assert_eq!(
+        quick.layout_rect, typed,
+        "off, the quick box keeps its typed size"
+    );
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::TextBox, cx)
+        })
+        .unwrap();
+    draw_text_box(cx, project(100., 300.), project(260., 240.));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("x");
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let snapshot = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert_eq!(snapshot.text_boxes.len(), 2);
+    assert!(
+        snapshot
+            .text_boxes
+            .iter()
+            .all(|text_box| !text_box.auto_fit())
+    );
+}
+
+/// A Cloud+ shows the Size row with the Auto fit to text checkbox in its
+/// properties, and a right click on its caption, unselected, offers the
+/// canvas menu item for it. Each turns the setting off or on as one undo
+/// step, and the cloud keeps its shape.
+#[gpui::test]
+fn a_cloud_plus_offers_auto_fit_in_its_properties_and_in_the_canvas_menu(cx: &mut TestAppContext) {
+    use butter_paper::caption_property_inspector::CAPTION_INSPECTOR_AUTO_FIT_ID;
+    use butter_paper::text_fit::FitsText as _;
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let project = page_projection(cx, document_id);
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::CloudPlus, cx)
+        })
+        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_click(project(120., 420.), Modifiers::default());
+    cx.simulate_mouse_move(project(220., 500.), None, Modifiers::default());
+    cx.simulate_click(project(220., 500.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("N o t e enter");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+    let created = snapshot(cx).cloud_pluses[0].clone();
+    assert!(created.text_fit().on(), "a new Cloud+ fits its text");
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::Select, cx)
+        })
+        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        snapshot(cx).selected_id.is_none(),
+        "the Cloud+ is not selected"
+    );
+
+    // A right click on the caption of the unselected Cloud+ selects it and
+    // offers the item, ticked.
+    let caption = created.text_box;
+    let on_caption = project(
+        (caption.x + caption.width * 0.5) as f32,
+        (caption.y + caption.height * 0.5) as f32,
+    );
+    cx.simulate_mouse_move(on_caption, None, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Right,
+        position: on_caption,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Right,
+        position: on_caption,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.auto_fit_menu_state(document_id, cx)
+        }),
+        Some((true, true)),
+        "the right-clicked Cloud+ is selected and the item is offered, ticked"
+    );
+    let depth = snapshot(cx).undo_depth;
+    // Cut, Copy and Delete come first (Paste has nothing to paste), then
+    // Auto Fit to Text.
+    cx.simulate_keystrokes("down down down down enter");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let off = snapshot(cx);
+    assert_eq!(off.cloud_pluses.len(), 1, "nothing was cut or deleted");
+    assert!(!off.cloud_pluses[0].text_fit().on());
+    assert_eq!(off.undo_depth, depth + 1);
+    assert_eq!(off.cloud_pluses[0].cloud_points(), created.cloud_points());
+
+    // The properties show the same setting in their Size row.
+    let actions = cx.debug_bounds("document-workspace-rail-actions").unwrap();
+    cx.simulate_click(actions.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let checkbox = cx
+        .debug_bounds(CAPTION_INSPECTOR_AUTO_FIT_ID)
+        .expect("the Cloud+ properties show Auto fit to text");
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let on = snapshot(cx);
+    assert!(on.cloud_pluses[0].text_fit().on());
+    assert_eq!(on.undo_depth, off.undo_depth + 1);
+    assert_eq!(on.cloud_pluses[0].cloud_points(), created.cloud_points());
+    let fitted = on.cloud_pluses[0].box_fitted_with(
+        butter_paper::text_fit::TextFit::ON,
+        on.cloud_pluses[0].content(),
+    );
+    assert!(
+        on.cloud_pluses[0].text_box.same_pdf_geometry_as(fitted),
+        "{:?} fits {fitted:?}",
+        on.cloud_pluses[0].text_box
+    );
+}
+
+/// In a short window the Cloud+ properties scroll, and the Size row comes
+/// into view and works.
+#[gpui::test]
+fn the_auto_fit_row_is_reached_by_scrolling_a_short_properties_panel(cx: &mut TestAppContext) {
+    use butter_paper::caption_property_inspector::CAPTION_INSPECTOR_AUTO_FIT_ID;
+    use butter_paper::text_fit::FitsText as _;
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let project = page_projection(cx, document_id);
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::CloudPlus, cx)
+        })
+        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_click(project(120., 420.), Modifiers::default());
+    cx.simulate_mouse_move(project(220., 500.), None, Modifiers::default());
+    cx.simulate_click(project(220., 500.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("N o t e enter");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let id = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap()
+        .cloud_pluses[0]
+        .id
+        .clone();
+    assert!(workspace.update(cx, |workspace, cx| {
+        workspace
+            .set_annotation_tool(document_id, AnnotationTool::Select, cx)
+            .unwrap();
+        workspace.select_annotation(document_id, &id, cx)
+    }));
+    cx.simulate_resize(size(px(1200.), px(420.)));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let actions = cx.debug_bounds("document-workspace-rail-actions").unwrap();
+    cx.simulate_click(actions.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let viewport = cx.update(|window, _| window.viewport_size());
+    assert_eq!(viewport.height, px(420.));
+    let scroll = cx
+        .debug_bounds("caption-property-inspector-scroll")
+        .expect("the Cloud+ properties scroll");
+    let below = cx
+        .debug_bounds(CAPTION_INSPECTOR_AUTO_FIT_ID)
+        .map(|checkbox| checkbox.top() >= viewport.height)
+        .unwrap_or(true);
+    assert!(
+        below,
+        "the window is short enough to hide the Size row: {:?} in {scroll:?}",
+        cx.debug_bounds(CAPTION_INSPECTOR_AUTO_FIT_ID)
+    );
+    cx.simulate_event(ScrollWheelEvent {
+        position: point(scroll.left() + px(8.), scroll.top() + px(60.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-1_000.))),
+        ..Default::default()
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let checkbox = cx
+        .debug_bounds(CAPTION_INSPECTOR_AUTO_FIT_ID)
+        .expect("the Size row renders after the scroll");
+    assert!(
+        checkbox.top() >= scroll.top() && checkbox.bottom() <= viewport.height,
+        "the Size row scrolled into view: {checkbox:?} in {viewport:?}"
+    );
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let snapshot = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert!(!snapshot.cloud_pluses[0].text_fit().on());
 }

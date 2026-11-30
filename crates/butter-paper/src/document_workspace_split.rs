@@ -392,9 +392,6 @@ impl DocumentWorkspace {
             let view = &other.view_state;
             other.viewer.configure(view.mode(), view.zoom_percent());
             other.viewer.configure_cover_alone(view.cover_alone());
-            other
-                .viewer
-                .configure_two_pages_continuous(view.two_pages_continuous());
             other.viewer.configure_cad(view.cad_view_active().then(|| {
                 (
                     match view.cad_organisation() {
@@ -488,7 +485,7 @@ impl DocumentWorkspace {
             }
             let cover = other.view_state.cover_alone();
             let same_row = |page: usize, current: u32| {
-                other.view_state.mode() == PageViewMode::TwoPages
+                other.view_state.mode().pairs()
                     && crate::viewer::two_page_slot(page, cover).0
                         == crate::viewer::two_page_slot(current as usize, cover).0
             };
@@ -943,14 +940,14 @@ impl DocumentWorkspace {
     }
 }
 
-/// The size a fit fits in a pane showing `view`: the page, or in Two Pages
-/// view the row holding it.
+/// The size a fit fits in a pane showing `view`: the page, or in a
+/// two-page view the row holding it.
 pub(super) fn pane_fit_size(
     page_sizes: &[(f32, f32)],
     view: &NativeDocumentViewState,
     page: u32,
 ) -> Option<(f32, f32)> {
-    if view.mode() == PageViewMode::TwoPages {
+    if view.mode().pairs() {
         crate::viewer::two_page_row_size(
             page_sizes,
             page as usize,

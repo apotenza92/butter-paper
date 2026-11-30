@@ -569,3 +569,59 @@ fn the_cloud_bump_size_is_never_labelled_intensity() {
     assert!(source("engineering_visual_property_inspector.rs").contains("\"Bump size\""));
     assert!(source("tool_defaults_panel.rs").contains("\"Bump size\""));
 }
+
+/// Every source file of the app, with its name.
+fn all_sources() -> Vec<(String, String)> {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    let mut pending = vec![directory.clone()];
+    while let Some(folder) = pending.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                files.push((path.display().to_string(), text));
+            }
+        }
+    }
+    files
+}
+
+/// A tooltip is a name with no period; an extra action goes on a second
+/// line in secondary text (ui-policy.md). This checks the literal text
+/// given to the tooltip calls and the second lines kept in `*_HINT`
+/// constants: none ends with a period or holds a second sentence.
+#[test]
+fn tooltips_have_no_period_and_one_sentence_a_line() {
+    let call = Regex::new(
+        r#"(?s)(?:\.tooltip|tooltip_with_description|tooltip_with_action|tooltip_with_key_binding|tooltip_builder|Tooltip::new)\(\s*(?:format!\(\s*)?"((?:[^"\\]|\\.)*)""#,
+    )
+    .unwrap();
+    let second_line = Regex::new(
+        r#"(?s)tooltip_with_description\(\s*(?:format!\(\s*)?"(?:[^"\\]|\\.)*"\)?,\s*"((?:[^"\\]|\\.)*)""#,
+    )
+    .unwrap();
+    let hint = Regex::new(r#"const [A-Z_]*HINT: &str = "((?:[^"\\]|\\.)*)""#).unwrap();
+    let mut checked = 0;
+    let mut faults = Vec::new();
+    for (file, text) in all_sources() {
+        for pattern in [&call, &second_line, &hint] {
+            for captures in pattern.captures_iter(&text) {
+                let tooltip = &captures[1];
+                checked += 1;
+                // "…" ends a command that opens a dialog or panel: allowed.
+                if tooltip.trim_end().ends_with('.') || tooltip.contains(". ") {
+                    faults.push(format!("{file}: {tooltip:?}"));
+                }
+            }
+        }
+    }
+    assert!(checked > 30, "the check finds the tooltips: {checked}");
+    assert!(
+        faults.is_empty(),
+        "tooltips with a period:\n{}",
+        faults.join("\n")
+    );
+}

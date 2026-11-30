@@ -31,15 +31,13 @@ const LOCATORS_NAME: &str = "page-memory-locators.json";
 /// One page's remembered view: its zero-based page index and its view.
 pub type PageViews = Vec<(u32, RememberedPageView)>;
 
-/// How a file's last tab showed its pages: the page view, Two Pages view's
-/// "Cover Page Alone" and "Continuous Scroll", and Split View. Continuous,
-/// one pane, is the default and is not remembered on its own.
+/// How a file's last tab showed its pages: the page view, the two-page
+/// views' "Cover Page Alone", and Split View. Continuous, one pane, is the
+/// default and is not remembered on its own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileLayout {
     pub mode: PageViewMode,
     pub cover_alone: bool,
-    /// Two Pages view scrolls through every spread (on by default).
-    pub two_pages_continuous: bool,
     pub split_view: bool,
 }
 
@@ -48,7 +46,6 @@ impl Default for FileLayout {
         Self {
             mode: PageViewMode::Continuous,
             cover_alone: false,
-            two_pages_continuous: true,
             split_view: false,
         }
     }
@@ -99,7 +96,6 @@ impl PageMemory {
                     layout: FileLayout {
                         mode: document.view().mode(),
                         cover_alone: document.view().cover_alone(),
-                        two_pages_continuous: document.view().two_pages_continuous(),
                         split_view: document.view().split_view(),
                     },
                     path: document.into_path(),
@@ -142,8 +138,8 @@ impl PageMemory {
 
     /// The view that reopens the file at `path` where its last tab left it:
     /// the page shown then, in Single Page view, with that page's zoom and
-    /// scroll and the other pages remembered; or the page shown in Two Pages
-    /// view, with the cover setting and Split View as they were. `None` when
+    /// scroll and the other pages remembered; or the page shown in a
+    /// two-page view, with the cover setting and Split View as they were. `None` when
     /// it was left in Continuous view in one pane, so the file opens as
     /// usual with its pages remembered.
     pub fn restart_view(&self, path: &Path) -> Option<RestartView> {
@@ -186,7 +182,6 @@ impl PageMemory {
         };
         Some(
             view.with_cover_alone(layout.cover_alone)
-                .with_two_pages_continuous(layout.two_pages_continuous)
                 .with_split_view(layout.split_view),
         )
     }
@@ -311,7 +306,6 @@ impl PageMemory {
                     )
                     .with_page_views(entry.page_views.clone())
                     .with_cover_alone(entry.layout.cover_alone)
-                    .with_two_pages_continuous(entry.layout.two_pages_continuous)
                     .with_split_view(entry.layout.split_view),
                 )
             })
@@ -557,7 +551,6 @@ mod tests {
         let layout = FileLayout {
             mode: PageViewMode::TwoPages,
             cover_alone: true,
-            two_pages_continuous: false,
             split_view: true,
         };
         assert!(memory.record_with(path("a.pdf"), 5, Vec::new(), layout));
@@ -565,15 +558,18 @@ mod tests {
         assert_eq!(view.mode(), PageViewMode::TwoPages);
         assert_eq!(view.current_page(), 5);
         assert!(view.cover_alone() && view.split_view());
-        assert!(
-            !view.two_pages_continuous(),
-            "one spread at a time comes back"
-        );
+        // Two Pages Continuous comes back as itself.
+        let continuous = FileLayout {
+            mode: PageViewMode::TwoPagesContinuous,
+            ..layout
+        };
+        assert!(memory.record_with(path("c.pdf"), 3, Vec::new(), continuous));
+        let view = memory.restart_view(&path("c.pdf")).unwrap();
+        assert_eq!(view.mode(), PageViewMode::TwoPagesContinuous);
         // Single Page with Split View keeps the page's own view and the split.
         let split_single = FileLayout {
             mode: PageViewMode::SinglePage,
             cover_alone: false,
-            two_pages_continuous: true,
             split_view: true,
         };
         memory.record_with(path("b.pdf"), 2, views(&[2]), split_single);
@@ -600,7 +596,16 @@ mod tests {
             FileLayout {
                 mode: PageViewMode::TwoPages,
                 cover_alone: true,
-                two_pages_continuous: false,
+                split_view: false,
+            },
+        );
+        memory.record_with(
+            path("pairs.pdf"),
+            2,
+            Vec::new(),
+            FileLayout {
+                mode: PageViewMode::TwoPagesContinuous,
+                cover_alone: false,
                 split_view: false,
             },
         );
@@ -612,7 +617,9 @@ mod tests {
             .unwrap();
         let text =
             std::fs::read_to_string(root.join(crate::session_manifest::MANIFEST_NAME)).unwrap();
-        assert_eq!(text.matches("twoPages").count(), 1, "{text}");
+        // Both two-page views are written as 0.6.9 wrote Two Pages, so an
+        // older version still reads them.
+        assert_eq!(text.matches("\"twoPages\"").count(), 2, "{text}");
         assert_eq!(text.matches("coverAlone").count(), 1, "{text}");
         assert_eq!(
             text.matches("\"continuousScroll\":false").count(),
@@ -629,13 +636,9 @@ mod tests {
         let view = reread.restart_view(&path("new.pdf")).unwrap();
         assert_eq!(view.mode(), PageViewMode::TwoPages);
         assert!(view.cover_alone() && !view.split_view());
-        assert!(!view.two_pages_continuous());
-        // The 0.6.3 memory has no flag: Continuous scroll stays on.
-        assert!(
-            reread
-                .restart_view(&path("old.pdf"))
-                .unwrap()
-                .two_pages_continuous()
+        assert_eq!(
+            reread.restart_view(&path("pairs.pdf")).unwrap().mode(),
+            PageViewMode::TwoPagesContinuous
         );
         let _ = std::fs::remove_dir_all(&root);
     }

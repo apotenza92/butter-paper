@@ -17,7 +17,7 @@ Follow Apple's Human Interface Guidelines for capitalisation (owner decision,
 
 - Use title case for every menu item and menu heading: the native menu bar, the
   in-window menus, the toolbar dropdown menus, the narrow View menu with its
-  submenus, and context menus. Use title case for buttons and toolbar labels.
+  submenus, and context menus. Use title case for buttons.
 - Capitalise every word except articles (a, an, the), coordinating
   conjunctions (and, but, or, nor, for, so, yet) and prepositions of four
   letters or fewer (with, from, into, onto, over, upon, as, at, by, in, of,
@@ -25,6 +25,13 @@ Follow Apple's Human Interface Guidelines for capitalisation (owner decision,
   that is part of a phrasal verb. Examples: "Cover Page Alone", "Auto Fit to Text".
 - Use sentence case for checkbox labels, radio labels, field labels, tooltip
   sentences, status bar hints, dialog titles and other descriptive text.
+- Tooltip: a name with no period; an extra action goes on a second line in
+  secondary text. Use the stock two-line tooltip
+  (`Button::tooltip_with_description`, or `Tooltip::description` for an
+  element), for example "Fit Width" with "Double-click to scroll
+  continuously" below it. Give the button the same second line as its
+  accessible description (`accessible_described_icon_button`). Longer help
+  text that wraps, such as the status bar's help, is not a tooltip name.
 - Keep the form of product names and acronyms (PDF, Edit PDF, Cloud+).
 - Give one command one name. A menu bar item and an in-window menu item for
   the same command use the same text.

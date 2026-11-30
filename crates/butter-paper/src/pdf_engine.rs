@@ -60,6 +60,7 @@ use crate::image_asset_decode::MAX_ENCODED_IMAGE_BYTES;
 use crate::pdf_file_authority::AuthorizedPdfStage;
 use crate::pdf_file_authority::{SaveAsTargetAuthority, SaveTargetError};
 use crate::semantic_snapping::{PageGridDefinition, PageGridKind, PageGridSource};
+use crate::text_fit::FitsText as _;
 
 mod straight_line_pdf;
 
@@ -13373,7 +13374,9 @@ fn import_callout(
         appearance,
     )?;
     imported.locked = annotation_locked(annotation);
-    Ok(imported)
+    // No key stores Auto fit to text: a caption that fits its text opens
+    // with it on.
+    Ok(imported.with_inferred_text_fit())
 }
 
 fn import_cloud_plus_text_box(annotation: &Dictionary) -> Result<PdfRect, PdfPersistenceError> {
@@ -13706,7 +13709,9 @@ fn import_cloud_plus_pair(
     )?
     .with_cloud_appearance_path(cloud_appearance_path)?;
     imported.locked = cloud.locked || annotation_locked(text_dictionary);
-    Ok(imported)
+    // No key stores Auto fit to text: a caption that fits its text opens
+    // with it on.
+    Ok(imported.with_inferred_text_fit())
 }
 
 /// A measurement caption's move, from Revu's `/CO` (see `set_caption_offset`).

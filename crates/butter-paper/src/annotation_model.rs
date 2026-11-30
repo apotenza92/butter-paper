@@ -26,6 +26,7 @@ use crate::pdf_text_edit::{PageTextEdit, normalized_runs, rebase_text_edits};
 use crate::selection_geometry::{
     SelectionMarquee, SelectionPath, SelectionPoint, geometry_selected, selection_after,
 };
+use crate::text_fit::{FitAnchor, FitsText, TextFit, caption_natural_size};
 
 /// Additional measured selection polygons, keyed by annotation identity in PDF space.
 pub type AnnotationSelectionSupplement = std::collections::HashMap<MarkupId, Vec<PdfPoint>>;
@@ -2702,10 +2703,6 @@ pub struct TextBoxAnnotation {
     fit_min_width_pt: f64,
 }
 
-/// How far a stored box can be from its fitted size and still count as
-/// fitted when it is opened.
-const TEXT_BOX_FIT_TOLERANCE_PT: f64 = 0.5;
-
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CalloutAppearance {
@@ -2805,6 +2802,12 @@ pub struct CloudPlusAnnotation {
     content: String,
     pub appearance: CloudPlusAppearance,
     pub locked: bool,
+    /// Auto fit to text for the caption box (see [`crate::text_fit`]). A
+    /// caption saved before the setting existed always fitted its text.
+    #[serde(default = "caption_auto_fit_default")]
+    auto_fit: bool,
+    #[serde(default)]
+    fit_min_width_pt: f64,
 }
 
 impl CloudPlusAnnotation {
@@ -2849,6 +2852,8 @@ impl CloudPlusAnnotation {
             content,
             appearance,
             locked: false,
+            auto_fit: true,
+            fit_min_width_pt: 0.,
         })
     }
 
@@ -3135,6 +3140,12 @@ pub struct CalloutAnnotation {
     content: String,
     pub appearance: CalloutAppearance,
     pub locked: bool,
+    /// Auto fit to text for the caption box (see [`crate::text_fit`]). A
+    /// caption saved before the setting existed always fitted its text.
+    #[serde(default = "caption_auto_fit_default")]
+    auto_fit: bool,
+    #[serde(default)]
+    fit_min_width_pt: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -3200,6 +3211,8 @@ impl CalloutAnnotation {
             content,
             appearance,
             locked: false,
+            auto_fit: true,
+            fit_min_width_pt: 0.,
         }
         .canonicalized_for_disk()
     }
@@ -3281,6 +3294,7 @@ impl CalloutAnnotation {
             self.appearance.clone(),
         )?;
         replacement.locked = self.locked;
+        replacement.set_text_fit(self.text_fit());
         Ok(replacement)
     }
 
@@ -3303,6 +3317,7 @@ impl CalloutAnnotation {
             self.appearance.clone(),
         )?;
         replacement.locked = self.locked;
+        replacement.set_text_fit(self.text_fit());
         Ok(replacement)
     }
 
@@ -3397,6 +3412,129 @@ impl CalloutAnnotation {
     }
 }
 
+/// A caption saved before Auto fit to text existed always fitted its text.
+fn caption_auto_fit_default() -> bool {
+    true
+}
+
+impl FitsText for CalloutAnnotation {
+    fn text_fit(&self) -> TextFit {
+        TextFit::new(self.auto_fit, self.fit_min_width_pt)
+    }
+
+    fn set_text_fit(&mut self, fit: TextFit) {
+        self.auto_fit = fit.on();
+        self.fit_min_width_pt = fit.min_width_pt();
+    }
+
+    fn fit_box(&self) -> PdfRect {
+        self.text_box
+    }
+
+    fn fit_content(&self) -> &str {
+        &self.content
+    }
+
+    fn natural_fit_size(&self, content: &str) -> (f64, f64) {
+        caption_natural_size(content, self.appearance.text())
+    }
+
+    /// The side the leader meets and the box's vertical middle stay put.
+    fn fit_anchor(&self) -> FitAnchor {
+        FitAnchor::leader_side(
+            self.text_box,
+            self.leader_points.last().copied(),
+            self.text_box.y + self.text_box.height * 0.5,
+        )
+    }
+}
+
+impl FitsText for CloudPlusAnnotation {
+    fn text_fit(&self) -> TextFit {
+        TextFit::new(self.auto_fit, self.fit_min_width_pt)
+    }
+
+    fn set_text_fit(&mut self, fit: TextFit) {
+        self.auto_fit = fit.on();
+        self.fit_min_width_pt = fit.min_width_pt();
+    }
+
+    fn fit_box(&self) -> PdfRect {
+        self.text_box
+    }
+
+    fn fit_content(&self) -> &str {
+        &self.content
+    }
+
+    fn natural_fit_size(&self, content: &str) -> (f64, f64) {
+        caption_natural_size(content, self.appearance.text())
+    }
+
+    /// The side the leader meets stays put. A landing that meets the left
+    /// or right side keeps meeting it at the box's vertical middle.
+    fn fit_anchor(&self) -> FitAnchor {
+        let text_box = self.text_box;
+        let connection = self.leader_points.last().copied();
+        let meets_vertical_side = connection.is_some_and(|connection| {
+            (connection.x - text_box.x)
+                .abs()
+                .min((connection.x - (text_box.x + text_box.width)).abs())
+                <= (connection.y - text_box.y)
+                    .abs()
+                    .min((connection.y - (text_box.y + text_box.height)).abs())
+        });
+        let centre_y = match connection {
+            Some(connection) if meets_vertical_side => connection.y,
+            _ => text_box.y + text_box.height * 0.5,
+        };
+        FitAnchor::leader_side(text_box, connection, centre_y)
+    }
+}
+
+impl FitsText for TextBoxAnnotation {
+    fn text_fit(&self) -> TextFit {
+        TextFit::new(self.auto_fit, self.fit_min_width_pt)
+    }
+
+    fn set_text_fit(&mut self, fit: TextFit) {
+        self.auto_fit = fit.on();
+        self.fit_min_width_pt = fit.min_width_pt();
+    }
+
+    fn fit_box(&self) -> PdfRect {
+        self.layout_rect
+    }
+
+    fn fit_content(&self) -> &str {
+        &self.content
+    }
+
+    /// As wide as its longest line and as tall as its lines, with the
+    /// style's inset around them. Its own text keeps its rich text runs.
+    fn natural_fit_size(&self, content: &str) -> (f64, f64) {
+        let (text_width, text_height) = if content == self.content {
+            crate::pdf_engine::text_box_text_extent_pt(self)
+        } else {
+            let mut typed = self.clone();
+            typed.content = content.to_owned();
+            typed.rich_text_runs.clear();
+            crate::pdf_engine::text_box_text_extent_pt(&typed)
+        };
+        let inset = self.style.inset_pt();
+        // A little slack keeps the last glyph clear of the edge when the
+        // canvas font measures slightly wider than the saved appearance.
+        (
+            (text_width + inset * 2. + 2.).max(1.),
+            (text_height + inset * 2.).max(1.),
+        )
+    }
+
+    fn fit_anchor(&self) -> FitAnchor {
+        FitAnchor::TopLeft
+    }
+}
+
 impl TextBoxAnnotation {
     pub fn same_persisted_state_as(&self, other: &Self) -> bool {
         self.id == other.id
@@ -3452,48 +3590,23 @@ impl TextBoxAnnotation {
 
     /// Sets Auto fit to text, with the narrowest width it keeps. The box
     /// keeps its size until the next fit (`refit`).
-    pub fn with_auto_fit(mut self, auto_fit: bool, min_width_pt: f64) -> Self {
-        self.auto_fit = auto_fit;
-        self.fit_min_width_pt = if min_width_pt.is_finite() {
-            canonical_float(min_width_pt.max(0.))
-        } else {
-            0.
-        };
-        self
+    pub fn with_auto_fit(self, auto_fit: bool, min_width_pt: f64) -> Self {
+        self.with_text_fit(TextFit::new(auto_fit, min_width_pt))
     }
 
     /// The box fitted to its text: as wide as its longest line (and at least
     /// `fit_min_width_pt`), as tall as its lines, with its top-left corner
     /// kept. The text measures as the saved appearance measures it.
     pub fn fitted_rect(&self) -> PdfRect {
-        let (text_width, text_height) = crate::pdf_engine::text_box_text_extent_pt(self);
-        let inset = self.style.inset_pt();
-        // A little slack keeps the last glyph clear of the edge when the
-        // canvas font measures slightly wider than the saved appearance.
-        let width = canonical_float(
-            (text_width + inset * 2. + 2.)
-                .max(self.fit_min_width_pt)
-                .max(1.),
-        );
-        let height = canonical_float((text_height + inset * 2.).max(1.));
-        let top = self.layout_rect.y + self.layout_rect.height;
-        PdfRect {
-            x: self.layout_rect.x,
-            y: canonical_float(top - height),
-            width,
-            height,
-        }
+        self.box_fitted_with(TextFit::new(true, self.fit_min_width_pt), &self.content)
     }
 
     /// The box as it will be with `content` typed into it.
     pub fn fitted_rect_for_content(&self, content: &str) -> PdfRect {
-        if !self.auto_fit || content == self.content {
+        if content == self.content {
             return self.layout_rect;
         }
-        let mut typed = self.clone();
-        typed.content = content.to_owned();
-        typed.rich_text_runs.clear();
-        typed.fitted_rect()
+        self.fitted_box_for(content)
     }
 
     /// Fits the box to its text when Auto fit to text is on.
@@ -3504,27 +3617,9 @@ impl TextBoxAnnotation {
     }
 
     /// Auto fit to text for a box opened from a PDF, which stores no such
-    /// setting: on when the box is as tall as its lines and wide enough for
-    /// them, so its size does not change when it opens. A box wider than its
-    /// text keeps that width as its narrowest.
-    pub fn with_inferred_auto_fit(mut self) -> Self {
-        let mut probe = self.clone().with_auto_fit(true, 0.);
-        let fitted = probe.fitted_rect();
-        probe.layout_rect = fitted;
-        let fits_height =
-            (self.layout_rect.height - fitted.height).abs() <= TEXT_BOX_FIT_TOLERANCE_PT;
-        let fits_width = self.layout_rect.width >= fitted.width - TEXT_BOX_FIT_TOLERANCE_PT;
-        if fits_height && fits_width {
-            let min_width = if self.layout_rect.width - fitted.width > TEXT_BOX_FIT_TOLERANCE_PT {
-                self.layout_rect.width
-            } else {
-                0.
-            };
-            self = self.with_auto_fit(true, min_width);
-        } else {
-            self = self.with_auto_fit(false, 0.);
-        }
-        self
+    /// setting (see [`TextFit::inferred`]).
+    pub fn with_inferred_auto_fit(self) -> Self {
+        self.with_inferred_text_fit()
     }
 
     pub fn with_rich_text_runs(
@@ -5322,6 +5417,7 @@ impl Annotation {
                     source.translated_cloud_appearance_path(delta_x, delta_y)?,
                 )?;
                 copy.locked = source.locked;
+                copy.set_text_fit(source.text_fit());
                 Self::CloudPlus(copy)
             }
             Self::Callout(source) => {
@@ -5344,6 +5440,7 @@ impl Annotation {
                     source.appearance.clone(),
                 )?;
                 copy.locked = source.locked;
+                copy.set_text_fit(source.text_fit());
                 Self::Callout(copy)
             }
             Self::MeasurementPath(source) => {
@@ -12366,21 +12463,16 @@ impl AnnotationDocument {
                         .iter_mut()
                         .find(|annotation| annotation.id == id)
                         .expect("a validated text layout edit must retain its target");
-                    // A move keeps Auto fit to text. A new height is the
-                    // user's own and turns it off; a new width alone keeps it
-                    // on, as the narrowest the box gets.
-                    let current = annotation.layout_rect;
-                    let new_height = (layout_rect.height - current.height).abs() > 1e-6;
-                    let new_width = (layout_rect.width - current.width).abs() > 1e-6;
+                    // A move keeps Auto fit to text; a new width alone makes
+                    // it the narrowest; a new height turns it off.
+                    let fit = annotation
+                        .text_fit()
+                        .after_resize(annotation.layout_rect, layout_rect);
+                    let new_narrowest = fit != annotation.text_fit() && fit.on();
                     annotation.layout_rect = layout_rect;
-                    if annotation.auto_fit {
-                        if new_height {
-                            annotation.auto_fit = false;
-                            annotation.fit_min_width_pt = 0.;
-                        } else if new_width {
-                            annotation.fit_min_width_pt = canonical_float(layout_rect.width);
-                            annotation.refit();
-                        }
+                    annotation.set_text_fit(fit);
+                    if new_narrowest {
+                        annotation.refit();
                     }
                 });
                 Ok((AnnotationKind::TextBox, true))
@@ -12394,7 +12486,7 @@ impl AnnotationDocument {
                     return Ok((AnnotationKind::TextBox, false));
                 }
                 let ids = [id.clone()];
-                self.commit_text_boxes_auto_fit(&ids, auto_fit);
+                self.commit_text_fit(&ids, auto_fit, &std::collections::HashMap::new())?;
                 Ok((AnnotationKind::TextBox, true))
             }
             AnnotationEdit::SetTextBoxRotation(rotation_degrees) => {
@@ -13036,6 +13128,7 @@ impl AnnotationDocument {
                     annotation.appearance.clone(),
                 )?;
                 replacement.locked = annotation.locked;
+                replacement.set_text_fit(annotation.text_fit());
                 let id = id.clone();
                 self.commit_state_change(move |state| {
                     *state
@@ -13073,6 +13166,7 @@ impl AnnotationDocument {
                     annotation.appearance.clone(),
                 )?;
                 replacement.locked = annotation.locked;
+                replacement.set_text_fit(annotation.text_fit());
                 let id = id.clone();
                 self.commit_state_change(move |state| {
                     *state
@@ -13124,8 +13218,20 @@ impl AnnotationDocument {
                         .iter_mut()
                         .find(|annotation| annotation.id == id)
                         .expect("a validated Cloud+ text-box edit must retain its target");
+                    // As for every text box: a move keeps Auto fit to text,
+                    // a new width alone makes it the narrowest and refits
+                    // about the side the leader meets, a new height turns it
+                    // off.
+                    let fit = annotation
+                        .text_fit()
+                        .after_resize(annotation.text_box, text_box);
+                    let new_narrowest = fit != annotation.text_fit() && fit.on();
                     annotation.text_box = text_box;
                     annotation.leader_points = leader_points;
+                    annotation.set_text_fit(fit);
+                    if new_narrowest {
+                        annotation.text_box = annotation.fitted_box_for(&annotation.content);
+                    }
                 });
                 Ok((AnnotationKind::CloudPlus, true))
             }
@@ -13159,6 +13265,7 @@ impl AnnotationDocument {
                 )?
                 .with_cloud_appearance_path(annotation.cloud_appearance_path.clone())?;
                 replacement.locked = annotation.locked;
+                replacement.set_text_fit(annotation.text_fit());
                 let id = id.clone();
                 self.commit_state_change(move |state| {
                     *state
@@ -13246,6 +13353,7 @@ impl AnnotationDocument {
                 )?
                 .with_cloud_appearance_path(cloud_appearance_path)?;
                 replacement.locked = annotation.locked;
+                replacement.set_text_fit(annotation.text_fit());
                 let id = id.clone();
                 self.commit_state_change(move |state| {
                     *state
@@ -13369,7 +13477,16 @@ impl AnnotationDocument {
                 if annotation.text_box == text_box {
                     return Ok((AnnotationKind::Callout, false));
                 }
-                let replacement = annotation.resized_text_box(text_box)?;
+                let mut replacement = annotation.resized_text_box(text_box)?;
+                // As for every text box (see `TextFit::after_resize`).
+                let fit = annotation
+                    .text_fit()
+                    .after_resize(annotation.text_box, text_box);
+                replacement.set_text_fit(fit);
+                if fit != annotation.text_fit() && fit.on() {
+                    let fitted = replacement.fitted_box_for(&replacement.content);
+                    replacement = replacement.resized_text_box(fitted)?;
+                }
                 let id = id.clone();
                 self.commit_state_change(move |state| {
                     *state
@@ -14117,37 +14234,108 @@ impl AnnotationDocument {
         ids: &[MarkupId],
         auto_fit: bool,
     ) -> Result<bool, AnnotationError> {
+        self.set_text_fit(ids, auto_fit, &std::collections::HashMap::new())
+    }
+
+    /// Whether the markup `id` has a text box that can fit its text, and its
+    /// setting and lock.
+    pub fn text_fit_of(&self, id: &MarkupId) -> Option<(TextFit, bool)> {
+        if let Some(annotation) = self.text_box(id) {
+            return Some((annotation.text_fit(), annotation.locked));
+        }
+        if let Some(annotation) = self.callout(id) {
+            return Some((annotation.text_fit(), annotation.locked));
+        }
+        self.cloud_plus(id)
+            .map(|annotation| (annotation.text_fit(), annotation.locked))
+    }
+
+    /// Sets Auto fit to text on every unlocked markup with a text box among
+    /// `ids` (Text Box, Callout, Cloud+), as one undoable change. A box
+    /// turned on fits its text alone at once; a box turned off keeps its
+    /// size. A Callout's leader meets the refitted box again. A Cloud+ takes
+    /// its refitted box and routed leader from `cloud_plus_layouts` (the
+    /// adapter routes it); without one, it refits about the side its leader
+    /// meets. Returns whether anything changed.
+    pub fn set_text_fit(
+        &mut self,
+        ids: &[MarkupId],
+        auto_fit: bool,
+        cloud_plus_layouts: &std::collections::HashMap<MarkupId, (PdfRect, Vec<PdfPoint>)>,
+    ) -> Result<bool, AnnotationError> {
         self.require_no_gesture()?;
+        self.commit_text_fit(ids, auto_fit, cloud_plus_layouts)
+    }
+
+    fn commit_text_fit(
+        &mut self,
+        ids: &[MarkupId],
+        auto_fit: bool,
+        cloud_plus_layouts: &std::collections::HashMap<MarkupId, (PdfRect, Vec<PdfPoint>)>,
+    ) -> Result<bool, AnnotationError> {
+        let fit = if auto_fit { TextFit::ON } else { TextFit::OFF };
         let targets = ids
             .iter()
             .filter(|id| {
-                self.text_box(id)
-                    .is_some_and(|text_box| !text_box.locked && text_box.auto_fit != auto_fit)
+                self.text_fit_of(id)
+                    .is_some_and(|(current, locked)| !locked && current.on() != auto_fit)
             })
             .cloned()
             .collect::<Vec<_>>();
         if targets.is_empty() {
             return Ok(false);
         }
-        self.commit_text_boxes_auto_fit(&targets, auto_fit);
-        Ok(true)
-    }
-
-    fn commit_text_boxes_auto_fit(&mut self, ids: &[MarkupId], auto_fit: bool) {
-        let ids = ids.to_vec();
+        let mut callouts = Vec::new();
+        for id in &targets {
+            if let Some(annotation) = self.callout(id) {
+                let mut replacement = annotation.clone().with_text_fit(fit);
+                if auto_fit {
+                    let fitted = replacement.fitted_box_for(&replacement.content);
+                    replacement = replacement.resized_text_box(fitted)?;
+                }
+                callouts.push(replacement);
+            }
+        }
+        let cloud_plus_layouts = cloud_plus_layouts.clone();
         self.commit_state_change(move |state| {
             for annotation in state
                 .text_boxes
                 .iter_mut()
-                .filter(|annotation| ids.contains(&annotation.id))
+                .filter(|annotation| targets.contains(&annotation.id))
             {
-                // Turned on, the box fits its text alone; turned off, it
-                // keeps its size.
-                annotation.auto_fit = auto_fit;
-                annotation.fit_min_width_pt = 0.;
+                annotation.set_text_fit(fit);
                 annotation.refit();
             }
+            for replacement in callouts {
+                if let Some(annotation) = state
+                    .callouts
+                    .iter_mut()
+                    .find(|annotation| annotation.id == replacement.id)
+                {
+                    *annotation = replacement;
+                }
+            }
+            for annotation in state
+                .cloud_pluses
+                .iter_mut()
+                .filter(|annotation| targets.contains(&annotation.id))
+            {
+                annotation.set_text_fit(fit);
+                if !auto_fit {
+                    continue;
+                }
+                match cloud_plus_layouts.get(&annotation.id) {
+                    Some((text_box, leader_points)) => {
+                        annotation.text_box = *text_box;
+                        annotation.leader_points.clone_from(leader_points);
+                    }
+                    None => {
+                        annotation.text_box = annotation.fitted_box_for(&annotation.content);
+                    }
+                }
+            }
         });
+        Ok(true)
     }
 
     fn commit_state_change(&mut self, mutate: impl FnOnce(&mut DocumentState)) {
@@ -15523,7 +15711,7 @@ pub fn rectangle_rotation_handle_world_point(
     )
 }
 
-fn canonical_float(value: f64) -> f64 {
+pub(crate) fn canonical_float(value: f64) -> f64 {
     let rounded = (value * 1_000_000.0).round() / 1_000_000.0;
     if rounded == 0.0 { 0.0 } else { rounded }
 }
@@ -20403,6 +20591,8 @@ mod tests {
             content: "field\nnote".into(),
             appearance,
             locked: true,
+            auto_fit: true,
+            fit_min_width_pt: 0.,
         };
 
         let canonical = raw.canonicalized_for_disk().unwrap();
@@ -21170,6 +21360,69 @@ mod tests {
         );
         assert!(document.redo().unwrap());
         assert!(document.text_boxes()[0].auto_fit() && document.text_boxes()[1].auto_fit());
+    }
+
+    #[test]
+    fn an_opened_caption_has_auto_fit_only_when_it_fits_its_text() {
+        let style = TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap();
+        let line = StraightLineAppearance::new("#ff0000", 1., 1., StrokeStyle::Solid).unwrap();
+        let appearance = CalloutAppearance::new(line.clone(), style.clone()).unwrap();
+        let (width, height) = caption_natural_size("Note", &style);
+        let callout = |width: f64, height: f64| {
+            CalloutAnnotation::new(
+                id("callout:opened"),
+                0,
+                vec![point(20., 20.), point(60., 40.), point(100., 40.)],
+                PdfRect::new(100., 20., width, height).unwrap(),
+                "Note",
+                appearance.clone(),
+            )
+            .unwrap()
+            .with_text_fit(TextFit::OFF)
+            .with_inferred_text_fit()
+        };
+        assert_eq!(callout(width, height).text_fit(), TextFit::ON);
+        let wide = callout(width + 40., height);
+        assert!(wide.text_fit().on());
+        assert!((wide.text_fit().min_width_pt() - (width + 40.)).abs() < 1e-3);
+        assert!(!callout(width, height + 30.).text_fit().on());
+        assert!(!callout(width - 10., height).text_fit().on());
+
+        let cloud_plus = |width: f64, height: f64| {
+            CloudPlusAnnotation::new(
+                id("cloud-plus:opened"),
+                0,
+                vec![
+                    point(10., 10.),
+                    point(50., 10.),
+                    point(50., 50.),
+                    point(10., 50.),
+                ],
+                2.,
+                vec![point(50., 30.), point(75., 30.), point(100., 30.)],
+                PdfRect::new(100., 30. - height * 0.5, width, height).unwrap(),
+                "Note",
+                CloudPlusAppearance::new(
+                    RectangleAppearance::new("#ff0000", 1., None::<String>, 1.).unwrap(),
+                    line.clone(),
+                    style.clone(),
+                )
+                .unwrap(),
+            )
+            .unwrap()
+            .with_text_fit(TextFit::OFF)
+            .with_inferred_text_fit()
+        };
+        assert_eq!(cloud_plus(width, height).text_fit(), TextFit::ON);
+        assert!(!cloud_plus(width, height + 30.).text_fit().on());
+
+        // A caption kept from before the setting existed always fitted its
+        // text, so it keeps fitting it.
+        let mut legacy = serde_json::to_value(callout(width, height + 30.)).unwrap();
+        legacy.as_object_mut().unwrap().remove("auto_fit");
+        legacy.as_object_mut().unwrap().remove("fit_min_width_pt");
+        let legacy: CalloutAnnotation = serde_json::from_value(legacy).unwrap();
+        assert!(legacy.text_fit().on());
     }
 
     #[test]

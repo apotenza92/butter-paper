@@ -98,12 +98,12 @@ changes it; history is in git.
   Interface Guidelines. Every menu item uses title case: the native menu bar,
   the in-window application menu, the toolbar dropdown menus, the narrow
   toolbar View menu and its submenus, context menus, and the section labels
-  inside menus. Buttons and toolbar labels use title case. Capitalise every
+  inside menus. Buttons use title case. Capitalise every
   word except articles (a, an, the), coordinating conjunctions (and, but, or,
   nor, for, so, yet) and prepositions of four letters or fewer (with, from,
   into, onto, over, upon, as, at, by, in, of, on, to, up, via), unless the
   word is first or last or part of a phrasal verb. Examples: Cover Page
-  Alone, Continuous Scroll, Mouse Wheel, Auto Fit to Text, Sign with
+  Alone, Two Pages Continuous View, Mouse Wheel, Auto Fit to Text, Sign with
   Certificate. Checkbox labels, radio labels, field labels, tooltip
   sentences, status bar hints and other descriptive text stay in sentence
   case ("Auto fit to text" in the properties panel). Product names and
@@ -156,17 +156,31 @@ changes it; history is in git.
   page (buttons, menu and keys) turn a spread, to the first page of the
   next or previous row, which becomes current; First and Last go to the
   first and last rows; the page field still goes to any page and shows its
-  row. A double-click on its button fits the page (the whole row).
-  Its "Continuous Scroll" check item (requested 2026-11-30 by the owner;
-  the agent chose the details, for owner review) is on by default, as
-  above. Off, Two Pages shows one spread (a pair, or a page alone in its
-  row) at a time, as Single Page view shows one page: only that spread is
-  laid out; the keys, the wheel and a swipe past its edge turn spreads with
-  Single Page's rules; a fit fits the spread shown and fits each spread
-  turned to again. Single Page's per-page memory does not apply. It sits
-  below Cover Page Alone with the same rules (disabled outside Two Pages,
-  View ▸ Continuous Scroll in the menu bar), is kept per Split View pane,
-  and is kept in the session and the file's memory, written only when off.
+  row.
+- Four page views (decided 2026-12-01 by the owner): Continuous, Single
+  Page, Two Pages Continuous and Two Pages, each its own toolbar split
+  button and View menu item, in that order. Two Pages Continuous is the
+  Two Pages view above. Two Pages shows one spread (a pair, or a page alone
+  in its row) at a time, as Single Page view shows one page: only that
+  spread is laid out; the keys, the wheel and a swipe past its edge turn
+  spreads with Single Page's rules; a fit fits the spread shown and fits
+  each spread turned to again. Single Page's per-page memory does not
+  apply. These views replace Two Pages' "Continuous Scroll" option
+  (requested 2026-11-30, removed 2026-12-01). Each view has its own
+  mouse-wheel setting (both two-page views Zoom by default, as Two Pages
+  was). "Cover Page Alone" is one setting for both two-page views, in both
+  their ▾ menus. The view is kept per Split View pane, in the session and
+  in the file's memory. Both two-page views are written as 0.6.9 wrote Two
+  Pages: Two Pages Continuous as `twoPages`, and Two Pages as `twoPages`
+  with `continuousScroll` false, so a stored Two Pages with Continuous
+  Scroll on opens as Two Pages Continuous, off as Two Pages, and an older
+  version still reads the manifest.
+- Double-click rules for the view and fit buttons (decided 2026-12-01 by
+  the owner): a view button switches to its view with its fit (the views
+  that scroll fit the width, the others the page). Fit Width and Fit Page
+  apply their fit and keep the number of pages across: Fit Width turns on
+  the view that scrolls, Fit Page the one that shows a page or pair at a
+  time. See [interactions.md](interactions.md#viewing).
 - Split View (decided 2026-11-27 by the owner): an icon toggle after the
   page views shows the document in two panes side by side, one document
   session and two views. Each pane has its own scroll, zoom, page, fit and
@@ -193,7 +207,7 @@ changes it; history is in git.
   mouse's Back and Forward buttons work anywhere in the window. See
   [interactions.md](interactions.md#following-links).
 - A file's memory after its tab closes (decided 2026-11-27 by the owner)
-  keeps the page view, Cover Page Alone, Continuous Scroll and Split View with the pages
+  keeps the page view, Cover Page Alone and Split View with the pages
   remembered, so the file opens again as it was left, not only through a
   restored session. The memory is written in the session manifest's form:
   a 0.6.3 memory (Continuous, no flags) still loads. A 0.6.3 build cannot
@@ -315,11 +329,12 @@ changes it; history is in git.
   - Middle: the First, Previous, Next and Last buttons go (the page field
     and page keys turn pages).
   - Zoom Out and Zoom In move into the zoom menu (their keys still work).
-  - Continuous View, Single Page View, Two Pages View, their mouse-wheel
-    menus and the Split View toggle merge into one View menu button
-    showing the view in use: the three views as checked items, each with
-    its options indented under it, then Split View as a check item. Two
-    Pages has Cover Page Alone and Continuous Scroll; each view has its
+  - Continuous View, Single Page View, Two Pages Continuous View, Two
+    Pages View, their mouse-wheel menus and the Split View toggle merge
+    into one View menu button showing the view in use: the four views as
+    checked items, each with its options indented under it, then Split
+    View as a check item. Each two-page view has Cover Page Alone; each
+    view has its
     "Mouse Wheel" submenu (Zoom or Scroll), enabled only while that view
     is in use (decided 2026-11-27 by the owner; the submenus moved under
     their views on 2026-11-30 at the owner's request). This step comes before the
@@ -338,435 +353,29 @@ changes it; history is in git.
     between side panels in a narrow band of widths: the panels keep it 383
     points wide for a signed document of a four-digit page count, the
     widest case.
-  Every form lays its groups out alike (decided 2026-11-25): Undo and Redo
-  pinned at the left edge, Edit PDF and the Scale pinned at the right edge
-  (then the signatures button), and the page navigator, zoom and page
-  layout in the toolbar's centre while they fit there; a wider side pushes
-  them toward the narrower side, and at a form's least width the groups
-  meet at the 8-point group gap. Each group of toolbar controls sits in its
-  own frame. The signatures button is always the shield alone, coloured by
-  the verdict; its tooltip says the verdict, and a click lists the
+  Every form lays its groups out alike (decided 2026-12-01): two groups.
+  The left group, from the left edge, holds Undo, Redo, Edit PDF and the
+  Scale. The right group, flush with the right edge, holds the page
+  navigator, the zoom, Fit, the page views and Split View, then the
+  signatures button. The free space is between the groups. The Page item has
+  no frame: only its page field has an input box, and "/ 12" is plain text.
+  Its First and Previous page buttons, and its Next and Last page buttons,
+  each sit in a joined frame. Each other group of toolbar controls sits in
+  its own frame. The signatures button is always the shield alone, coloured
+  by the verdict; its tooltip says the verdict, and a click lists the
   signatures.
-- The viewer toolbar shows a text label under each control (decided
-  2026-11-30 by the owner): on by default, for new and existing profiles.
-  View ▸ Show Toolbar Labels, a checked item in the native and in-window
-  View menus, turns the labels off and on, and the setting is kept with the
-  other application preferences (`toolbar_labels`). The labels are:
-  Undo/Redo, Page, Zoom, Fit, Continuous, Single Page, Two Pages, Split
-  View, View (the merged View menu), Edit PDF, Scale and Signatures. Each
-  label shortens the control's tooltip name, in title case. A joined group
-  (Undo and Redo, the page navigator, the zoom, Fit Width and Fit Page)
-  shares one label, centred under the group.
-  - A label is one line of the theme's extra-small text (12 points), in the
-    secondary text colour, centred under its control. It never wraps or
-    truncates: a label wider than its control makes the control's slot
-    wider, with 4 points of space at each side of the label, so each label
-    stays under its own control and no two labels touch. The toolbar's
-    form steps count this room, so a form shows only where its controls
-    and their labels fit. The narrowest form hides the labels, as its gaps
-    are halved and its widths are set by the side panels; the label line
-    stays empty there, so the controls never move up or down.
-  - The toolbar grows by the label line only: 64 points (8 + 32 + 16 + 8)
-    instead of 48. The panel headers and the tool rail's header in the same
-    row take the same height, with their controls in line with the
-    toolbar's, so the row's line stays continuous. The tab row, the Edit
-    PDF format bar and the status bar keep their heights. The tool rail
-    and the left rail have no labels: their icons sit in columns too narrow
-    for a word.
-  - A label follows its control: dimmed while the control is disabled, and
-    the text colour while the pointer is over the slot or presses it. A
-    press on a label does what a press on its control does. Under Undo and
-    Redo, and under Fit Width and Fit Page, each half of the label acts as
-    the button above it. The page navigator's label opens the page field,
-    the zoom's and the View menu's labels open their menus, a page view's
-    or the Scale's label acts as its main half, and a disabled control's
-    label does nothing. Labels add no accessible names: the controls keep
-    theirs.
-- The toolbar's Undo and Redo send the Edit menu's Undo and Redo, and are
-  enabled as its items are (for a focused text field, or the document's
-  history). Their tooltips show the keys the platform's way (⌘Z and ⇧⌘Z
-  on macOS, Ctrl+Z and Ctrl+Y on Windows and Linux).
-- Windows have a least size: document windows 918 × 480, where the view
-  toolbar shows Edit PDF, Page Scale, the signatures button and all its view
-  controls, with the page field, between the left
-  rail and the two-column tool rail (the tool rail folds into its overflow
-  menu when short), Settings 600 × 420. Side panels give way before the
-  viewer toolbar gets narrower than its narrowest form (decided
-  2026-11-23): the page column between them keeps that width (23.9375 rem
-  since Redo leaves the narrowest form, decided 2026-11-27 by the owner;
-  never less than 15 rem). So a 1200-point window holds Page Thumbnails
-  and the properties panel side by side at their usual widths. Alone, Page Thumbnails or the properties panel opens at any
-  window width, narrower than its preferred width when it must (down to
-  16 rem and 15 rem), and back at that width when the window widens.
-  Together, Page Thumbnails yield to the properties panel: they hide while
-  both do not fit at their preferred widths, the Page Thumbnails button
-  says to widen the window or close properties, and they return when the
-  window widens. A restored or cascaded window smaller than
-  that opens at it. Dialogs stay within the window: a taller one scrolls
-  its body between its title and buttons; panels such as Snap settings do
-  the same. Snap settings opens beside the tool rail, over the page, in two
-  columns (what to snap to; angles, dimension increments and the
-  construction grid), all in view at the default window size and at half a
-  1080p screen. In a window too narrow for both columns, it shows them as
-  one scrolling column, in the same order.
-- Every dialog dims the window behind it and closes by Escape, its Cancel
-  or X, and a press on the dimmed backdrop outside it. Alert prompts (a
-  decision with a commit or destructive action) and a dialog busy with
-  work it must not drop (Convert to Word while it saves or converts)
-  ignore the backdrop press. `tests/support/dialog_contract.rs` checks
-  each dialog, and a source-policy test fails for a dialog without it.
-- Tool guidance and warnings that come and go with a tool (Redact's "marks
-  don't remove content") use the status bar, not a banner above the page:
-  nothing above the page appears or moves when a tool is chosen.
-
-- Use the stock gpui-component theme and standard control appearances as the
-  UI baseline. Preserve the current application layout and control locations;
-  review existing visual overrides rather than introducing a new theme.
-  Popovers, menus and selects share GPUI stock medium shadow elevation;
-  dialogs retain their stronger stock shadow.
-- All three platforms retain an in-app menu bar with the shared command
-  subset. The native macOS menu bar additionally exposes Mac-specific
-  application and window commands; the in-app menu need not mirror it.
-- Controls are stock gpui-component controls; the property toolkit in
-  `property_controls.rs` composes them. Canvas, renderers, annotation layers
-  and the scroll area are domain UI.
-- Document tabs: the stock Segmented tab bar. The bar is the whole tab row,
-  edge to edge and top to bottom, with square corners and the viewer
-  toolbar's 48px height, on the row's own background (decided 2026-11-17,
-  replacing a rounded track inset in the strip and a New PDF lane over the
-  tool rail).
-  The tabs are the stock large size with 14px titles, their raised area
-  32px high to match the row's medium buttons (decided 2026-11-18,
-  replacing the 36px row and small buttons). The row has one spacing, the
-  7.5px above and below the tabs: at both ends, between tabs, on each side
-  of a vertical separator between the tabs and the buttons, and between
-  buttons. Each tab is drawn by the stock outline button that draws the
-  row's buttons and the toolbar's Fit Width and Fit Page toggles (decided
-  2026-11-23, replacing a white raised selected tab with a shadow on grey
-  tabs): a tab that is not selected looks like those buttons at rest,
-  hovered and pressed, in both themes, and the selected tab looks like a
-  selected toggle: no shadow and no other border. A selected outline
-  button fills with its border's colour (decided 2026-11-23, in gpui-kit),
-  one step past its press, so it reads apart from hover in both themes. Keyboard focus draws the stock
-  focus ring's colours inside the tab; a click on a tab focuses it for the
-  arrow keys but shows no ring, as a click on a stock button shows none.
-  Width follows the title up to 190px; the close button is hidden at rest
-  and appears on hover or keyboard focus over the end of the title, which
-  keeps its position and truncates. A menu of every open document (a chevron) sits on
-  the track just after the last tab, with the tabs it lists; then the
-  separator, New Tab (+) and the New from template split control, in that
-  order (decided 2026-11-23, replacing the menu after New from template).
-  They are medium outline buttons with their own background (white in
-  light, dark in dark), and keyboard focus moves through them in that
-  order. When the tabs don't fit, they scroll and these stay at the
-  track's right end. An edge with tabs scrolled out of sight fades: 16px of
-  gradient to the row's background, then the row's 8px spacing in solid
-  background at the edge, so the visible tabs end one spacing before the
-  documents menu and the strip's left edge, as they do when every tab fits.
-  An edge with nothing hidden has no fade; the fade takes no pointer input
-  (decided 2026-11-23, replacing tabs clipped hard against the menu). With no document open, the track holds New Tab and
-  New from template, and no documents menu. The split control's button
-  makes a document from the default template; its tooltip says what a
-  click makes, the template's name ("New from template: Blank Paper") and
-  below it the template list row's line ("A3 · Landscape · No page
-  grid"). Its second half, an open book, opens "Select default template":
-  a choice there of template, paper size or orientation is the default at
-  once, and the panel makes no document (decided 2026-11-23, replacing a
-  "New from template" panel with Create). Recovery and Update sit at the strip's end. Close buttons use
-  the stock extra-small ghost icon Button, centred in a square lane at the
-  end of the tab's raised area with equal clearance on three sides.
-  Filenames keep their leading position when close appears; only the
-  trailing truncation changes.
-- Buttons in a framed toolbar group (the page navigator, zoom) reach the
-  frame: the end buttons' hover and press fill it to its rounded edge, as
-  a stock button group's do.
-- The toolbar's on/off controls are icon toggles, as Fit Width is (decided
-  2026-11-25, replacing labelled switches): Edit PDF is an icon button,
-  selected while on; the Scale is one split button, as the page-view
-  controls are, whose ruler half turns the current page's scale on and off
-  and whose caret drops down the Page Scale panel. Each control's
-  accessible name says whether it is on, and the Scale's names the scale.
-- Recovery and save problems live in a conditional Recovery button beside
-  New PDF, with a warning icon and item count. Its bounded, scrollable panel
-  has a fixed top-right X; closing it never discards data. Unsaved changes
-  found at startup reopen automatically in tabs (as a new PDF when their
-  source has changed); only those that cannot be reopened stay in the panel,
-  which then opens. Opens wait while that runs, rather than being dropped. Recovery actions
-  stay beside the affected document, including inactive documents. Ordinary
-  unsaved edits use a centred asterisk in a small circle before the tab title,
-  plus the close/save decision, not a banner
-  or notification. Reviewing a historical warning explicitly clears it.
-- Save replaces a PDF only with a complete, verified copy written beside it
-  and renamed into place, so a crash never leaves it half-written. When the
-  system refuses that copy (macOS protects Downloads, Documents and the
-  Desktop until the app is allowed them; Windows' Controlled folder access;
-  a read-only folder), Save leaves the PDF untouched and its Recovery item
-  says why, with Retry, Save to Downloads (unless Downloads refused it),
-  Save As… and, on macOS and Windows, the exact switch that allows the
-  folder with a button to its settings page: on macOS the item under Butter
-  Paper in Files & Folders (Desktop, Documents or Downloads Folder,
-  Removable or Network Volumes), otherwise Full Disk Access (which needs a
-  reopen); on Windows, Controlled folder access's allowed apps. Save never rewrites the PDF in place instead. The Mac app
-  states why it saves in those folders, so macOS can ask the first time.
-- A PDF whose changes can't go back to it is told apart when it opens:
-  another app's copy (Mail's, Outlook's or Messages' attachment, a
-  temporary file, a file opened from inside a zip: on macOS anything in
-  `~/Library` but iCloud Drive and `~/Library/CloudStorage`, and the temp
-  folders; on Windows `%LOCALAPPDATA%`, Temp included; on Linux `/tmp`,
-  `/var/tmp` and `~/.cache`), a read-only file or a read-only disk. Reading
-  it needs nothing. Its first change, and only then (once any text edit
-  under way ends), opens a prompt naming what it is, with Save to Downloads
-  (the system's Downloads folder: XDG's on Linux, the known folder on
-  Windows; the same name, numbered when taken), Choose where to save…, a
-  Save panel starting in Downloads under its own name, and Keep editing, which keeps the changes. It asks
-  once per document. This is the one prompt for unsaved changes, as saving
-  them back is not possible. Save and closing with changes go to the Save
-  panel too. Another app's copy
-  never enters Open Recent, which would reopen a stale copy rather than the
-  person's file; once saved, the saved PDF is the document and its entry.
-- Select default template and Manage Templates split list and preview 50/50.
-- Transient panels and dialogs close with an icon-only top-right X inside the
-  content; the word Cancel is reserved for a decision prompt beside a commit or
-  destructive action.
-- Sidebars: page thumbnails or search on the left, properties on the
-  right, both 300px by default and resizable; the left sidebar yields to
-  properties only, hiding
-  while the page between the two is too narrow (see the window size entry).
-  The right tool rail has two columns and cannot be resized, in sections
-  General, Edit, Review and Draw. General holds Select and Hand, then
-  Rotate Left and Rotate Right, which turn the current page at once (as
-  the Document menu's commands do) and are never shown selected;
-  Shift+click turns every page (decided 2026-11-25; the tooltip's second
-  line says so). A keyboard press on a button carries no modifiers, so the
-  keyboard turns every page through the Document menu. When it overflows, an ellipsis cue at the hidden edge covers
-  the tools faded under it; hovering it shows "Scroll to see other tools"
-  beside the ellipsis, and a rail with nothing to scroll never shows it.
-- Pages are arranged from Page Thumbnails (its right-click menu, drag, the
-  header's +, and the clipboard keys when the thumbnails are focused), as in
-  Revu and Acrobat. The header's Rotate All Pages Left and Right, beside
-  the +, Shift+click on the rail's Rotate buttons, and the Document menu's
-  items of the same names turn every page, whatever is selected, as one
-  undoable change. With Fit Width or Fit Page in force, a rotation that
-  turns the page in view, and its Undo or Redo, fits the turned page
-  again; a free zoom stays (decided 2026-11-25). Arranging is undoable until the document is saved;
-  saving rearranged pages starts the undo history again, since earlier
-  states name pages of the file as it was. Merging open documents is
-  "Merge" (the user's word; Revu calls it Combine), in a dialog like Revu's
-  Combine: open documents ticked in tab order, other PDFs added or dropped,
-  rows dragged into order. It opens the result as a new untitled document,
-  leaves the originals unchanged, and saves unsaved changes first.
-- Single Page view remembers each page's zoom and scroll, as Revu does
-  (decided 2026-11-25). A page not seen before opens as Revu opens it at a
-  zoomed edge: from its top (its bottom when the wheel goes back), at the
-  same zoom and horizontal position, or fitted when Fit Width or Fit Page
-  is in force. The memory is part of the document's restart view, at most
-  100 pages a document; a rotation of a page forgets its view. It also stays
-  for each file after its tab closes, for the last 50 files (the least
-  recently used goes first), and returns when the file opens again (decided
-  2026-11-25 by the owner). It is kept in the app's own data, never in the
-  PDF, under the file's canonical path; a file that moved within its volume
-  is found again by file identity (bookmark, file ID) where the system has
-  one. A file reopens on the page that was shown, in Single Page view, with
-  that page's view; one left in Continuous view opens as usual (owner
-  decision, 2026-11-25). Quitting writes the memory for every open tab.
-  Accepted risk (owner decision, 2026-11-25): a build older than this memory
-  reads a session manifest with `pageViews` as not valid, so after a
-  downgrade it does not restore the last session. The PDFs do not change.
-- Settings ▸ Mouse wheel has Zoom speed (Fine ×1.10, Standard ×1.20,
-  Coarse ×1.35 a notch) and Page turning (Deliberate, Balanced,
-  Responsive) (decided 2026-11-25). Reverse scroll zoom and Zoom speed
-  are together under the heading Zoom (owner decision). The app
-  names no other product there. Responsive, the default, is after Revu 21.2
-  with Single Page set to Scroll, as measured: one notch (delta 120) turns
-  one page at Fit Page and any smaller delta also turns one; zoomed in, a
-  notch scrolls 54 points and one notch more at the edge turns the page;
-  notches during a turn are dropped (a 0 ms burst turns about one page,
-  gaps of 50 to 75 ms three or four, 100 ms or more every notch). Butter
-  Paper drops notches less than 40 ms after a turn, turns from the page
-  last asked for, and never queues a turn, so a fast spin no longer goes on
-  turning after the wheel stops. Unlike Revu, a part notch counts only when
-  the parts make a whole notch. Balanced and Deliberate turn one page a spin
-  (notches with no gap over 180 ms, or 450 ms) and stop at each page edge,
-  for readers who find Revu's flicking too fast. Zoom speed applies to every
-  discrete-wheel zoom, which moves smoothly unless reduce motion is set. A
-  trackpad pinch or Ctrl+swipe does not follow it: it follows the fingers,
-  so a speed would break the direct feel.
-- The viewer toolbar has Undo and Redo at its left; the page navigator,
-  zoom, fit and page-mode controls in its centre; and Edit PDF and the
-  page's Scale at its right. CAD View was removed from it. The page
-  navigator is after Revu's: First page, Previous page, "3 / 12" (click it
-  to type a page), Next page and Last page. The narrower toolbar forms
-  drop the four page buttons; the page field always shows, and the page
-  keys and menu still turn pages. The centre controls are centred in the
-  toolbar while they fit between its sides; in a narrower toolbar they meet
-  the wider side and move toward the narrower one, rather than losing
-  controls.
-- Page text editing takes the best of Revu, Acrobat and OnlyOffice rather
-  than matching Revu alone (Revu's Edit Text is line-only, for minor
-  changes). The target:
-  - Edit PDF is a mode, not a tool (a choice made for Butter Paper; all
-    three use a separate tool): a toggle at the right of the viewer toolbar
-    (`Shift+T`) under which Select edits and moves the page's own text,
-    drawings and images, as Acrobat's Edit Text & Images does, wherever no
-    markup or form field takes the press. Markups and fields stay on top,
-    so reviewing and editing need no tool change.
-  - Revu's fidelity: edits are drawn in place by PDFium, untouched lines
-    keep their exact bytes, and the original embedded font is used.
-  - Acrobat's unit: a double-click edits the recognised paragraph (a click
-    selects it to move), which reflows within its width. A block that
-    grows past its space extends downward with a warning outline. Enter
-    starts a new line; Escape or a click away finishes.
-  - No font is ever required, unlike Acrobat. Characters come from the
-    embedded program, then an installed font of the same name, then the
-    closest bundled family. Fonts that are not embedded or are missing
-    glyphs never block editing. The Properties panel names any substitute.
-  - Formatting from Acrobat and OnlyOffice: font (any installed or bundled
-    face, embedded as a subset), size, colour, bold, italic, alignment and
-    line spacing; lists that continue their bullets and numbering, and
-    paragraphs that flow between columns (OnlyOffice). While Edit PDF is
-    on, a format bar below the viewer toolbar holds the text controls as a
-    word processor's formatting bar does, as well as the Properties panel:
-    each control is the panel's own change, with its undo step (decided
-    2026-11-28 by the owner). It shows every control in every state,
-    disabled while no text is edited, and merges lower-priority groups into
-    a menu when narrow.
-  - Lists edit as in a word processor (decided 2026-11-28 by the owner):
-    Enter, Backspace, Tab and the bar's Bulleted List and Numbered List
-    buttons work on items, and numbers follow. Lines are a list only when
-    the layout is certain (`list_confidence` in `pdf_text_lists.rs`): two
-    or more items in sequence (one bullet, or ordinals that count on by
-    one) whose markers and texts start at shared edges, each within 3.5 em
-    of the last; or one bullet glyph (not a dash) set off by a tab-like
-    gap, or one ordinal with a tab-like gap and a wrapped line at its text.
-    Never a marker drawn smaller than its text (a footnote), a line with a
-    dot leader or a page number along its baseline (a table of contents),
-    a line crossed by a table's rule, or an item whose wrapped lines start
-    under its marker. Anything less certain stays plain paragraphs, as
-    before: a wrong list is worse than a missed one. Numbers renumber only
-    within the edited paragraph (one list on one page and in one column);
-    a list that continues in another column or on another page keeps its
-    numbers.
-  - Signed PDFs: warn that saving invalidates the signatures, then allow
-    editing (Revu refuses).
-  - PDFs whose permissions forbid changing content (owner restrictions,
-    which open without a password and which Acrobat honours): ask the user
-    to agree before editing their content, then allow it, keeping the
-    file's permissions on save. The restriction is advisory (any app can
-    print or decrypt such a file), so refusing outright only pushed users to
-    print a copy; the question keeps editing a statement's figures
-    deliberate.
-  - Structure comes from the PDF's own data first: paragraphs are the
-    structure tree's paragraph elements. Lines it puts in no paragraph (all
-    of an untagged PDF's, such as Word reports saved without tags) join
-    only on firm layout evidence, as a word processor wraps: same font,
-    size and left edge at an even pitch, nothing ruled between them, and
-    the line above full (the next line's first word would not have fitted
-    in its column or ruled cell). A wrong join is worse than a missed one,
-    so lists and centred or right-aligned text still edit a line at a time.
-    Editing every line of a wrapped cell paragraph alone drew edits over
-    their neighbours.
-  - Tables edit as tables (beyond Acrobat and Revu, which edit a cell's
-    text as loose text): a table is what the PDF's structure tree declares
-    (a Tagged PDF's `Table`, as Word, Google Docs, LibreOffice and Acrobat
-    write), and on a page without one, a grid its rules close on every side
-    with an inner rule and text in it (a Word report saved without tags),
-    with no question asked. Editing such a report's cells as loose text ran
-    a growing cell over the next row; a closed ruled grid is firm enough
-    evidence, and its rows growing is what the user expects.
-    Cells wrap and rows grow to fit their text, Tab moves between cells,
-    rows are inserted and deleted from the page menu, and a column border
-    drags to resize its two columns (their text rewraps). The structure
-    tree is kept true to the edited rows and columns, so a table stays a
-    table after saving; a table that continues on another page, or has
-    merged cells, keeps its rows (and the continuing one its columns).
-    Only the table changes: content outside it never moves with it, and
-    nothing moves between pages (as in Acrobat and Revu). A table or
-    paragraph that grows into other text, or past the page's bottom edge,
-    shows a warning label saying so, not an outline, and the user moves
-    what is in the way.
-    Pushing content below, footer and margin detection, and pagination
-    across pages were tried and removed: they rested on layout guesses
-    (what is a footer, how much room a page has) that held on the sample
-    reports and failed on others.
-- Heavier rework of a PDF goes to a word processor: Convert to Word
-  Document converts it with Butter Paper's own converter, on every
-  platform, saves the .docx beside the PDF (in Downloads for another
-  app's copy or a PDF on a read-only disk; asking before replacing an
-  existing one) and offers to show or open it. Unsaved changes are saved
-  first. It depends on no installed app: driving Microsoft Word (AppleScript,
-  COM) failed silently for users and needed Word, which Linux lacks. Other
-  converters were rejected: LibreOffice's import and ONLYOFFICE's
-  `DocxRenderer` (AGPL; its table builder is a stub) make floating text
-  boxes, and pdf2docx (AGPL) breaks row heights and clips text. The
-  converter reads pages as Edit PDF does, so paragraphs, tables and runs
-  come out as flowing paragraphs and real Word tables, never text boxes.
-  It writes the OOXML and its zip itself over `flate2` and `crc32fast`,
-  already in the dependency tree, rather than `docx-rs` (MIT), which would
-  add `zip`, `xml-rs` and their dependencies for little of the work.
-- Form fields are filled with the Select tool, as in Acrobat and Revu; Edit
-  PDF edits only the page's own content. Fillable fields are
-  outlined in the selection blue whenever Select is active (a choice made
-  for Butter Paper), filled faintly on hover and strongly when focused,
-  matching Edit PDF's paragraph outlines.
-  Markups sit above fields: a press on a markup selects it.
-
-- About Butter Paper and Settings are available in both application menus.
-  Settings is a dedicated reusable window built on gpui-component's stock
-  Settings (decided 2026-11-18, replacing a custom category rail, heading
-  sidebar and Jump to section menu): its sidebar searches and lists the
-  pages (Updates, Markups, Signatures) and each page's groups, and each
-  section is a titled stock group. Settings owns update
-  checks, their visible results and the check frequency. Its Updates
-  category shows Automatic checks first, then Version (with the download's
-  size and percentage while one runs), then What's new only while there is
-  an update to install. Checks discover releases and download them
-  automatically in the background. Every copy has Check for Updates under
-  About in the Butter Paper menu: a Microsoft Store copy opens its Store
-  page, an installed release checks and opens Updates in Settings, and other
-  copies open the releases page.
-  While there is update work (checking, downloading, an update to download
-  or one ready), a slim status button is pinned to the right end of the
-  in-app menu bar. On macOS with that menu bar turned off, it sits beside
-  the template control instead, separated by a full-height vertical rule and
-  matching the adjacent control height and neutral outline style.
-  Checking and downloading open Updates in Settings. An available or ready
-  update opens a popup: Download Update or Restart to Update, and View
-  Release Notes. Failed downloads can be retried there or in Settings.
-  Default automatic checks run at startup for
-  beta builds and weekly for stable builds, preserving saved user choices.
-  Restart uses the normal unsaved-work quit flow.
-- Interface size: users cannot change it for now (decided 2026-11-23). At
-  larger sizes the layout was not correct: button outlines collapsed,
-  rows collided, icons stayed small and padding squeezed. The View menu
-  has no interface size items, and Cmd+Shift+=, Cmd+Shift+− and
-  Cmd+Shift+0 (Ctrl on Windows and Linux) do nothing. Page zoom keeps
-  Cmd+=, Cmd+− and Cmd+0. A profile saved at a larger size opens at the
-  default size, and the next save stores the default. To make the app
-  larger, use the operating system's display scaling (a Retina or scaled
-  macOS display, Windows 125% or 150%), which scales the whole window
-  evenly. The backlog has the item to bring the control back.
-- The view never flashes (decided 2026-11-17, after flashes were fixed one
-  command at a time). Two rules in the viewer apply to every change, so a
-  new command gets them without its own fix:
-  - A frame never paints a document without its layout. When a change
-    drops the layout, the workspace lays the pages out again in `render`,
-    before the frame paints (`replan_before_paint`). A document shown for
-    the first time takes the window's last measured viewport. Only the
-    first document in a new window has none: its first frame shows the
-    canvas without the page, never a page that then changes size.
-  - Pages keep their tiles on screen until their new tiles arrive. When the
-    pages are rendered again (`invalidate_raster`), the caller says where
-    each shown page went: the same place, a new place, turned, or changed.
-    Each page that still shows the same content keeps its tiles, moved and
-    turned with it. Only a page whose content changed loses them.
-  A change to the content does not move the view. Only a navigation moves
-  it: rotating the page in view leaves the view where it is.
+- No toolbar labels: removed in 0.6.10 as visually noisy; tooltips name each
+  item. (0.6.9 had a label under each control and View ▸ Show Toolbar
+  Labels. The toolbar is 48 points high again, and the stored
+  `toolbar_labels` value is ignored.) While the toolbar is in its widest
+  form and has the room, a plain muted "Edit:" and "Scale:" text stands
+  before the Edit PDF and Scale buttons. It is not a Tab stop and does
+  nothing when clicked. It goes before any button collapses.
 - Spacing is an 8pt grid (decided 2026-11-18; `layout_metrics.rs`).
   Controls are 32px. Every edge and every gap between controls is 8px;
   groups of controls are 16px apart. A bar's stated size includes its 1px
   line, drawn inside it without taking layout space: the tab row, the viewer
-  toolbar and the panel headers are 48px high (8 + 32 + 8; the viewer
-  toolbar's row is 64px while toolbar labels show), the left rail is
+  toolbar and the panel headers are 48px high (8 + 32 + 8), the left rail is
   48px wide and the two-column tool rail 88px (8 + 32 + 8 + 32 + 8). The
   status bar is 36px (8 + its 20px controls + 8). Panels have 8px margins.
   Stock dialogs and menus keep gpui-component's own spacing.

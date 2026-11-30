@@ -21,7 +21,8 @@ reference; entries marked *native* are deliberate departures from it.
 - Holding the middle button is Pan while held: the Pan tool shows active and
   the cursor is a closed hand. The current tool and a markup being drawn are
   kept. A middle double-click fits the view as Revu does: Fit Width in
-  Continuous, Fit Page in Single Page and in Two Pages.
+  Continuous and Two Pages Continuous, Fit Page in Single Page and Two
+  Pages.
 - A rail click selects a tool; clicking the selected tool again (or
   double-clicking) toggles its properties.
 - After placing a markup the tool returns to Select with the new markup
@@ -352,7 +353,7 @@ tooltip expands the instructions when the window truncates them.
   point. The middle button, the wheel and Space pan stay navigation: they
   finish nothing.
 - With the Select tool, a press on empty space of a page that is not the
-  current page (the other page of a pair in Two Pages view, a neighbouring
+  current page (the other page of a pair in a two-page view, a neighbouring
   page in Continuous view) only makes that page current (decided
   2026-11-30): it starts no selection box or lasso, and it changes no
   selection. The next press, on the now current page, acts as usual. A press
@@ -387,9 +388,9 @@ tooltip expands the instructions when the window truncates them.
   instead where below would leave the page), or at the line's middle when
   the caption is empty or moved off, so no handle covers the text. A turned Text Box and a Dimension caption are edited in an
   upright box over where the text sits.
-- A Callout or Cloud+ caption box fits its text and stays against its
-  leader; a new Callout's box sits beyond the drag end, away from the arrow
-  tip.
+- A Callout or Cloud+ caption box with Auto fit to text on (below) fits
+  its text and stays against its leader; a new Callout's box sits beyond the
+  drag end, away from the arrow tip.
 - A Callout's leader meets its text box at the middle of its left or right
   side. When the text box moves or changes size (a drag, its preview, an
   arrow key, a refit to the text or a style change), the leader meets the
@@ -413,7 +414,8 @@ tooltip expands the instructions when the window truncates them.
   and takes again the side whose landing points at the cloud without
   crossing the cloud or the text box, turning back over the landing, or
   crossing other markups. Where both sides are almost equal, it keeps the
-  side it met. Its tip is the cloud point nearest the knee. A side set by
+  side it met. Its tip is the cloud point nearest the knee from which the
+  leader keeps clear of the text (below). A side set by
   dragging the knee (below) holds only until the leader is routed again.
   When the cloud lies level with the landing and too near for its
   length, the landing stops 6 pt short of the cloud (halfway, when the gap is
@@ -429,11 +431,21 @@ tooltip expands the instructions when the window truncates them.
   out sets the length again). That side holds until the text box or the
   cloud moves or changes size, the text is refitted or the style changes:
   then routing chooses the side again (above). The
-  tip stays, unless the leader would then cross the cloud or the text or turn
-  back. The Landing field in the
+  tip stays, unless the leader would then cross the cloud or the text, turn
+  back, or come near the text; then the tip moves to the nearest cloud point
+  that keeps the leader clear. The Landing field in the
   Cloud+'s properties sets the same length (0 to 720 pt); 0 gives no landing.
   The length is the knee's place in the `/CL` callout line, so other apps
   read it and it reopens from there.
+- A Cloud+ leader keeps clear of its text (changed 2026-11-30). Its slant,
+  from the tip to the knee, stays at least 6 pt from every edge and corner
+  of the text box; a landing shorter than 6 pt keeps the slant only as far
+  off as its knee. This holds after a knee drag and after routing. When no
+  tip on the cloud gives this room (a knee on the far side of the text, so that the leader runs back past it), the knee
+  goes out along the landing to the shortest length that does. The `/CL`
+  line has only a tip, a knee and a connection, so the leader cannot bend
+  round the corner. When no length does (the text stands level across the
+  cloud's whole height), the knee stays where it was.
 - A Cloud+'s Bump size (0 to 4, default 2; stored as `/BE /I`, the PDF's
   border-effect intensity; the same property as a Cloud's) sets the size of
   its bumps. Every Bump size field (the Cloud and Cloud+ properties and the
@@ -451,17 +463,24 @@ tooltip expands the instructions when the window truncates them.
   font wide and one line tall in its margin, with the caret in it. It grows
   as it is typed in, and commits fitted to its text. Text Box points do not
   snap, so this corner does not snap either.
-- Auto fit to text (decided 2026-11-30 by the owner) is a Text Box setting,
-  on for every new box. It is a checkbox in the Text Box properties (Size
-  row) and a ticked item "Auto Fit to Text" in the canvas menu while Text Boxes are selected.
-  The menu item is ticked when every selected box has it on; choosing it
+- Auto fit to text (decided 2026-11-30 by the owner; extended to every
+  markup with a text box on 2026-11-30) is a setting of the Text Box, the
+  Callout and the Cloud+. One shared rule set (`text_fit.rs`) serves all
+  three. It is a checkbox in each kind's properties ("Size" row, the same
+  control in each panel) and a ticked item "Auto Fit to Text" in the canvas
+  menu while the selection holds any of these markups. A Dimension's
+  caption has no box of its own, so it has no such setting.
+  The menu item is ticked when every selected markup has it on; choosing it
   turns it on for all of them, or off when all have it. Each change is one
   undo step with the resize it makes. While it is on:
-  - Each change of the text or its style fits the box to its text, with
-    its top-left corner kept: as wide as its longest line (lines never wrap,
-    so the page edge sets no limit) and as tall as its lines, with no blank
-    space below the last one. Text being typed in place shows the box
-    growing and shrinking.
+  - Each change of the text or its style fits the box to its text: as wide
+    as its longest line (lines never wrap, so the page edge sets no limit)
+    and as tall as its lines. A Text Box keeps its top-left corner and has
+    no blank space below its last line. A Callout or Cloud+ caption keeps
+    the side its leader meets and the middle of that side, keeps its
+    minimum caption size (24 by 44 pt), and its leader is routed again, as
+    after a move. A Cloud+ cloud does not change. Text being typed in place
+    shows the box growing and shrinking.
   - A box keeps the width it was drawn with as its narrowest. A box placed
     with a click has no narrowest width. A new drawn box keeps its drawn
     height until its text or style next changes.
@@ -470,8 +489,13 @@ tooltip expands the instructions when the window truncates them.
     turns it off: the box then keeps the size it was given.
   - Turned on, the box fits its text alone at once. Turned off, the box
     keeps its size, and text that grows past it is clipped, as before.
-  Callout and Cloud+ captions always fit their text (above), and a
-  Dimension's caption has no box of its own, so they have no such setting.
+  - The tool defaults of the Text Box, Callout and Cloud+ tools have the
+    same checkbox, on by default. A new markup takes it from its tool. A
+    new Callout or Cloud+ is selected while its text is typed, so its
+    properties and the canvas menu show the setting then too. A new Text Box
+    is no markup until its text is committed; a press on the tool defaults'
+    checkbox while it is typed commits it, keeps the Text Box tool, and
+    applies the change to that box (one undo step).
 - Double-clicking a markup's text (a Text Box, or the caption of a Callout,
   Cloud+ or Dimension) edits it on the page with the word under the pointer
   selected. Double-clicking elsewhere on a markup opens its properties. While
@@ -519,8 +543,13 @@ tooltip expands the instructions when the window truncates them.
   that starts over the panel's empty space or a label keeps scrolling the
   panel when a field passes under the pointer; one that starts over a field
   belongs to that field, and the panel stays still.
-- Select All works on the current page. Locked markups cannot be moved,
-  resized or deleted.
+- Select All (Cmd+A on macOS, Ctrl+A elsewhere) selects the current page's
+  text with the Select tool and Edit PDF off (see
+  [Selecting page text](#selecting-page-text)). With another tool, in Edit
+  PDF, or on a page without text, it selects the current page's markups.
+  Edit ▸ Select All Markups (Cmd+Shift+A, Ctrl+Shift+A) always selects the
+  current page's markups (changed 2026-11-30). Locked markups cannot be
+  moved, resized or deleted.
 
 ## Selecting page text
 
@@ -529,24 +558,44 @@ copy it, as Acrobat's does; nothing about the PDF changes.
 
 - Markups, fillable fields and links take a press first. Elsewhere a press in
   text places the start of a selection and dragging extends it, in reading
-  order, to the nearest place in the page's text, including across lines
-  and paragraphs. With text highlighted, a press away from it (on empty
+  order, to the nearest place in the text, including across lines,
+  paragraphs and pages. A drag onto another page in view (continuous view or
+  a two-page view) selects the rest of the first page, every page between and
+  the second page up to the pointer. In the gap between pages, or beyond
+  them, the pointer counts as the end of the page above it or the start of
+  the page below it, the nearer one. Dragging back shrinks the selection.
+  Near the view's edge the drag scrolls the view, faster nearer the edge. With text highlighted, a press away from it (on empty
   page, a markup, a form field or a link) only clears it: it starts no
   selection box or lasso, selects nothing, and its drag and release do
   nothing. The next press acts as usual. A press in other page text starts
   a new selection; Shift-click extends this one.
 - Blank space in a paragraph's frame (the box round its lines; a table
-  cell's text is its own paragraph) counts as text: right of a short line
-  or between lines, a press starts at the nearest line's nearest place,
-  so a drag from beside a line's end selects from that end. Outside every
-  frame, a press on empty page starts a selection box as before.
+  cell's text is its own paragraph) counts as text, as in a document
+  editor. The line is the one in the pointer's row, by its height on the
+  page: right of a short line the press starts at that line's end, left of
+  an indented line at its start, never on the longer line above or below.
+  Where two lines' boxes overlap, the row is the line whose middle is
+  nearer. A press selects nothing by itself, and a small movement of the
+  pointer during it stays on that line. Only the drag extends the selection
+  to other lines. A drag over blank space follows the same rows. Edit PDF
+  places its caret by the same rows. Outside every frame, a press on empty
+  page starts a selection box as before.
 - Double-click selects a word, triple-click its paragraph (Edit PDF's
   paragraphs); Shift-click extends the selection.
-- Copy puts the selected text on the clipboard, a line break between lines.
-  Selecting text clears a markup selection, and selecting a markup clears
-  the text selection; Escape and changing tool clear it too.
-- The text is what Edit PDF reads, as the page shows it after edits;
-  a selection stays on the page it began on.
+- Select All (Cmd+A, Ctrl+A), with the focus on the page, selects all text on
+  the current page (in Split View, the active pane's current page). A
+  second Select All, while that selection is unchanged, selects the text
+  of the whole PDF. It returns at once: the highlight shows on the pages in
+  view, whose text the worker reads as they come into view. A focused text
+  field, or the paragraph that Edit PDF edits, keeps its own Select All.
+  Select All Markups selects the page's markups instead.
+- Copy puts the selected text on the clipboard in reading order, page by
+  page, a line break between lines and between pages. When pages of the
+  selection are not read yet, Copy reads them from the worker a few at a
+  time and puts the text on the clipboard when all are read; the status bar
+  says so. Selecting text clears a markup selection, and selecting a markup
+  clears the text selection; Escape and changing tool clear it too.
+- The text is what Edit PDF reads, as the page shows it after edits.
 
 ## Searching
 
@@ -1323,7 +1372,7 @@ size (1 in = 1 in).
 
 - The current page is the one the page navigator shows. The ruler and the
   caret act on it alone; the ruler's tooltip names it (`Page Scale on: page
-  3 at 1:100. Click to remove page 3's scale.`).
+  3 at 1:100`, and on its second line `Click to remove page 3's scale`).
 - Off removes the page's scale, as one undoable change, and the ruler
   remembers it: on brings it back without asking, while the document is
   open. Measurements already made keep their values. The status bar says
@@ -1548,7 +1597,8 @@ with it.
   discrete mouse wheel. Scrolling up zooms in; Reverse Scroll Zoom flips it.
   Each page-view button's ▾ menu holds its view's mouse-wheel setting. In
   the narrow toolbar's View menu, each view has a "Mouse Wheel" submenu
-  indented under it (after Two Pages' options), enabled only while that
+  indented under it (after a two-page view's Cover Page Alone), enabled
+  only while that
   view is in use; a disabled one does not open.
 - In Single Page, the mouse wheel (set to Scroll), the arrow keys and Page
   Up/Page Down scroll a page larger than the view until its edge is in
@@ -1578,10 +1628,9 @@ with it.
   and scroll for the document, and switching views keeps the memory. The
   memory is saved with the session, for the last 100 pages seen. Closing a
   file's tab keeps its memory (the page left too, and the page view, Cover
-  page alone, Continuous Scroll and Split View), for the last 50 files in the app's data; the
+  Page Alone and Split View), for the last 50 files in the app's data; the
   file's next tab opens on the page left, in Single Page view with that
-  page's view, or in Two Pages view with its cover and Continuous Scroll
-  settings, in one or two
+  page's view, or in a two-page view with its cover setting, in one or two
   panes as left, unless a restored session view brings its own. A file left
   in Continuous view in one pane opens as usual, with its pages remembered. Quitting keeps the memory of every open tab the same way.
 - Settings ▸ Mouse wheel ▸ Page turning sets how the discrete mouse wheel
@@ -1647,7 +1696,7 @@ with it.
   - A dark page has a one-pixel grey ring outside its edge, so it stands
     apart from the viewport. The ring never insets the page image.
   - Thumbnails follow the setting.
-- The page navigator in the centre of the view toolbar shows the page in
+- The page navigator, in the right group of the view toolbar, shows the page in
   view of the total ("3 / 12") between First and Previous page, and Next
   and Last page, which are disabled at either end. The page number is a
   stock input (small, centred) with the muted "/ 12" beside it, at rest and
@@ -1666,7 +1715,7 @@ with it.
   quick presses keep going while pages render.
 - Every joined group of controls in the view toolbar (Undo | Redo; First |
   Previous | the page number | Next | Last; Zoom Out | Zoom In | the zoom
-  menu; Fit Width | Fit Page; the three page-view splits and the Page Scale
+  menu; Fit Width | Fit Page; the four page-view splits and the Page Scale
   split; the CAD view and its settings) shows a 1 px divider between every pair of adjacent
   members, the group's full height, in the outline buttons' border colour,
   in every form of the toolbar. A stock button group draws it with its
@@ -1674,16 +1723,17 @@ with it.
   `toolbar_divider` (`toolbar_group.rs`). A selected page-view button, whose
   two halves fill with the divider's colour, shows its seam in a slightly
   stronger line.
+- The toolbar has two groups. Left, from the edge: Undo, Redo, Edit PDF
+  and the Scale, each of the last two with a muted "Edit:" or "Scale:"
+  text before it while the widest form has room for it (the text is not a
+  Tab stop and does nothing). Right, flush with the edge: the page navigator,
+  zoom, Fit, the page views, Split View and the signatures button. The Page
+  item has no outer frame: only its page field has an input box, and "/ 12"
+  is plain text. There are no toolbar labels (removed in 0.6.10).
 - Undo and Redo, at the toolbar's left, do what the Edit menu's Undo and
   Redo do, and are enabled as they are. In the narrowest toolbar Redo is
   hidden: Shift+click on Undo redoes, and only there does Undo's tooltip
   say so (Undo is then enabled while either can act).
-- While View ▸ Show Toolbar Labels is on (the default), a label under each
-  view toolbar control is part of that control's target: a press on it
-  does what a press on the control does, and under a joined pair (Undo |
-  Redo, Fit Width | Fit Page) each half acts as the button above it. A
-  press on a disabled control's label does nothing. The narrowest form
-  shows no labels. See decisions.md for the labels and their spacing.
 - A press on anything drawn over the page (a menu of the in-window menu
   bar, a popup, a notification, a dialog, the find bar) acts only there or
   dismisses it; it never also selects, draws or edits on the page beneath.
@@ -1724,43 +1774,62 @@ with it.
   document scrolls; after a pan it may scroll back towards the pages but no
   further out.
 - Zoom In, Zoom Out, Actual Size and the zoom menu zoom about the view centre.
-  Zoom In and Zoom Out (buttons and shortcuts) step to the next whole 10%:
-  136% goes to 140% or 130%. While the view moves, a press steps from where
+  Zoom In and Zoom Out (buttons and shortcuts) step to the next whole 25%:
+  136% goes to 150% or 125%. The mouse wheel keeps its own 10% steps. While the view moves, a press steps from where
   the motion ends, so quick presses each add a step.
   When these or the fit buttons change the zoom, each page shows
   its old render scaled to the new size until its new render is complete; a
   zoomed page skips the low-resolution preview pass, so it never turns
   blurry in between.
-- Switching between Continuous, Single Page and Two Pages keeps the current
-  page, and the point at the view centre when it is on that page. A switch
-  to or from Two Pages with a fit in force fits again in the new view, with
-  a motion: Fit Width keeps the page point at the top of the view in place,
-  as after a resize, and Fit Page the point at the view centre. A
-  double-click on a page-view button (Continuous fits width, Single Page
-  and Two Pages fit the page) switches and fits in one motion. From Two
-  Pages with the other fit in force, the view first turns towards the fit
-  in force, then to the new fit, with no jump.
+- There are four page views, in this order: Continuous, Single Page, Two
+  Pages Continuous and Two Pages. Continuous and Two Pages Continuous
+  scroll through every page or pair; Single Page and Two Pages show one
+  page or one pair at a time. Each is its own toolbar split button and
+  View menu item, with the check on the view in use.
+- Switching between the views keeps the current page, and the point at
+  the view centre when it is on that page. A switch to or from a two-page
+  view with a fit in force fits again in the new view, with a motion: Fit
+  Width keeps the page point at the top of the view in place, as after a
+  resize, and Fit Page the point at the view centre. A switch between the
+  two two-page views shows the current page's row, fitted again at once
+  when a fit is in force.
+- Double-click rules (decided 2026-12-01 by the owner). Each double-click
+  switches and fits in one motion, and keeps the current page. From a
+  two-page view with the other fit in force, the view first turns towards
+  the fit in force, then to the new fit, with no jump.
+
+  | Double-click | Result |
+  | --- | --- |
+  | Continuous button | Continuous, Fit Width |
+  | Single Page button | Single Page, Fit Page |
+  | Two Pages Continuous button | Two Pages Continuous, Fit Width (the pair fills the width) |
+  | Two Pages button | Two Pages, Fit Page (the pair fits the window) |
+  | Fit Width | Fit Width, and the same number of pages across, scrolled: Single Page becomes Continuous, Two Pages becomes Two Pages Continuous; Continuous and Two Pages Continuous stay |
+  | Fit Page | Fit Page, and the same number of pages across, one at a time: Continuous becomes Single Page, Two Pages Continuous becomes Two Pages; Single Page and Two Pages stay |
 - The zoom commands, Fit Width and Fit Page move the view over 200 ms (at
   once with reduce motion set). A motion ends exactly where the command
-  puts the view: a fit frames the page, or in Two Pages its row. The view
+  puts the view: a fit frames the page, or in a two-page view its row. The view
   zooms about the one point that stays still from the start to the end, so
   the pages move in a straight line. While the view moves, the toolbar
   shows where it ends: the fit chosen stays selected and the zoom shows its
   end. A command during a motion goes on from where the view is. The same
   command again lets the motion go on. A view switch or a window resize
   during a motion changes where it ends. A page turn, a thumbnail, a
-  scroll key, Cover Page Alone, Continuous Scroll or a Split View pane
-  change first puts the
+  scroll key, Cover Page Alone, a switch between the two two-page views or
+  a Split View pane change first puts the
   view at the motion's end. The wheel or a pinch stops the motion where it
   is.
-- Two Pages view (the third page-view button, View ▸ Two Pages View) shows
+- Two Pages Continuous view (the third page-view button, View ▸ Two
+  Pages Continuous View) shows
   the pages side by side in pairs, pages 1–2, 3–4 and so on, and scrolls
   through the rows as Continuous does. Its ▾ menu (and View ▸ Cover Page
-  Alone) has "Cover Page Alone": page 1 alone, then 2–3, 4–5. The narrow
-  toolbar's View menu shows it indented under Two Pages View. In every
-  menu it is disabled while the view is not Two Pages (decided
-  2026-11-29): it keeps its value and applies again when Two Pages turns
-  on. Every row is
+  Alone) has "Cover Page Alone": page 1 alone, then 2–3, 4–5. It is one
+  setting for both two-page views: Two Pages' ▾ menu has it too. The
+  narrow toolbar's View menu shows it indented under each two-page view.
+  In every menu it is disabled while the view is not a two-page view
+  (decided 2026-11-29), and in a ▾ menu or under a view in the narrow
+  View menu while that view is not the view in use: it keeps its value
+  and applies again when a two-page view turns on. Every row is
   centred. A page alone in its row (the cover, an odd last page, a
   document of one page) is centred on its own. The pages of a row meet at their tops; each page keeps its own
   size and rotation, so a turned page turns alone. Fit Width fits the full
@@ -1775,17 +1844,14 @@ with it.
   Continuous. The current page is the one under the view centre or the one
   clicked, and stays current while its row is the one in view and it
   shows; a page gone to brings its row to the top and stays current until
-  the view scrolls. Every tool draws on either page. Two Pages keeps one
-  zoom and scroll for the document, as Continuous does; the session
-  restores the view, the cover setting and Continuous Scroll, and so does
-  the file's memory when the file opens again after its tab closed. Its
-  mouse-wheel setting is its own, Zoom by default (decided 2026-11-28 by
-  the owner).
-- Two Pages view's "Continuous Scroll" (its ▾ menu below Cover Page Alone,
-  View ▸ Continuous Scroll, and indented under Two Pages View after Cover
-  page alone in the narrow View menu) is on by default: the view scrolls
-  through every row, as above. It has Cover Page Alone's menu rules. Off,
-  Two Pages shows one spread at a time, as Single Page view shows one
+  the view scrolls. Every tool draws on either page. Two Pages Continuous
+  keeps one zoom and scroll for the document, as Continuous does; the
+  session restores the view and the cover setting, and so does the file's
+  memory when the file opens again after its tab closed. Each two-page
+  view has its own mouse-wheel setting, Zoom by default (decided
+  2026-11-28 by the owner for Two Pages, and kept for both views).
+- Two Pages view (the fourth page-view button, View ▸ Two Pages View)
+  shows one spread at a time, as Single Page view shows one
   page: the pair holding the current page, or a page alone in its row
   (the cover with Cover Page Alone, an odd last page) centred. Only that
   spread is laid out. Next and Previous page, First and Last page, Home
@@ -1800,7 +1866,9 @@ with it.
   in force fits each spread turned to again, so a spread of other sizes
   fills the view too. Zoom and fit motions are as in the other views.
   Single Page's per-page memory does not apply. In Split View each pane
-  has its own setting.
+  has its own view. A session or file memory stored by 0.6.9 as Two Pages
+  with "Continuous Scroll" on opens as Two Pages Continuous, and off as
+  Two Pages.
 - Split View (the icon toggle after the page views, View ▸ Split View)
   shows the document in two panes side by side, each with its own scroll,
   zoom, fit, page and page view. Markups, edits, Undo and Redo, the
@@ -1870,7 +1938,7 @@ with it.
   signature), and the camera or phone where available, two to a row. Each
   is cleaned up alike: the paper made transparent and cropped to the ink.
 - A digitally signed PDF shows a signatures button at the view toolbar's
-  trailing edge, after Edit PDF and the Scale: the shield alone, so the toolbar keeps
+  trailing edge, after the page layout: the shield alone, so the toolbar keeps
   its room, with the verdict in its tooltip and accessible name: grey
   "Checking signatures…" while its signatures are
   checked in the background, then "Signed" (green shield), "Signer not

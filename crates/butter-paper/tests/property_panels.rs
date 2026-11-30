@@ -161,10 +161,12 @@ fn the_text_field_shows_the_text_and_reports_one_edit_when_committed(cx: &mut Te
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(edits.borrow().len(), 1);
 
-    // Cmd/Ctrl+Enter commits it without leaving a new line behind.
+    // Cmd/Ctrl+Enter commits it without leaving a new line behind. The
+    // field left the caret at the start when it lost the keyboard.
     cx.update(|window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    cx.simulate_keystrokes("end space n o w secondary-enter");
+    assert_eq!(input.read_with(cx, |input, _| input.selected_range()), 0..0);
+    cx.simulate_keystrokes("down end space n o w secondary-enter");
     cx.run_until_parked();
     let committed = edits.borrow().clone();
     assert_eq!(committed.len(), 2);
@@ -752,4 +754,119 @@ fn the_text_field_shows_whole_lines_and_grows_with_wrapped_text(cx: &mut TestApp
 
     let again = show_text(cx, &inspector, "Site note");
     assert_eq!(again, short, "the field shrinks again with shorter text");
+}
+
+/// The Text field's vertical scroll offset and its selection.
+fn text_field_view(
+    cx: &mut VisualTestContext,
+    inspector: &Entity<TextBoxPropertyInspector>,
+) -> (f32, std::ops::Range<usize>) {
+    let input = inspector.read_with(cx, |inspector, _| inspector.content_input());
+    input.read_with(cx, |input, _| {
+        (f32::from(input.scroll_offset().y), input.selected_range())
+    })
+}
+
+/// Scroll the Text field down with the mouse wheel.
+fn scroll_text_field_down(cx: &mut VisualTestContext) {
+    let field = cx.debug_bounds(TEXT_BOX_INSPECTOR_TEXT_ID).unwrap();
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: field.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-200.))),
+        ..Default::default()
+    });
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+}
+
+/// The Text field shows a markup's text from its first line, with the caret
+/// at the start, when the markup is selected. A press on the page first
+/// takes the keyboard from the field and keeps the markup selected, so the
+/// field also goes back to its first line when it loses the keyboard. Typing
+/// does not move the scroll.
+#[gpui::test]
+fn the_text_field_shows_new_text_from_its_first_line_and_typing_keeps_its_scroll(
+    cx: &mut TestAppContext,
+) {
+    let (cx, inspector) = open_text_box_inspector(cx);
+    cx.simulate_resize(gpui::size(gpui::px(320.), gpui::px(800.)));
+    let paragraph = "This is a long line of text that wraps in the field. ";
+    let long = paragraph.repeat(40);
+    show_text(cx, &inspector, &long);
+    assert_eq!(text_field_view(cx, &inspector), (0., 0..0));
+
+    // The user clicks in the field and scrolls it, then presses the page:
+    // the field loses the keyboard, and the markup stays selected.
+    cx.update(|window, _| window.activate_window());
+    let elsewhere = cx.update(|_, cx| cx.focus_handle());
+    let field = cx.debug_bounds(TEXT_BOX_INSPECTOR_TEXT_ID).unwrap();
+    cx.simulate_click(field.center(), gpui::Modifiers::default());
+    scroll_text_field_down(cx);
+    let (scrolled, caret) = text_field_view(cx, &inspector);
+    assert!(scrolled < 0., "the wheel scrolls the field: {scrolled}");
+    assert!(caret.start > 0, "the click puts the caret in the text");
+    cx.update(|window, cx| elsewhere.focus(window, cx));
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        text_field_view(cx, &inspector),
+        (0., 0..0),
+        "the field shows its first line again when it loses the keyboard"
+    );
+    // The same text again changes nothing.
+    show_text(cx, &inspector, &long);
+    assert_eq!(text_field_view(cx, &inspector), (0., 0..0));
+
+    // The markup is deselected and selected again.
+    scroll_text_field_down(cx);
+    assert!(text_field_view(cx, &inspector).0 < 0.);
+    inspector.update(cx, |inspector, cx| inspector.clear(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| {
+        inspector.update(cx, |inspector, cx| {
+            inspector.sync(text_box_snapshot(), window, cx)
+        })
+    });
+    show_text(cx, &inspector, &long);
+    assert_eq!(
+        text_field_view(cx, &inspector),
+        (0., 0..0),
+        "the text of a new selection shows from its first line"
+    );
+
+    // A different markup with a different long text.
+    scroll_text_field_down(cx);
+    assert!(text_field_view(cx, &inspector).0 < 0.);
+    show_text(cx, &inspector, &format!("Other. {long}"));
+    assert_eq!(
+        text_field_view(cx, &inspector),
+        (0., 0..0),
+        "the text of a different markup shows from its first line"
+    );
+
+    // Typing at a caret in the scrolled text does not move the scroll.
+    scroll_text_field_down(cx);
+    let (scrolled, _) = text_field_view(cx, &inspector);
+    let field = cx.debug_bounds(TEXT_BOX_INSPECTOR_TEXT_ID).unwrap();
+    cx.simulate_click(field.center(), gpui::Modifiers::default());
+    cx.simulate_input("x");
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    let (typed, caret) = text_field_view(cx, &inspector);
+    assert!(caret.start > 0, "the click puts the caret in the text");
+    assert_eq!(typed, scrolled, "typing keeps the scroll");
+
+    // A different markup while the field has the keyboard.
+    show_text(cx, &inspector, &format!("Third. {long}"));
+    assert_eq!(
+        text_field_view(cx, &inspector),
+        (0., 0..0),
+        "the text of a different markup shows from its first line"
+    );
 }

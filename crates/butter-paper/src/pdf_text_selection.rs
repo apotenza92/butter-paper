@@ -39,6 +39,21 @@ impl SelectableLine {
         Some((dx.hypot(dy), at))
     }
 
+    /// Which row a page point is in, as a sort key: how far the point is
+    /// outside the line's box across the line, then how far it is from the
+    /// middle of the box, both in page units. Lines whose boxes overlap
+    /// across are told apart by the second.
+    fn row_key(&self, point: (f64, f64)) -> Option<(f64, f64)> {
+        let ((_, dy), (_, y)) = self.gaps(point)?;
+        let middle = self.line.rise + (self.line.descent + self.line.ascent) / 2.;
+        Some((dy, (y - middle).abs() * self.scale()))
+    }
+
+    fn scale(&self) -> f64 {
+        let m = self.line.matrix;
+        (m[0] * m[3] - m[1] * m[2]).abs().sqrt()
+    }
+
     /// How far a page point is outside the line's box along the line and
     /// across it, in page units, and the point in the line's text space.
     fn gaps(&self, point: (f64, f64)) -> Option<((f64, f64), (f64, f64))> {
@@ -55,10 +70,7 @@ impl SelectableLine {
                 0.
             }
         };
-        let scale = {
-            let m = self.line.matrix;
-            (m[0] * m[3] - m[1] * m[2]).abs().sqrt()
-        };
+        let scale = self.scale();
         let dx = outside(x, span.0, span.1);
         let dy = outside(y, bottom.min(top), bottom.max(top));
         Some(((dx * scale, dy * scale), (x, y)))
@@ -273,19 +285,41 @@ pub fn selectable_lines_with_tables(
 /// a line: where a press starts selecting and the pointer shows an I-beam.
 /// Inside a paragraph's frame (the box round its lines), blank space
 /// counts too, as right of a short line: there the place is on the
-/// paragraph's line nearest across, then along.
+/// paragraph's line in the row under the point (by its height on the
+/// page), at that line's end when right of it and its start when left.
+/// A frame's row comes before a line just within `tolerance` across, so
+/// a press beside a short line never lands on the line above or below.
 pub fn hit(lines: &[SelectableLine], point: (f64, f64), tolerance: f64) -> Option<TextPosition> {
-    nearest_line(lines, point)
-        .filter(|(_, distance, _)| *distance <= tolerance)
+    row_place(lines, point).or_else(|| {
+        nearest_line(lines, point)
+            .filter(|(_, distance, _)| *distance <= tolerance)
+            .map(|(line, _, x)| TextPosition {
+                line,
+                index: lines[line].index_at(x),
+            })
+    })
+}
+
+/// The place for a page point in a line's box or a paragraph's frame. In
+/// a frame the row decides the line, also where the boxes of two lines
+/// overlap across; a line of another paragraph that the point is on
+/// comes first.
+fn row_place(lines: &[SelectableLine], point: (f64, f64)) -> Option<TextPosition> {
+    let on_line = nearest_line(lines, point)
+        .filter(|(_, distance, _)| *distance <= 0.)
         .map(|(line, _, x)| TextPosition {
             line,
             index: lines[line].index_at(x),
-        })
-        .or_else(|| frame_hit(lines, point))
+        });
+    match (on_line, frame_hit(lines, point)) {
+        (Some(on), Some(row)) if lines[on.line].paragraph == lines[row.line].paragraph => Some(row),
+        (Some(on), _) => Some(on),
+        (None, row) => row,
+    }
 }
 
 /// The place for a page point inside a paragraph's frame but off its lines:
-/// on the smallest such paragraph's line nearest the point.
+/// on the smallest such paragraph's line in the row under the point.
 fn frame_hit(lines: &[SelectableLine], point: (f64, f64)) -> Option<TextPosition> {
     let mut frames: Vec<(usize, [f64; 4])> = Vec::new();
     for line in lines {
@@ -314,39 +348,65 @@ fn frame_hit(lines: &[SelectableLine], point: (f64, f64)) -> Option<TextPosition
             (frame[0]..=frame[2]).contains(&point.0) && (frame[1]..=frame[3]).contains(&point.1)
         })
         .min_by(|a, b| area(&a.1).total_cmp(&area(&b.1)))?;
-    let (line, (_, (x, _))) = lines
+    // The row is chosen across the lines only: a longer line above or
+    // below is never nearer than the short line beside the point.
+    let (line, _) = lines
         .iter()
         .enumerate()
         .filter(|(_, line)| line.paragraph == *paragraph)
-        .filter_map(|(index, line)| line.gaps(point).map(|gaps| (index, gaps)))
-        .min_by(|a, b| {
-            let (gap_a, gap_b) = ((a.1.0.1, a.1.0.0), (b.1.0.1, b.1.0.0));
-            gap_a.partial_cmp(&gap_b).unwrap_or(Ordering::Equal)
-        })?;
+        .filter_map(|(index, line)| line.row_key(point).map(|key| (index, key)))
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal))?;
+    let (_, (x, _)) = lines[line].gaps(point)?;
     Some(TextPosition {
         line,
         index: lines[line].index_at(x),
     })
 }
 
-/// The place in the line nearest a page point, however far: where a drag
-/// that began in text extends the selection to.
+/// The place for a page point however far it is from text: where a drag
+/// that began in text extends the selection to. In a line's box it is
+/// there; in a paragraph's frame, on the line in the row under the point,
+/// as a press there is; elsewhere on the nearest line.
 pub fn nearest(lines: &[SelectableLine], point: (f64, f64)) -> Option<TextPosition> {
-    nearest_line(lines, point).map(|(line, _, x)| TextPosition {
-        line,
-        index: lines[line].index_at(x),
+    row_place(lines, point).or_else(|| {
+        nearest_line(lines, point).map(|(line, _, x)| TextPosition {
+            line,
+            index: lines[line].index_at(x),
+        })
     })
 }
 
+/// The line nearest a page point, its distance and the point along it.
+/// Of lines at the same distance (boxes that overlap across), the one
+/// whose middle is nearest the point.
 fn nearest_line(lines: &[SelectableLine], point: (f64, f64)) -> Option<(usize, f64, f64)> {
     lines
         .iter()
         .enumerate()
         .filter_map(|(index, line)| {
-            line.distance(point)
-                .map(|(distance, (x, _))| (index, distance, x))
+            let (distance, (x, _)) = line.distance(point)?;
+            let (_, middle) = line.row_key(point)?;
+            Some((index, (distance, middle), x))
         })
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal))
+        .map(|(index, (distance, _), x)| (index, distance, x))
+}
+
+/// The start of a page's text.
+pub const PAGE_START: TextPosition = TextPosition { line: 0, index: 0 };
+
+/// The end of a page's text, whatever its lines: past every line.
+pub const PAGE_END: TextPosition = TextPosition {
+    line: usize::MAX,
+    index: usize::MAX,
+};
+
+/// The place after the last character of the page's text.
+pub fn end_of(lines: &[SelectableLine]) -> TextPosition {
+    lines.last().map_or(PAGE_START, |last| TextPosition {
+        line: lines.len() - 1,
+        index: last.chars.len(),
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -428,7 +488,7 @@ fn ranges(
 ) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
     let (start, end) = if a <= b { (a, b) } else { (b, a) };
     (start.line..=end.line.min(lines.len().saturating_sub(1)))
-        .filter(move |_| start != end)
+        .filter(move |_| start != end && !lines.is_empty())
         .map(move |line| {
             let length = lines[line].chars.len();
             let from = if line == start.line { start.index } else { 0 };
@@ -586,5 +646,77 @@ mod tests {
         );
         let (start, end) = paragraph_at(&lines, at(2, 0));
         assert_eq!(selection_text(&lines, start, end), "Footer");
+    }
+
+    /// Three lines 9pt apart, so their 10pt boxes overlap across: a long
+    /// line, a short one and an indented one, all one paragraph.
+    fn tight_page() -> Vec<SelectableLine> {
+        let mut indented = line("indented line", 682., 2);
+        indented.matrix[4] = 96.;
+        let layer = PageTextLayer {
+            page_index: 0,
+            fonts: Vec::new(),
+            lines: vec![
+                line("A long first line here", 700., 0),
+                line("new", 691., 1),
+                indented,
+            ],
+            page_box: None,
+            tagged_tables: Vec::new(),
+            rules: Vec::new(),
+            fills: Vec::new(),
+            objects: Vec::new(),
+            content_restricted: false,
+        };
+        let blocks = vec![PageTextBlock {
+            lines: layer.lines.iter().map(|line| line.anchor).collect(),
+            alignment: crate::pdf_text_blocks::TextBlockAlignment::Left,
+            left: 0.,
+            right: 132.,
+            pitch: Some(9.),
+            edges: Vec::new(),
+            list: None,
+            cell: None,
+            ruled: None,
+        }];
+        selectable_lines(&layer, &blocks, &[])
+    }
+
+    #[test]
+    fn blank_space_beside_a_short_line_is_in_that_lines_row() {
+        let lines = tight_page();
+        // "new" ends at x = 90. Right of it, at heights where the long
+        // line's box above (698–708) overlaps its own (689–699) or not,
+        // the place is the end of "new": never on the line above or below.
+        for y in [690., 694., 698.2] {
+            assert_eq!(hit(&lines, (150., y), 3.), Some(at(1, 3)), "press at {y}");
+            assert_eq!(nearest(&lines, (150., y)), Some(at(1, 3)), "drag at {y}");
+        }
+        // A pointer that moves a little after the press stays there, so a
+        // press selects nothing by itself.
+        let press = hit(&lines, (150., 694.), 3.).unwrap();
+        let moved = nearest(&lines, (151., 694.6)).unwrap();
+        assert_eq!(selection_text(&lines, press, moved), "");
+        // Left of the indented line (it starts at x = 96): its start.
+        assert_eq!(hit(&lines, (80., 683.), 3.), Some(at(2, 0)));
+        assert_eq!(nearest(&lines, (80., 683.)), Some(at(2, 0)));
+        // In the overlap, a point in the text is on the row whose middle
+        // is nearer (the rows meet at 698.5).
+        assert_eq!(hit(&lines, (74., 698.3), 3.), Some(at(1, 0)));
+        assert_eq!(hit(&lines, (74., 698.7), 3.), Some(at(0, 0)));
+        assert_eq!(nearest(&lines, (74., 698.3)), Some(at(1, 0)));
+    }
+
+    #[test]
+    fn a_selection_to_the_end_of_a_page_takes_all_its_text() {
+        let lines = page();
+        assert_eq!(
+            selection_text(&lines, PAGE_START, PAGE_END),
+            "Hello brave\nnew world.\nFooter"
+        );
+        assert_eq!(end_of(&lines), at(2, 6));
+        assert_eq!(selection_text(&lines, at(1, 4), PAGE_END), "world.\nFooter");
+        assert_eq!(selection_text(&[], PAGE_START, PAGE_END), "");
+        assert!(selection_quads(&[], PAGE_START, PAGE_END).is_empty());
     }
 }

@@ -1007,10 +1007,14 @@ fn push_zoom_and_scroll(encoded: &mut String, zoom: RestartZoom, scroll: (f32, f
 }
 
 fn encode_restart_view(encoded: &mut String, view: &RestartView) {
+    // Both two-page views are written as 0.6.9 wrote Two Pages, with its
+    // old "Continuous Scroll" flag, so that an older version reads them:
+    // Two Pages Continuous as "twoPages", and Two Pages (one pair at a time)
+    // as "twoPages" with `continuousScroll` false.
     let mode = match view.mode() {
         PageViewMode::Continuous => "continuous",
         PageViewMode::SinglePage => "singlePage",
-        PageViewMode::TwoPages => "twoPages",
+        PageViewMode::TwoPagesContinuous | PageViewMode::TwoPages => "twoPages",
     };
     encoded.push_str("{\"currentPage\":");
     encoded.push_str(&view.current_page().to_string());
@@ -1038,8 +1042,8 @@ fn encode_restart_view(encoded: &mut String, view: &RestartView) {
     if view.cover_alone() {
         encoded.push_str(",\"coverAlone\":true");
     }
-    // Written only when off: on is the default, and older manifests lack it.
-    if !view.two_pages_continuous() {
+    // Written only for Two Pages: older manifests lack it.
+    if view.mode() == PageViewMode::TwoPages {
         encoded.push_str(",\"continuousScroll\":false");
     }
     if view.split_view() {
@@ -1327,12 +1331,15 @@ fn decode_restart_view(value: &Value) -> Result<RestartView, SessionManifestErro
     };
     let flag = |name: &str| flag_or(name, false);
     let cover_alone = flag("coverAlone")?;
+    // The old Two Pages "Continuous Scroll" option: on (or missing) is Two
+    // Pages Continuous, off is Two Pages. Other views ignore it.
     let two_pages_continuous = flag_or("continuousScroll", true)?;
     let split_view = flag("splitView")?;
     let current_page = decode_page_index(object.get("currentPage"))?;
     let mode = match object.get("mode").and_then(Value::as_str) {
         Some("continuous") => PageViewMode::Continuous,
         Some("singlePage") => PageViewMode::SinglePage,
+        Some("twoPages") if two_pages_continuous => PageViewMode::TwoPagesContinuous,
         Some("twoPages") => PageViewMode::TwoPages,
         _ => return Err(invalid_shape()),
     };
@@ -1357,7 +1364,6 @@ fn decode_restart_view(value: &Value) -> Result<RestartView, SessionManifestErro
     let view = RestartView::new(current_page, mode, zoom, scroll_x, scroll_y)
         .with_page_views(page_views)
         .with_cover_alone(cover_alone)
-        .with_two_pages_continuous(two_pages_continuous)
         .with_split_view(split_view);
     if !view.is_finite() {
         return Err(SessionManifestError::Corruption(
@@ -1599,17 +1605,26 @@ mod tests {
         assert_eq!(decode_restart_view(&value).unwrap(), two_pages);
 
         // Off, neither is written, so 0.6.3 still reads the manifest.
-        let plain = RestartView::new(0, PageViewMode::TwoPages, RestartZoom::FitWidth, 0., 0.);
+        let plain = RestartView::new(
+            0,
+            PageViewMode::TwoPagesContinuous,
+            RestartZoom::FitWidth,
+            0.,
+            0.,
+        );
         let mut encoded = String::new();
         encode_restart_view(&mut encoded, &plain);
         assert!(!encoded.contains("coverAlone") && !encoded.contains("splitView"));
         let value: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decode_restart_view(&value).unwrap(), plain);
+        // Two Pages Continuous is written as 0.6.9 wrote Two Pages with
+        // Continuous Scroll on.
+        assert!(encoded.contains("\"mode\":\"twoPages\""), "{encoded}");
         assert!(!encoded.contains("continuousScroll"), "{encoded}");
-        assert!(decode_restart_view(&value).unwrap().two_pages_continuous());
 
-        // Continuous scroll off is written as false and read back.
-        let one_spread = plain.clone().with_two_pages_continuous(false);
+        // Two Pages (one pair at a time) is written as 0.6.9 wrote Two
+        // Pages with Continuous Scroll off, and read back.
+        let one_spread = RestartView::new(0, PageViewMode::TwoPages, RestartZoom::FitWidth, 0., 0.);
         let mut encoded = String::new();
         encode_restart_view(&mut encoded, &one_spread);
         assert!(encoded.contains("\"continuousScroll\":false"), "{encoded}");
@@ -1624,6 +1639,40 @@ mod tests {
         ] {
             let value: Value = serde_json::from_str(bad).unwrap();
             assert!(decode_restart_view(&value).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_stored_two_pages_view_with_continuous_scroll_opens_as_one_of_the_two_page_views() {
+        let decode = |text: &str| {
+            let value: Value = serde_json::from_str(text).unwrap();
+            decode_restart_view(&value).unwrap()
+        };
+        let base =
+            r#""currentPage":4,"zoom":"fitPage","manualPercent":null,"scrollX":0,"scrollY":0"#;
+        // 0.6.9: Two Pages with Continuous Scroll on (or no flag, as 0.6.3
+        // to 0.6.8 wrote it) opens as Two Pages Continuous.
+        for flag in ["", r#","continuousScroll":true"#] {
+            let view = decode(&format!(r#"{{{base},"mode":"twoPages"{flag}}}"#));
+            assert_eq!(view.mode(), PageViewMode::TwoPagesContinuous, "{flag}");
+            assert_eq!(view.current_page(), 4);
+        }
+        // Continuous Scroll off opens as Two Pages, its cover kept.
+        let view = decode(&format!(
+            r#"{{{base},"mode":"twoPages","coverAlone":true,"continuousScroll":false}}"#
+        ));
+        assert_eq!(view.mode(), PageViewMode::TwoPages);
+        assert!(view.cover_alone());
+        // The flag, kept in the other views, loads without error and does
+        // nothing there.
+        for (mode, expected) in [
+            ("continuous", PageViewMode::Continuous),
+            ("singlePage", PageViewMode::SinglePage),
+        ] {
+            let view = decode(&format!(
+                r#"{{{base},"mode":"{mode}","continuousScroll":false}}"#
+            ));
+            assert_eq!(view.mode(), expected);
         }
     }
 

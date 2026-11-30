@@ -1310,11 +1310,11 @@ pub fn page_scale_panel(
     let viewport = window.viewport_size();
     let margin = px(8.);
     let width = px(480.).min(viewport.width - margin * 2.);
-    // The Scale sits at the toolbar's trailing end, so the panel drops from
-    // it ending at its right edge.
+    // The Scale sits in the toolbar's left group, so the panel drops from
+    // it starting at its left edge.
     let point_at = anchor.map_or_else(
-        || point(margin + width, px(96.)),
-        |anchor| point(anchor.right(), anchor.bottom()),
+        || point(margin, px(96.)),
+        |anchor| point(anchor.left(), anchor.bottom()),
     );
     let max_height = (viewport.height - point_at.y - margin * 2.).max(px(160.));
     if entity.update(cx, |control, _| {
@@ -1330,7 +1330,7 @@ pub fn page_scale_panel(
             .position(point_at)
             .child(
                 gpui_component::popover::Popover::new("page-scale-popover")
-                    .anchor(gpui::Anchor::TopRight)
+                    .anchor(gpui::Anchor::TopLeft)
                     .trigger(ScaleAnchorPoint)
                     .open(true)
                     // Its own outside press, which spares the Scale's menu.

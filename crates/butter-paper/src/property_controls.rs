@@ -144,6 +144,32 @@ pub fn property_row(label: impl Into<SharedString>, control: impl IntoElement) -
     PropertyRow::new(label, control)
 }
 
+/// The label of the Auto fit to text checkbox, in every panel.
+pub const AUTO_FIT_LABEL: &str = "Auto fit to text";
+/// The tooltip of the Auto fit to text checkbox, in every panel.
+pub const AUTO_FIT_TOOLTIP: &str = "The box grows and shrinks to fit its text";
+
+/// The "Size" row with the Auto fit to text checkbox, for every markup with
+/// a text box (Text Box, Callout, Cloud+) and for their tools' defaults.
+/// `on_change` gets the new value.
+pub fn property_auto_fit_row(
+    id: &'static str,
+    checked: bool,
+    disabled: bool,
+    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> PropertyRow {
+    property_row(
+        "Size",
+        Checkbox::new(id)
+            .debug_selector(move || id.into())
+            .label(AUTO_FIT_LABEL)
+            .checked(checked)
+            .disabled(disabled)
+            .tooltip(AUTO_FIT_TOOLTIP)
+            .on_click(move |checked, window, cx| on_change(*checked, window, cx)),
+    )
+}
+
 /// A slider and its number: beside the label, or below it at full width
 /// when the panel is too narrow for a usable slider.
 pub fn property_slider_row(
@@ -736,10 +762,12 @@ pub fn property_lock_toggle(
                 } else {
                     crate::application_assets::LOCK_OPEN_ICON
                 }))
-                .tooltip(if locked {
-                    "Locked. Unlock to change it"
-                } else {
-                    "Lock to stop changes"
+                .map(|button| {
+                    if locked {
+                        button.tooltip_with_description("Locked", "Unlock to change it", None)
+                    } else {
+                        button.tooltip("Lock to stop changes")
+                    }
                 })
                 .disabled(disabled)
                 .on_click(move |_, window, cx| {
@@ -794,6 +822,18 @@ impl PropertyTextField {
         TextareaState::new(window, cx)
             .auto_grow(Self::MIN_LINES, Self::MAX_LINES)
             .soft_wrap(true)
+    }
+
+    /// Show the field's text from its first line, with the caret at the
+    /// start, and keep the text. A panel calls it when the field loses the
+    /// keyboard: a press on the page then takes the keyboard and keeps the
+    /// markup selected, and the next selection of the markup shows its text
+    /// from the start, as a new selection does (`set_value`).
+    pub fn show_from_start(state: &Entity<TextareaState>, window: &mut Window, cx: &mut App) {
+        state.update(cx, |state, cx| {
+            let value = state.value().to_string();
+            state.set_value(value, window, cx);
+        });
     }
 
     pub fn new(id: &'static str, state: &Entity<TextareaState>) -> Self {
@@ -981,14 +1021,8 @@ impl RenderOnce for PropertyInspectorHeader {
             .debug_selector(move || self.id.into())
             .w_full()
             // A bar: 8 + 32 + 8 with the grid's margins, its line inside.
-            // It is as high as the viewer toolbar beside it: while toolbar
-            // labels show, the label line adds space under the controls.
-            .h(crate::layout_metrics::scaled(
-                crate::toolbar_labels::toolbar_row_height(cx),
-            ))
-            .pb(crate::layout_metrics::scaled(
-                crate::toolbar_labels::toolbar_row_extra(cx),
-            ))
+            // It is as high as the viewer toolbar beside it.
+            .h(crate::layout_metrics::scaled(crate::layout_metrics::BAR))
             .flex_shrink_0()
             .relative()
             .items_center()

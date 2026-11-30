@@ -13,16 +13,16 @@ use crate::{
         OpenSettings, SetAppAppearanceDark, SetAppAppearanceLight, SetAppAppearanceMatchSystem,
         SetAsDefaultPdfApp, SetPageAppearanceForceDark, SetPageAppearanceMatchApp,
         SetPageAppearanceOriginal, ToggleApplicationFullScreen, ToggleApplicationMenuBar,
-        ToggleReverseScrollZoom, ToggleToolbarLabels, ZoomWindow,
+        ToggleReverseScrollZoom, ZoomWindow,
     },
     document_workspace::{
         ActualSize, CloseDocument, ContinuousView, ConvertToWord, DocumentOpenBatchRequest,
         DocumentOpenOrigin, ExplodeBlock, FindInDocument, FindInDocuments, FitPage, FitWidth,
         MergeDocuments, NavigateBack, NavigateForward, NavigateNextPage, NavigatePreviousPage,
         NewFromTemplate, OpenPdf, RotateAllPagesLeft, RotateAllPagesRight, RotatePageLeft,
-        RotatePageRight, Save, SaveAs, SaveDocumentAsTemplate, SignWithCertificate, SinglePageView,
-        ToggleContinuousScroll, ToggleCoverPageAlone, ToggleSplitView, TwoPagesView, ZoomIn,
-        ZoomOut,
+        RotatePageRight, Save, SaveAs, SaveDocumentAsTemplate, SelectAllMarkups,
+        SignWithCertificate, SinglePageView, ToggleCoverPageAlone, ToggleSplitView,
+        TwoPagesContinuousView, TwoPagesView, ZoomIn, ZoomOut,
     },
 };
 
@@ -37,6 +37,7 @@ pub struct NativeApplicationMenuState {
     pub can_copy: bool,
     pub can_paste: bool,
     pub can_select_all: bool,
+    pub can_select_all_markups: bool,
     pub can_delete: bool,
     pub can_explode_block: bool,
     pub can_close_document: bool,
@@ -51,9 +52,9 @@ pub struct NativeApplicationMenuState {
     pub fit_page_checked: bool,
     pub continuous_view_checked: bool,
     pub single_page_view_checked: bool,
+    pub two_pages_continuous_view_checked: bool,
     pub two_pages_view_checked: bool,
     pub cover_page_alone_checked: bool,
-    pub continuous_scroll_checked: bool,
     pub split_view_checked: bool,
     /// View ▸ Back and Forward have a place to go to in the active view.
     pub can_navigate_back: bool,
@@ -72,9 +73,6 @@ pub struct ApplicationMenuShellState {
     pub menu_bar_visible: bool,
     pub menu_bar_visibility_supported: bool,
     pub reverse_scroll_zoom: bool,
-    /// View ▸ Show Toolbar Labels: whether the viewer toolbar shows a label
-    /// under each control.
-    pub toolbar_labels: bool,
     /// The App Appearance setting: the checked item of its submenu.
     pub app_appearance: AppAppearance,
     /// The Page Appearance setting: the checked item of its submenu.
@@ -109,7 +107,6 @@ impl Default for ApplicationMenuShellState {
             menu_bar_visible: true,
             menu_bar_visibility_supported: false,
             reverse_scroll_zoom: false,
-            toolbar_labels: true,
             app_appearance: AppAppearance::MatchSystem,
             page_appearance: PageAppearance::Original,
             updates: UpdateMenuState::default(),
@@ -261,6 +258,8 @@ fn build_edit_menu(state: NativeApplicationMenuState, include_delete: bool) -> M
         MenuItem::separator(),
         MenuItem::action("Select All", gpui_component::input::SelectAll)
             .disabled(!state.has_focused_input && !state.can_select_all),
+        MenuItem::action("Select All Markups", SelectAllMarkups)
+            .disabled(state.has_focused_input || !state.can_select_all_markups),
     ]);
     // Find opens the bar over the page; Find in Documents, the search panel.
     items.extend([
@@ -318,8 +317,9 @@ pub fn history_items(state: NativeApplicationMenuState) -> Vec<MenuItem> {
     ]
 }
 
-/// The page views, Two Pages view's options and Split View: the same items in the
-/// native menu bar and the in-window menu.
+/// The four page views, the two-page views' option and Split View: the same
+/// items in the native menu bar and the in-window menu. The view in use has
+/// the check, as a radio group.
 pub fn page_view_items(state: NativeApplicationMenuState) -> Vec<MenuItem> {
     vec![
         MenuItem::action("Continuous View", ContinuousView)
@@ -328,17 +328,20 @@ pub fn page_view_items(state: NativeApplicationMenuState) -> Vec<MenuItem> {
         MenuItem::action("Single Page View", SinglePageView)
             .checked(state.single_page_view_checked)
             .disabled(!state.document_ready),
+        MenuItem::action("Two Pages Continuous View", TwoPagesContinuousView)
+            .checked(state.two_pages_continuous_view_checked)
+            .disabled(!state.document_ready),
         MenuItem::action("Two Pages View", TwoPagesView)
             .checked(state.two_pages_view_checked)
             .disabled(!state.document_ready),
-        // Two Pages view's option: disabled in the other views, where it
+        // The two-page views' option: disabled in the other views, where it
         // keeps its value.
         MenuItem::action("Cover Page Alone", ToggleCoverPageAlone)
             .checked(state.cover_page_alone_checked)
-            .disabled(!state.document_ready || !state.two_pages_view_checked),
-        MenuItem::action("Continuous Scroll", ToggleContinuousScroll)
-            .checked(state.continuous_scroll_checked)
-            .disabled(!state.document_ready || !state.two_pages_view_checked),
+            .disabled(
+                !state.document_ready
+                    || !(state.two_pages_view_checked || state.two_pages_continuous_view_checked),
+            ),
         MenuItem::separator(),
         MenuItem::action("Split View", ToggleSplitView)
             .checked(state.split_view_checked)
@@ -369,10 +372,9 @@ fn build_in_window_view_items(
             MenuItem::action("Show Menu Bar in App Windows", ToggleApplicationMenuBar)
                 .checked(shell.menu_bar_visible),
         );
+        items.push(MenuItem::separator());
     }
     items.extend([
-        MenuItem::action("Show Toolbar Labels", ToggleToolbarLabels).checked(shell.toolbar_labels),
-        MenuItem::separator(),
         MenuItem::action("Reverse Scroll Zoom", ToggleReverseScrollZoom)
             .checked(shell.reverse_scroll_zoom),
         MenuItem::separator(),

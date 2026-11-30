@@ -362,7 +362,7 @@ impl DocumentWorkspace {
                         .ghost()
                         .icon(gpui_component::Icon::default().path("icons/rail/scan-line.svg"))
                         .label(label)
-                        .tooltip("Page scale. Click to change it.")
+                        .tooltip_with_description("Page scale", "Click to change it", None)
                         .on_click(cx.listener(move |workspace, _, window, cx| {
                             workspace.open_page_scale_dialog(document_id, page_index, window, cx);
                         })),

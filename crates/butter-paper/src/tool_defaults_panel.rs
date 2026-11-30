@@ -12,8 +12,8 @@ use crate::{
     property_controls::{
         PropertyColor, PropertyGroup, PropertyInspectorPanel, PropertyResetConfirm,
         PropertyResetIds, PropertySliderInput, PropertyStepInput, format_property_geometry,
-        format_property_number, format_property_percentage, property_body, property_row,
-        property_slider_row, subscribe_property_color,
+        format_property_number, format_property_percentage, property_auto_fit_row, property_body,
+        property_row, property_slider_row, subscribe_property_color,
     },
     tool_properties::{ToolProperties, ToolPropertyField, ToolPropertyRange},
 };
@@ -61,6 +61,7 @@ pub const TOOL_DEFAULTS_CLOUD_INTENSITY_SLIDER_ID: &str =
 pub const TOOL_DEFAULTS_CLOUD_INTENSITY_INPUT_ID: &str =
     "tool-defaults-panel-cloud-intensity-input";
 pub const TOOL_DEFAULTS_LANDING_ID: &str = "tool-defaults-panel-landing";
+pub const TOOL_DEFAULTS_AUTO_FIT_ID: &str = "tool-defaults-panel-auto-fit";
 pub const TOOL_DEFAULTS_EMPTY_ID: &str = "tool-defaults-panel-empty";
 pub const TOOL_DEFAULTS_MEASURE_ID: &str = "tool-defaults-panel-measure";
 pub const TOOL_DEFAULTS_RESET_ID: &str = "tool-defaults-panel-reset";
@@ -261,7 +262,8 @@ impl ToolDefaultsPanel {
             | ToolPropertyField::FillColour
             | ToolPropertyField::FontFamily
             | ToolPropertyField::SmoothCurves
-            | ToolPropertyField::CloudStyle => None,
+            | ToolPropertyField::CloudStyle
+            | ToolPropertyField::AutoFit => None,
         }
     }
 
@@ -280,7 +282,8 @@ impl ToolDefaultsPanel {
             | ToolPropertyField::LandingPt
             | ToolPropertyField::FontFamily
             | ToolPropertyField::SmoothCurves
-            | ToolPropertyField::CloudStyle => None,
+            | ToolPropertyField::CloudStyle
+            | ToolPropertyField::AutoFit => None,
         }
     }
 
@@ -615,7 +618,8 @@ impl ToolDefaultsPanel {
             | ToolPropertyField::FillColour
             | ToolPropertyField::FontFamily
             | ToolPropertyField::SmoothCurves
-            | ToolPropertyField::CloudStyle => String::new(),
+            | ToolPropertyField::CloudStyle
+            | ToolPropertyField::AutoFit => String::new(),
         }
     }
 
@@ -880,6 +884,22 @@ impl ToolDefaultsPanel {
                     .disabled(disabled),
             ));
         }
+        // Every new Text Box, Callout or Cloud+ starts with this setting.
+        if applies(ToolPropertyField::AutoFit) {
+            let panel = cx.entity().downgrade();
+            rows = rows.row(property_auto_fit_row(
+                TOOL_DEFAULTS_AUTO_FIT_ID,
+                self.properties.auto_fit,
+                disabled,
+                move |checked, _, cx| {
+                    let _ = panel.update(cx, |panel, cx| {
+                        let mut properties = panel.properties.clone();
+                        properties.auto_fit = checked;
+                        panel.emit_change(properties, cx);
+                    });
+                },
+            ));
+        }
 
         div()
             .id(TOOL_DEFAULTS_APPEARANCE_ID)
@@ -1068,7 +1088,8 @@ fn displayed_range(tool: AnnotationTool, field: ToolPropertyField) -> ToolProper
         | ToolPropertyField::FillColour
         | ToolPropertyField::FontFamily
         | ToolPropertyField::SmoothCurves
-        | ToolPropertyField::CloudStyle => ToolPropertyRange {
+        | ToolPropertyField::CloudStyle
+        | ToolPropertyField::AutoFit => ToolPropertyRange {
             min: 0.,
             max: 1.,
             step: 1.,
@@ -1134,7 +1155,8 @@ fn properties_with_displayed_value(
         | ToolPropertyField::FillColour
         | ToolPropertyField::FontFamily
         | ToolPropertyField::SmoothCurves
-        | ToolPropertyField::CloudStyle => return None,
+        | ToolPropertyField::CloudStyle
+        | ToolPropertyField::AutoFit => return None,
     }
     next.validate_for_tool(tool).ok()?;
     Some(next)

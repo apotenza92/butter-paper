@@ -182,14 +182,14 @@ impl DocumentWorkspace {
             .on_action(cx.listener(|workspace, _: &SinglePageView, _, cx| {
                 workspace.set_active_page_view_mode(PageViewMode::SinglePage, cx);
             }))
+            .on_action(cx.listener(|workspace, _: &TwoPagesContinuousView, _, cx| {
+                workspace.set_active_page_view_mode(PageViewMode::TwoPagesContinuous, cx);
+            }))
             .on_action(cx.listener(|workspace, _: &TwoPagesView, _, cx| {
                 workspace.set_active_page_view_mode(PageViewMode::TwoPages, cx);
             }))
             .on_action(cx.listener(|workspace, _: &ToggleCoverPageAlone, _, cx| {
                 workspace.toggle_active_cover_alone(cx);
-            }))
-            .on_action(cx.listener(|workspace, _: &ToggleContinuousScroll, _, cx| {
-                workspace.toggle_active_two_pages_continuous(cx);
             }))
             .on_action(cx.listener(|workspace, _: &ToggleSplitView, _, cx| {
                 workspace.toggle_active_split_view(cx);
@@ -279,6 +279,7 @@ impl DocumentWorkspace {
             .on_action(cx.listener(Self::toggle_edit_pdf_from_action))
             .on_action(cx.listener(Self::select_length_tool_from_action))
             .on_action(cx.listener(Self::select_all_annotations_from_action))
+            .on_action(cx.listener(Self::select_all_markups_from_action))
             .on_action(cx.listener(Self::insert_page_before_from_action))
             .on_action(cx.listener(Self::insert_page_after_from_action))
             .on_action(cx.listener(Self::insert_page_at_end_from_action))

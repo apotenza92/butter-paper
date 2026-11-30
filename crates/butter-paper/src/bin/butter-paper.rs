@@ -15,8 +15,8 @@ use butter_paper::application_shell::{
     SetPageAppearanceForceDark, SetPageAppearanceMatchApp, SetPageAppearanceOriginal,
     SetPageTurningBalanced, SetPageTurningDeliberate, SetPageTurningResponsive, SetZoomSpeedCoarse,
     SetZoomSpeedFine, SetZoomSpeedStandard, ToggleApplicationFullScreen, ToggleApplicationMenuBar,
-    ToggleLockImageProportions, ToggleReverseScrollZoom, ToggleToolbarLabels, ZoomSpeedPreference,
-    ZoomWindow, focus_initial_command_context, init_application_shell_actions,
+    ToggleLockImageProportions, ToggleReverseScrollZoom, ZoomSpeedPreference, ZoomWindow,
+    focus_initial_command_context, init_application_shell_actions,
 };
 use butter_paper::document_recovery_store::{DocumentRecoveryStore, RecoverySourceKind};
 use butter_paper::document_tab_bar::TemplateCatalogItem;
@@ -572,25 +572,6 @@ impl ComponentStory {
         let story = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = story.update(cx, |story, cx| story.sync_native_application_menu(cx));
-        });
-        cx.notify();
-    }
-
-    /// View ▸ Show Toolbar Labels, in every window, saved with the other
-    /// preferences.
-    fn toggle_toolbar_labels(&mut self, cx: &mut Context<Self>) {
-        let shown = butter_paper::toolbar_labels::ToolbarLabels::toggle(cx);
-        self.update_application_preferences(cx, |preferences| {
-            preferences.set_toolbar_labels(shown)
-        });
-        // Every window's View menu shows the setting.
-        cx.defer(move |cx| {
-            for story in document_window_stories(cx) {
-                story.update(cx, |story, cx| {
-                    story.sync_native_application_menu(cx);
-                    cx.notify();
-                });
-            }
         });
         cx.notify();
     }
@@ -1346,6 +1327,7 @@ impl ComponentStory {
                 can_copy: edit.can_copy,
                 can_paste: edit.can_paste,
                 can_select_all: edit.can_select_all,
+                can_select_all_markups: edit.can_select_all_markups,
                 can_delete: edit.can_delete,
                 can_explode_block: edit.can_explode_block,
                 can_close_document: commands.can_close_document,
@@ -1360,9 +1342,9 @@ impl ComponentStory {
                 fit_page_checked: commands.fit_page_checked,
                 continuous_view_checked: commands.continuous_view_checked,
                 single_page_view_checked: commands.single_page_view_checked,
+                two_pages_continuous_view_checked: commands.two_pages_continuous_view_checked,
                 two_pages_view_checked: commands.two_pages_view_checked,
                 cover_page_alone_checked: commands.cover_page_alone_checked,
-                continuous_scroll_checked: commands.continuous_scroll_checked,
                 split_view_checked: commands.split_view_checked,
                 can_navigate_back: commands.can_navigate_back,
                 can_navigate_forward: commands.can_navigate_forward,
@@ -1385,7 +1367,6 @@ impl ComponentStory {
                 .preferences
                 .get()
                 .reverse_scroll_zoom(),
-            toolbar_labels: shared_application(cx).preferences.get().toolbar_labels(),
             app_appearance: shared_application(cx).preferences.get().app_appearance(),
             page_appearance: shared_application(cx).preferences.get().page_appearance(),
             updates: updates::menu_state(cx),
@@ -1537,21 +1518,6 @@ fn register_application_shell_actions(cx: &mut App) {
         }
         cx.set_global(ReverseScrollZoom(reverse));
         cx.refresh_windows();
-    });
-    cx.on_action(|_: &ToggleToolbarLabels, cx| {
-        if active_document_window(cx).is_some() {
-            defer_to_active_story(cx, |story, _, cx| story.toggle_toolbar_labels(cx));
-            return;
-        }
-        // With no document window open.
-        let shown = butter_paper::toolbar_labels::ToolbarLabels::toggle(cx);
-        let shared = shared_application(cx);
-        let mut preferences = shared.preferences.get();
-        preferences.set_toolbar_labels(shown);
-        shared.preferences.set(preferences);
-        if let Err(error) = shared.preferences_store.save(preferences) {
-            eprintln!("unable to save Butter Paper application preferences: {error}");
-        }
     });
     // From Settings ▸ Mouse wheel: how far a notch zooms, and how the wheel
     // turns pages in Single Page view, in every window.
@@ -2318,9 +2284,6 @@ fn main() {
 
         let preferences = startup_preferences;
         cx.set_global(ReverseScrollZoom(preferences.reverse_scroll_zoom()));
-        cx.set_global(butter_paper::toolbar_labels::ToolbarLabels(
-            preferences.toolbar_labels(),
-        ));
         cx.set_global(LockImageProportions(preferences.lock_image_proportions()));
         cx.set_global(OpenDocumentsInPreference(preferences.open_documents_in()));
         cx.set_global(ZoomSpeedPreference(preferences.zoom_speed()));
@@ -4268,11 +4231,6 @@ mod review_driver {
                         cx.update(|cx| cx.dispatch_action(&ToggleApplicationMenuBar));
                         pause(cx, 800).await;
                     }
-                    "toggle-toolbar-labels" => {
-                        // As View ▸ Show Toolbar Labels sends it.
-                        cx.update(|cx| cx.dispatch_action(&ToggleToolbarLabels));
-                        pause(cx, 800).await;
-                    }
                     "merge-documents" => {
                         // As File ▸ Merge Documents… sends it.
                         cx.update(|cx| {
@@ -4999,7 +4957,7 @@ mod review_driver {
                         }
                     }
                     "expect-view" => {
-                        // expect-view W continuous|single|two[-cover] [split-left|split-right]:
+                        // expect-view W continuous|single|two-continuous[-cover]|two[-cover] [split-left|split-right]:
                         // the active document's page view, its cover setting
                         // and which Split View pane is active (none named:
                         // Split View off).
@@ -5013,6 +4971,9 @@ mod review_driver {
                             let mode = match view.mode() {
                                 butter_paper::page_view_control::PageViewMode::Continuous => "continuous",
                                 butter_paper::page_view_control::PageViewMode::SinglePage => "single",
+                                butter_paper::page_view_control::PageViewMode::TwoPagesContinuous => {
+                                    if view.cover_alone() { "two-continuous-cover" } else { "two-continuous" }
+                                }
                                 butter_paper::page_view_control::PageViewMode::TwoPages => {
                                     if view.cover_alone() { "two-cover" } else { "two" }
                                 }
@@ -5506,8 +5467,9 @@ mod review_driver {
                             ContinuousView, DeleteTableRow, InsertTableRowAbove,
                             InsertTableRowBelow, NavigateBack, NavigateForward,
                             RotateAllPagesLeft, RotateAllPagesRight,
-                            RotatePageLeft, RotatePageRight, Save, ToggleContinuousScroll,
-                            ToggleCoverPageAlone, ToggleSplitView, TwoPagesView,
+                            RotatePageLeft, RotatePageRight, Save,
+                            ToggleCoverPageAlone, ToggleSplitView, TwoPagesContinuousView,
+                            TwoPagesView,
                         };
                         let action: Box<dyn gpui::Action> = match words[2] {
                             "rotate-left" => Box::new(RotatePageLeft),
@@ -5519,9 +5481,9 @@ mod review_driver {
                             "delete-row" => Box::new(DeleteTableRow),
                             "save" => Box::new(Save),
                             "continuous" => Box::new(ContinuousView),
+                            "two-pages-continuous" => Box::new(TwoPagesContinuousView),
                             "two-pages" => Box::new(TwoPagesView),
                             "cover-alone" => Box::new(ToggleCoverPageAlone),
-                            "continuous-scroll" => Box::new(ToggleContinuousScroll),
                             "split-view" => Box::new(ToggleSplitView),
                             "back" => Box::new(NavigateBack),
                             "forward" => Box::new(NavigateForward),
@@ -5942,9 +5904,11 @@ mod review_driver {
                         // page-view W single|continuous: the active
                         // document's page view, as the toolbar's pair of
                         // buttons sets it.
-                        // page-view W two: Two Pages.
+                        // page-view W two-continuous|two: Two Pages
+                        // Continuous or Two Pages.
                         let mode = match words.get(2) {
                             Some(&"single") => butter_paper::page_view_control::PageViewMode::SinglePage,
+                            Some(&"two-continuous") => butter_paper::page_view_control::PageViewMode::TwoPagesContinuous,
                             Some(&"two") => butter_paper::page_view_control::PageViewMode::TwoPages,
                             _ => butter_paper::page_view_control::PageViewMode::Continuous,
                         };

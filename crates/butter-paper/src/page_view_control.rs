@@ -1,7 +1,7 @@
 use gpui::{
     ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Selectable as _,
@@ -10,28 +10,25 @@ use gpui_component::{
     menu::PopupMenuItem,
 };
 
-use crate::accessible_button::accessible_icon_button;
+use crate::accessible_button::accessible_described_icon_button;
 
 pub const CONTINUOUS_SPLIT_ID: &str = "continuous-view-split";
 pub const CONTINUOUS_PRIMARY_ID: &str = "continuous-view-primary";
 pub const SINGLE_PAGE_SPLIT_ID: &str = "single-page-view-split";
 pub const SINGLE_PAGE_PRIMARY_ID: &str = "single-page-view-primary";
+pub const TWO_PAGES_CONTINUOUS_SPLIT_ID: &str = "two-pages-continuous-view-split";
+pub const TWO_PAGES_CONTINUOUS_PRIMARY_ID: &str = "two-pages-continuous-view-primary";
 pub const TWO_PAGES_SPLIT_ID: &str = "two-pages-view-split";
 pub const TWO_PAGES_PRIMARY_ID: &str = "two-pages-view-primary";
 /// The label of the indented "Cover Page Alone" item in a View menu.
 pub const COVER_ALONE_SUB_OPTION_ID: &str = "cover-page-alone-sub-option";
-/// The label of the indented "Continuous Scroll" item in a View menu.
-pub const CONTINUOUS_SCROLL_SUB_OPTION_ID: &str = "continuous-scroll-sub-option";
 
-/// The indent of a View menu's sub-option: the width of a menu's icon column.
-pub(crate) const SUB_OPTION_INDENT: f32 = 16.;
-
-/// A checked sub-option of Two Pages view as a menu item. It is disabled
-/// unless Two Pages is the view (`enabled`): the setting keeps its value and
-/// applies again in Two Pages. `indented` shows it as a sub-option under the
-/// menu's Two Pages View item. GPUI Component's menus have no indent, so that
-/// form is a stock element item: it keeps the keyboard selection, the check
-/// mark and the name.
+/// A checked sub-option of a two-page view as a menu item. It is disabled
+/// unless its view is the view (`enabled`): the setting keeps its value and
+/// applies again in a two-page view. `indented` shows it as a sub-option
+/// under the menu's view item: a stock element item, inset by one icon
+/// column, that keeps the keyboard selection, the check mark and the name.
+/// Its element carries the `id` debug selector.
 fn sub_option_menu_item(
     id: &'static str,
     label: &'static str,
@@ -48,9 +45,9 @@ fn sub_option_menu_item(
                 .role(gpui::accesskit::Role::Label)
                 .aria_label(label)
                 .flex_1()
-                .pl(px(SUB_OPTION_INDENT))
                 .child(label)
         })
+        .inset(true)
     } else {
         PopupMenuItem::new(label)
     };
@@ -59,8 +56,8 @@ fn sub_option_menu_item(
         .on_click(move |_, _, cx| on_click(cx))
 }
 
-/// "Cover Page Alone", Two Pages view's option, as a menu item that turns it
-/// on or off on `control` (see [`sub_option_menu_item`]).
+/// "Cover Page Alone", the two-page views' shared option, as a menu item
+/// that turns it on or off on `control` (see [`sub_option_menu_item`]).
 pub(crate) fn cover_alone_menu_item(
     control: Entity<PageViewControl>,
     cover_alone: bool,
@@ -81,45 +78,55 @@ pub(crate) fn cover_alone_menu_item(
     )
 }
 
-/// "Continuous Scroll", Two Pages view's option, as a menu item that turns
-/// it on or off on `control` (see [`sub_option_menu_item`]). Off, Two Pages
-/// shows one spread at a time.
-pub(crate) fn continuous_scroll_menu_item(
-    control: Entity<PageViewControl>,
-    continuous: bool,
-    enabled: bool,
-    indented: bool,
-) -> PopupMenuItem {
-    sub_option_menu_item(
-        CONTINUOUS_SCROLL_SUB_OPTION_ID,
-        "Continuous Scroll",
-        continuous,
-        enabled,
-        indented,
-        move |cx| {
-            control.update(cx, |control, cx| {
-                control.set_continuous_scroll(!continuous, cx);
-            });
-        },
-    )
-}
-
+/// The four page views. Two of them show one page across (Continuous and
+/// Single Page) and two show pairs (Two Pages Continuous and Two Pages).
+/// Two of them scroll through every page or pair (Continuous and Two Pages
+/// Continuous) and two show one page or pair at a time.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PageViewMode {
     Continuous,
     SinglePage,
     /// Pages side by side in pairs, scrolled continuously as rows.
+    TwoPagesContinuous,
+    /// Pages side by side in pairs, one pair at a time.
     TwoPages,
 }
 
 impl PageViewMode {
     /// Every mode, in the toolbar's order.
-    pub const ALL: [Self; 3] = [Self::Continuous, Self::SinglePage, Self::TwoPages];
+    pub const ALL: [Self; 4] = [
+        Self::Continuous,
+        Self::SinglePage,
+        Self::TwoPagesContinuous,
+        Self::TwoPages,
+    ];
 
-    /// Whether the view scrolls through every page (Continuous and Two
-    /// Pages), rather than showing one page at a time.
+    /// Whether the view scrolls through every page or pair (Continuous and
+    /// Two Pages Continuous), rather than showing one at a time.
     pub const fn scrolls(self) -> bool {
-        !matches!(self, Self::SinglePage)
+        matches!(self, Self::Continuous | Self::TwoPagesContinuous)
+    }
+
+    /// Whether the view shows the pages side by side in pairs.
+    pub const fn pairs(self) -> bool {
+        matches!(self, Self::TwoPagesContinuous | Self::TwoPages)
+    }
+
+    /// The view with the same number of pages across that scrolls
+    /// (`scrolls`) or shows one page or pair at a time.
+    pub const fn with_scrolling(self, scrolls: bool) -> Self {
+        match (self.pairs(), scrolls) {
+            (false, true) => Self::Continuous,
+            (false, false) => Self::SinglePage,
+            (true, true) => Self::TwoPagesContinuous,
+            (true, false) => Self::TwoPages,
+        }
+    }
+
+    /// Whether a double-click on the view's button fits the width: the
+    /// views that scroll fit the width, the others fit the page.
+    pub const fn fits_width(self) -> bool {
+        self.scrolls()
     }
 
     /// The command's name, as the toolbar and menus give it.
@@ -127,7 +134,26 @@ impl PageViewMode {
         match self {
             Self::Continuous => "Continuous View",
             Self::SinglePage => "Single Page View",
+            Self::TwoPagesContinuous => "Two Pages Continuous View",
             Self::TwoPages => "Two Pages View",
+        }
+    }
+
+    /// The second line of the view button's tooltip: what a double-click
+    /// does.
+    pub const fn double_click_hint(self) -> &'static str {
+        if self.fits_width() {
+            "Double-click to fit width"
+        } else {
+            "Double-click to fit page"
+        }
+    }
+
+    /// The default mouse-wheel setting of the view.
+    pub const fn default_wheel(self) -> WheelBehavior {
+        match self {
+            Self::Continuous => WheelBehavior::Scroll,
+            _ => WheelBehavior::Zoom,
         }
     }
 }
@@ -143,10 +169,8 @@ pub enum PageViewControlEvent {
     Activated(PageViewMode),
     FitActivated(PageViewMode),
     WheelBehaviorChanged(PageViewMode, WheelBehavior),
-    /// Two Pages view's "Cover Page Alone" was turned on or off.
+    /// The two-page views' "Cover Page Alone" was turned on or off.
     CoverAloneChanged(bool),
-    /// Two Pages view's "Continuous Scroll" was turned on or off.
-    ContinuousScrollChanged(bool),
 }
 
 /// Retains one page-view control's presentation and interaction state. The
@@ -158,10 +182,8 @@ pub struct PageViewControl {
     wheel_behavior: WheelBehavior,
     selected: bool,
     disabled: bool,
-    /// Two Pages view: whether the first page shows alone.
+    /// The two-page views: whether the first page shows alone.
     cover_alone: bool,
-    /// Two Pages view: whether it scrolls through every spread.
-    continuous_scroll: bool,
 }
 
 impl PageViewControl {
@@ -171,43 +193,33 @@ impl PageViewControl {
         Self::continuous()
     }
 
-    pub fn continuous() -> Self {
+    /// The control of `mode`, with the view's default mouse-wheel setting.
+    pub fn for_mode(mode: PageViewMode) -> Self {
         Self {
-            mode: PageViewMode::Continuous,
+            mode,
             primary_activations: 0,
             fit_activations: 0,
-            wheel_behavior: WheelBehavior::Scroll,
-            selected: true,
+            wheel_behavior: mode.default_wheel(),
+            selected: mode == PageViewMode::Continuous,
             disabled: false,
             cover_alone: false,
-            continuous_scroll: true,
         }
+    }
+
+    pub fn continuous() -> Self {
+        Self::for_mode(PageViewMode::Continuous)
     }
 
     pub fn single_page() -> Self {
-        Self {
-            mode: PageViewMode::SinglePage,
-            primary_activations: 0,
-            fit_activations: 0,
-            wheel_behavior: WheelBehavior::Zoom,
-            selected: false,
-            disabled: false,
-            cover_alone: false,
-            continuous_scroll: true,
-        }
+        Self::for_mode(PageViewMode::SinglePage)
+    }
+
+    pub fn two_pages_continuous() -> Self {
+        Self::for_mode(PageViewMode::TwoPagesContinuous)
     }
 
     pub fn two_pages() -> Self {
-        Self {
-            mode: PageViewMode::TwoPages,
-            primary_activations: 0,
-            fit_activations: 0,
-            wheel_behavior: WheelBehavior::Zoom,
-            selected: false,
-            disabled: false,
-            cover_alone: false,
-            continuous_scroll: true,
-        }
+        Self::for_mode(PageViewMode::TwoPages)
     }
 
     pub fn cover_alone(&self) -> bool {
@@ -232,29 +244,6 @@ impl PageViewControl {
         cx.notify();
     }
 
-    pub fn continuous_scroll(&self) -> bool {
-        self.continuous_scroll
-    }
-
-    /// Synchronizes the document's Continuous scroll setting without
-    /// reporting it back.
-    pub fn sync_continuous_scroll(&mut self, continuous: bool, cx: &mut Context<Self>) {
-        if self.continuous_scroll != continuous {
-            self.continuous_scroll = continuous;
-            cx.notify();
-        }
-    }
-
-    /// "Continuous Scroll" chosen in the menu.
-    pub fn set_continuous_scroll(&mut self, continuous: bool, cx: &mut Context<Self>) {
-        if self.disabled || self.continuous_scroll == continuous {
-            return;
-        }
-        self.continuous_scroll = continuous;
-        cx.emit(PageViewControlEvent::ContinuousScrollChanged(continuous));
-        cx.notify();
-    }
-
     pub fn mode(&self) -> PageViewMode {
         self.mode
     }
@@ -272,7 +261,7 @@ impl PageViewControl {
     }
 
     pub fn fit_width_activations(&self) -> usize {
-        if self.mode == PageViewMode::Continuous {
+        if self.mode.fits_width() {
             self.fit_activations
         } else {
             0
@@ -280,7 +269,7 @@ impl PageViewControl {
     }
 
     pub fn fit_page_activations(&self) -> usize {
-        if self.mode != PageViewMode::Continuous {
+        if !self.mode.fits_width() {
             self.fit_activations
         } else {
             0
@@ -359,6 +348,7 @@ impl PageViewControl {
         match self.mode {
             PageViewMode::Continuous => CONTINUOUS_SPLIT_ID,
             PageViewMode::SinglePage => SINGLE_PAGE_SPLIT_ID,
+            PageViewMode::TwoPagesContinuous => TWO_PAGES_CONTINUOUS_SPLIT_ID,
             PageViewMode::TwoPages => TWO_PAGES_SPLIT_ID,
         }
     }
@@ -367,6 +357,7 @@ impl PageViewControl {
         match self.mode {
             PageViewMode::Continuous => CONTINUOUS_PRIMARY_ID,
             PageViewMode::SinglePage => SINGLE_PAGE_PRIMARY_ID,
+            PageViewMode::TwoPagesContinuous => TWO_PAGES_CONTINUOUS_PRIMARY_ID,
             PageViewMode::TwoPages => TWO_PAGES_PRIMARY_ID,
         }
     }
@@ -399,26 +390,16 @@ impl Render for PageViewControl {
         let probe_id = match self.mode {
             PageViewMode::Continuous => "continuous-view-split-probe",
             PageViewMode::SinglePage => "single-page-view-split-probe",
+            PageViewMode::TwoPagesContinuous => "two-pages-continuous-view-split-probe",
             PageViewMode::TwoPages => "two-pages-view-split-probe",
         };
         let label = self.label();
-        let icon = match self.mode {
-            PageViewMode::Continuous => {
-                crate::viewer_icons::continuous_icon(icon_color).into_any_element()
-            }
-            PageViewMode::SinglePage => {
-                crate::viewer_icons::single_page_icon(icon_color).into_any_element()
-            }
-            PageViewMode::TwoPages => {
-                crate::viewer_icons::two_pages_icon(icon_color).into_any_element()
-            }
-        };
+        let icon = crate::viewer_icons::page_view_icon(self.mode, icon_color);
         let zoom_control = cx.entity().clone();
         let scroll_control = cx.entity().clone();
         let cover_control = cx.entity().clone();
         let mode = self.mode;
         let cover_alone = self.cover_alone;
-        let continuous_scroll = self.continuous_scroll;
 
         h_flex()
             .id(probe_id)
@@ -427,21 +408,11 @@ impl Render for PageViewControl {
             .child(
                 DropdownButton::new(split_id)
                     .outline()
-                    .button(accessible_icon_button(
+                    .button(accessible_described_icon_button(
                         Button::new(primary_id)
                             .debug_selector(move || primary_id.into())
                             .accessibility_id(primary_id)
-                            .tooltip(match self.mode {
-                                PageViewMode::Continuous => {
-                                    "Continuous View. Double-click to fit width."
-                                }
-                                PageViewMode::SinglePage => {
-                                    "Single Page View. Double-click to fit page."
-                                }
-                                PageViewMode::TwoPages => {
-                                    "Two Pages View. Double-click to fit page."
-                                }
-                            })
+                            .tooltip_with_description(label, mode.double_click_hint(), None)
                             .child(icon)
                             .selected(selected)
                             .toggled(selected)
@@ -453,6 +424,7 @@ impl Render for PageViewControl {
                                 }
                             })),
                         label,
+                        mode.double_click_hint(),
                     ))
                     .selected(selected)
                     .disabled(disabled)
@@ -460,21 +432,14 @@ impl Render for PageViewControl {
                         let zoom_control = zoom_control.clone();
                         let scroll_control = scroll_control.clone();
                         let cover_control = cover_control.clone();
-                        let continuous_control = cover_control.clone();
                         menu.check_side(gpui_component::Side::Right)
-                            .when(mode == PageViewMode::TwoPages, |menu| {
-                                // Disabled until Two Pages is the view, and
-                                // then indented as Two Pages' sub-option, so
+                            .when(mode.pairs(), |menu| {
+                                // Disabled until this view is the view, and
+                                // then indented as the view's sub-option, so
                                 // it does not look like a heading.
                                 menu.item(cover_alone_menu_item(
                                     cover_control,
                                     cover_alone,
-                                    selected,
-                                    !selected,
-                                ))
-                                .item(continuous_scroll_menu_item(
-                                    continuous_control,
-                                    continuous_scroll,
                                     selected,
                                     !selected,
                                 ))

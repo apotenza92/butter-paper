@@ -77,7 +77,7 @@ pub fn frame_rect(
     total_width: f32,
 ) -> Option<crate::viewer::Rect> {
     let layout = layouts.iter().find(|layout| layout.page == page)?;
-    if mode != PageViewMode::TwoPages {
+    if !mode.pairs() {
         return Some(layout.logical_rect);
     }
     let row = layouts
@@ -259,11 +259,8 @@ pub(crate) struct DocumentViewerState {
     covered_page: Option<(usize, u32)>,
     viewport_key: Option<ViewportKey>,
     cad_layout: Option<(CadOrganisation, usize)>,
-    /// Two Pages view's "Cover Page Alone".
+    /// The two-page views' "Cover Page Alone".
     cover_alone: bool,
-    /// Two Pages view's "Continuous Scroll". Off, only the spread holding
-    /// the current page is laid out, as Single Page view lays out one page.
-    two_pages_continuous: bool,
     /// The painted viewport, which sizes the pan margin.
     viewport_size: (f32, f32),
     /// An offset placed before the scrolled content could hold it (GPUI clamps
@@ -401,7 +398,6 @@ impl Default for DocumentViewerState {
             viewport_key: None,
             cad_layout: None,
             cover_alone: false,
-            two_pages_continuous: true,
         }
     }
 }
@@ -446,7 +442,7 @@ impl DocumentViewerState {
         self.cancel_plan();
     }
 
-    /// Two Pages view: whether the first page shows alone.
+    /// The two-page views: whether the first page shows alone.
     pub fn configure_cover_alone(&mut self, cover_alone: bool) {
         if self.cover_alone == cover_alone {
             return;
@@ -455,22 +451,11 @@ impl DocumentViewerState {
         self.cancel_plan();
     }
 
-    /// Two Pages view: whether every spread is laid out (on) or only the
-    /// one holding the current page.
-    pub fn configure_two_pages_continuous(&mut self, continuous: bool) {
-        if self.two_pages_continuous == continuous {
-            return;
-        }
-        self.two_pages_continuous = continuous;
-        self.drop_page_fallback();
-        self.cancel_plan();
-    }
-
-    /// Two Pages view with Continuous scroll off, outside CAD View.
+    /// Two Pages view (one pair at a time), outside CAD View: only the
+    /// spread holding the current page is laid out, as Single Page view
+    /// lays out one page.
     fn shows_one_spread(&self) -> bool {
-        self.mode == PageViewMode::TwoPages
-            && !self.two_pages_continuous
-            && self.cad_layout.is_none()
+        self.mode == PageViewMode::TwoPages && self.cad_layout.is_none()
     }
 
     pub fn configure_cad(&mut self, layout: Option<(CadOrganisation, usize)>) {
@@ -855,7 +840,12 @@ impl DocumentViewerState {
                     PageGeometry::new(page, width, height)
                 })
                 .collect::<Vec<_>>(),
-            (PageViewMode::Continuous | PageViewMode::TwoPages, None) => page_sizes
+            (
+                PageViewMode::Continuous
+                | PageViewMode::TwoPagesContinuous
+                | PageViewMode::TwoPages,
+                None,
+            ) => page_sizes
                 .iter()
                 .enumerate()
                 .map(|(page, (width, height))| PageGeometry::new(page, *width, *height))
@@ -890,7 +880,7 @@ impl DocumentViewerState {
                     pages_per_lane,
                 },
             )
-        } else if self.mode == PageViewMode::TwoPages {
+        } else if self.mode.pairs() {
             // A spread's pages make one row: the first is in the left slot
             // and a lone page is centred.
             self.planner.plan_with_layout(

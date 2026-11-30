@@ -847,7 +847,6 @@ impl NativeDocumentSession {
         viewer.set_paper(self.paper);
         viewer.configure(self.view_state.mode(), self.view_state.zoom_percent());
         viewer.configure_cover_alone(self.view_state.cover_alone());
-        viewer.configure_two_pages_continuous(self.view_state.two_pages_continuous());
         let (scroll_x, scroll_y) = self.viewer.logical_scroll();
         let mut view_state = self.view_state.clone();
         view_state.set_scroll(scroll_x, scroll_y);
@@ -954,9 +953,9 @@ impl NativeDocumentSession {
     }
 
     /// The size a fit of `page` fits, in points at 100%: the page, or in
-    /// Two Pages view the row holding it (both pages and the gap between).
+    /// a two-page view the row holding it (both pages and the gap between).
     pub(crate) fn fit_size(&self, page: u32) -> Option<(f32, f32)> {
-        if self.view_state.mode() == crate::page_view_control::PageViewMode::TwoPages {
+        if self.view_state.mode().pairs() {
             crate::viewer::two_page_row_size(
                 &self.page_sizes,
                 page as usize,

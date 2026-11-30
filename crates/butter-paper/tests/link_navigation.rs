@@ -155,7 +155,9 @@ fn setup_with(
         }
     });
     let workspace = slot.borrow_mut().take().unwrap();
-    cx.simulate_resize(size(px(1280.), px(800.)));
+    // 16 points shorter than before, so the viewport keeps its height now
+    // that the toolbar is 48 points high.
+    cx.simulate_resize(size(px(1280.), px(784.)));
     let document = workspace.update(cx, |workspace, cx| workspace.open_path(path, cx));
     cx.run_until_parked();
     let focus = workspace.read_with(cx, |workspace, _| workspace.focus_handle());
@@ -393,6 +395,7 @@ fn a_followed_link_shows_its_destination_in_every_view_and_zoom(cx: &mut TestApp
     for mode in [
         PageViewMode::Continuous,
         PageViewMode::SinglePage,
+        PageViewMode::TwoPagesContinuous,
         PageViewMode::TwoPages,
     ] {
         for zoom in [60., 100., 250., 400.] {
@@ -401,10 +404,10 @@ fn a_followed_link_shows_its_destination_in_every_view_and_zoom(cx: &mut TestApp
                 h.go_to_first_page();
                 h.click_link(link);
                 let (page, x, y) = destination(link);
-                // In Two Pages view the row's left page can stay current.
+                // In a two-page view the row's left page can stay current.
                 let current = h.current_page();
                 assert!(
-                    current == page || (mode == PageViewMode::TwoPages && current == page & !1),
+                    current == page || (mode.pairs() && current == page & !1),
                     "{mode:?} {zoom}% link {link}: page {current} is current"
                 );
                 assert!(
@@ -708,7 +711,7 @@ fn the_worker_process_follows_a_link_to_the_reference_line(cx: &mut TestAppConte
     for (mode, zoom) in [
         (PageViewMode::Continuous, 100.),
         (PageViewMode::SinglePage, 300.),
-        (PageViewMode::TwoPages, 150.),
+        (PageViewMode::TwoPagesContinuous, 150.),
     ] {
         h.set_view(mode, zoom);
         h.go_to_first_page();

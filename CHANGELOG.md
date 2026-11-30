@@ -4,6 +4,84 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+### Toolbar
+
+- Removed toolbar labels and View ▸ Show Toolbar Labels. The toolbar is 48
+  points high again, and each item keeps its tooltip.
+- The toolbar has two groups. Undo, Redo, Edit PDF and the Scale are at the
+  left edge. The page navigator, zoom, Fit, the page views and the
+  signatures button are flush with the right edge.
+- A short "Edit:" and "Scale:" text stands before those two buttons while
+  the toolbar is wide. It goes before any button collapses.
+- The Page item has no outer box. Only the page number field has an input
+  box, and "/ 5" is plain text.
+- The toolbar zoom buttons, View ▸ Zoom In and Zoom Out, and their keys step
+  to the next whole 25% (136% goes to 150% or 125%). The mouse wheel keeps
+  its 10% steps.
+- In the narrow View menu, each view's Mouse Wheel item and Two Pages'
+  options have a real indent. Before, the Mouse Wheel label started with
+  spaces, and a screen reader read them.
+
+### Views
+
+- There are four page views, each with its own toolbar button and View menu
+  item: Continuous, Single Page, Two Pages Continuous and Two Pages. Two
+  Pages Continuous scrolls through the pairs of pages. Two Pages shows one
+  pair at a time. Two Pages Continuous has a new icon.
+- Removed the Two Pages "Continuous Scroll" option and View ▸ Continuous
+  Scroll. A document or session saved in Two Pages with Continuous Scroll
+  on opens in Two Pages Continuous. With it off, it opens in Two Pages.
+- Each of the four views has its own Mouse Wheel setting, in its ▾ menu
+  and under it in the narrow View menu. Both two-page views zoom with the
+  wheel by default, as Two Pages did.
+- "Cover Page Alone" is one setting for both two-page views, in the ▾ menu
+  of each.
+- A double-click on Two Pages Continuous fits the width, so the pair fills
+  the width. A double-click on Two Pages fits the page.
+- A double-click on Fit Width applies Fit Width and keeps the number of
+  pages across: Single Page changes to Continuous, and Two Pages changes to
+  Two Pages Continuous. A double-click on Fit Page applies Fit Page:
+  Continuous changes to Single Page, and Two Pages Continuous changes to
+  Two Pages. Before, Fit Width always changed to Continuous and Fit Page
+  to Single Page.
+- Tooltips have no period at the end. A tooltip that also tells what a
+  click or double-click does shows that on a second line in grey, for
+  example "Fit Width" and below it "Double-click to scroll continuously".
+
+### Markups
+
+- The properties Text field shows the text from its first line when it
+  loses the keyboard, so a markup that you select again shows its text from
+  the start. Before, the field kept the place that you scrolled to.
+- Auto fit to text is now a setting of every markup with a text box: the
+  Text Box, the Callout and the Cloud+. Before, only a Text Box had it, and
+  a Callout or Cloud+ caption always fitted its text with no way to turn
+  it off. The Callout and Cloud+ properties now show the same "Size" row
+  with the "Auto fit to text" checkbox, and the canvas menu shows "Auto
+  Fit to Text" when the selection holds any of the three kinds.
+- A caption that is refitted keeps the side its leader meets, and its
+  leader is routed again. A Cloud+ cloud does not change size.
+- The tool defaults of the Text Box, Callout and Cloud+ tools have an
+  "Auto fit to text" checkbox, on by default. Every new markup of that kind
+  takes it.
+- A Callout or Cloud+ opened from a file has Auto fit to text on when its
+  caption box already fits its text. Otherwise the box keeps its size.
+
+### Page text
+
+- Select All (Cmd+A, or Ctrl+A) with the Select tool selects all text on the
+  current page. A second Select All selects the text of the whole PDF, and
+  Copy copies it in reading order, page by page. Large PDFs do not stop
+  the app: their text is read as it is needed.
+- Edit ▸ Select All Markups (Cmd+Shift+A, or Ctrl+Shift+A) selects the
+  current page's markups, which Select All selected before.
+- A text selection drag continues across pages in continuous view and Two
+  Pages, and scrolls the view when the pointer is near its edge.
+- A press in blank space beside a short line selects nothing. The selection
+  starts at the end of the line in the pointer's row, and only a drag
+  extends it to other lines. Before, a press there could select text on the
+  lines above and below.
+
 ## [0.6.9]
 
 ### Toolbar

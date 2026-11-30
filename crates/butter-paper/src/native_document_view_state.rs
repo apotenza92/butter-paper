@@ -101,11 +101,8 @@ pub struct RestartView {
     scroll_y: f32,
     /// Single Page view's remembered pages, the oldest visit first.
     page_views: Vec<(u32, RememberedPageView)>,
-    /// Two Pages view shows the first page alone.
+    /// The two-page views show the first page alone.
     cover_alone: bool,
-    /// Two Pages view scrolls through every spread ("Continuous Scroll"),
-    /// rather than showing one spread at a time.
-    two_pages_continuous: bool,
     /// The document shows in two panes side by side.
     split_view: bool,
 }
@@ -119,7 +116,6 @@ impl PartialEq for RestartView {
             && self.scroll_y.to_bits() == other.scroll_y.to_bits()
             && self.page_views == other.page_views
             && self.cover_alone == other.cover_alone
-            && self.two_pages_continuous == other.two_pages_continuous
             && self.split_view == other.split_view
     }
 }
@@ -136,7 +132,6 @@ impl Default for RestartView {
             scroll_y: 0.,
             page_views: Vec::new(),
             cover_alone: false,
-            two_pages_continuous: true,
             split_view: false,
         }
     }
@@ -158,25 +153,14 @@ impl RestartView {
             scroll_y,
             page_views: Vec::new(),
             cover_alone: false,
-            two_pages_continuous: true,
             split_view: false,
         }
     }
 
-    /// Two Pages view's "Cover Page Alone".
+    /// The two-page views' "Cover Page Alone".
     pub const fn with_cover_alone(mut self, cover_alone: bool) -> Self {
         self.cover_alone = cover_alone;
         self
-    }
-
-    /// Two Pages view's "Continuous Scroll": off shows one spread at a time.
-    pub const fn with_two_pages_continuous(mut self, continuous: bool) -> Self {
-        self.two_pages_continuous = continuous;
-        self
-    }
-
-    pub const fn two_pages_continuous(&self) -> bool {
-        self.two_pages_continuous
     }
 
     /// Whether the document shows in two panes.
@@ -339,12 +323,10 @@ pub struct NativeDocumentViewState {
     zoom_percent: f32,
     continuous_wheel: WheelBehavior,
     single_page_wheel: WheelBehavior,
+    two_pages_continuous_wheel: WheelBehavior,
     two_pages_wheel: WheelBehavior,
-    /// Two Pages view shows the first page alone, as a book's cover.
+    /// The two-page views show the first page alone, as a book's cover.
     cover_alone: bool,
-    /// Two Pages view scrolls through every spread. Off, it shows one
-    /// spread at a time, as Single Page view shows one page.
-    two_pages_continuous: bool,
     viewport_size: Option<(f32, f32)>,
     scroll: (f32, f32),
     wheel_turns: WheelTurns,
@@ -362,11 +344,11 @@ impl Default for NativeDocumentViewState {
             mode: PageViewMode::Continuous,
             zoom_preset: ViewerZoomPreset::FitWidth,
             zoom_percent: 100.,
-            continuous_wheel: WheelBehavior::Scroll,
-            single_page_wheel: WheelBehavior::Zoom,
-            two_pages_wheel: WheelBehavior::Zoom,
+            continuous_wheel: PageViewMode::Continuous.default_wheel(),
+            single_page_wheel: PageViewMode::SinglePage.default_wheel(),
+            two_pages_continuous_wheel: PageViewMode::TwoPagesContinuous.default_wheel(),
+            two_pages_wheel: PageViewMode::TwoPages.default_wheel(),
             cover_alone: false,
-            two_pages_continuous: true,
             viewport_size: None,
             scroll: (0., 0.),
             wheel_turns: WheelTurns::default(),
@@ -409,7 +391,6 @@ impl NativeDocumentViewState {
         )
         .with_page_views(self.page_views.clone())
         .with_cover_alone(self.cover_alone)
-        .with_two_pages_continuous(self.two_pages_continuous)
     }
 
     fn zoom_intent(&self) -> RestartZoom {
@@ -429,7 +410,6 @@ impl NativeDocumentViewState {
     pub fn apply_restart_view(&mut self, view: &RestartView, page_count: usize) -> u32 {
         self.set_mode(view.mode());
         self.cover_alone = view.cover_alone();
-        self.two_pages_continuous = view.two_pages_continuous();
         self.apply_zoom_intent(view.zoom());
         let (scroll_x, scroll_y) = view.scroll();
         self.set_scroll(scroll_x, scroll_y);
@@ -614,20 +594,21 @@ impl NativeDocumentViewState {
         match mode {
             PageViewMode::Continuous => self.continuous_wheel,
             PageViewMode::SinglePage => self.single_page_wheel,
+            PageViewMode::TwoPagesContinuous => self.two_pages_continuous_wheel,
             PageViewMode::TwoPages => self.two_pages_wheel,
         }
     }
 
-    /// Two Pages view shows the first page alone.
+    /// The two-page views show the first page alone.
     pub const fn cover_alone(&self) -> bool {
         self.cover_alone
     }
 
     /// Where Previous (`forward` false) or Next page goes from `page`: one
-    /// page on, or in Two Pages view the first page of the row before or
+    /// page on, or in a two-page view the first page of the row before or
     /// after. `None` at either end.
     pub fn page_step(&self, page: u32, page_count: usize, forward: bool) -> Option<u32> {
-        if self.mode == PageViewMode::TwoPages && !self.cad_view_active {
+        if self.mode.pairs() && !self.cad_view_active {
             return crate::viewer::two_page_spread_step(
                 page as usize,
                 self.cover_alone,
@@ -644,11 +625,11 @@ impl NativeDocumentViewState {
         }
     }
 
-    /// Where Last page goes: the last page, or in Two Pages view the first
+    /// Where Last page goes: the last page, or in a two-page view the first
     /// page of the last row.
     pub fn last_page_target(&self, page_count: usize) -> u32 {
         let last = page_count.saturating_sub(1);
-        if self.mode == PageViewMode::TwoPages && !self.cad_view_active {
+        if self.mode.pairs() && !self.cad_view_active {
             crate::viewer::two_page_row_first(last, self.cover_alone) as u32
         } else {
             last as u32
@@ -659,32 +640,16 @@ impl NativeDocumentViewState {
         self.cover_alone = cover_alone;
     }
 
-    /// Two Pages view's "Continuous Scroll".
-    pub const fn two_pages_continuous(&self) -> bool {
-        self.two_pages_continuous
-    }
-
-    pub fn set_two_pages_continuous(&mut self, continuous: bool) {
-        if self.two_pages_continuous != continuous {
-            self.two_pages_continuous = continuous;
-            self.wheel_turns.reset();
-            self.single_page_swipe = SinglePageSwipe::default();
-        }
-    }
-
-    /// Two Pages view, outside CAD View, with Continuous scroll off: one
-    /// spread shows at a time.
+    /// Two Pages view, outside CAD View: one spread shows at a time.
     pub const fn shows_one_spread(&self) -> bool {
-        matches!(self.mode, PageViewMode::TwoPages)
-            && !self.two_pages_continuous
-            && !self.cad_view_active
+        matches!(self.mode, PageViewMode::TwoPages) && !self.cad_view_active
     }
 
-    /// Whether the view scrolls through every page (Continuous, and Two
-    /// Pages with Continuous scroll on), rather than showing one page or
-    /// one spread at a time.
+    /// Whether the view scrolls through every page or pair (Continuous and
+    /// Two Pages Continuous), rather than showing one page or one spread at
+    /// a time.
     pub const fn scrolls(&self) -> bool {
-        self.mode.scrolls() && !self.shows_one_spread()
+        self.mode.scrolls()
     }
 
     /// The view shows one page or one spread at a time, and turns it.
@@ -696,6 +661,7 @@ impl NativeDocumentViewState {
         if self.mode != mode {
             self.mode = mode;
             self.wheel_turns.reset();
+            self.single_page_swipe = SinglePageSwipe::default();
         }
         if mode != PageViewMode::Continuous {
             self.cad_view_active = false;
@@ -706,6 +672,7 @@ impl NativeDocumentViewState {
         match mode {
             PageViewMode::Continuous => self.continuous_wheel = behavior,
             PageViewMode::SinglePage => self.single_page_wheel = behavior,
+            PageViewMode::TwoPagesContinuous => self.two_pages_continuous_wheel = behavior,
             PageViewMode::TwoPages => self.two_pages_wheel = behavior,
         }
         self.wheel_turns.reset();
@@ -892,9 +859,9 @@ impl NativeDocumentViewState {
         if page_count == 0 {
             return DocumentNavigationOutcome::None;
         }
-        // Two Pages view turns a spread: to the first page of the row
+        // The two-page views turn a spread: to the first page of the row
         // before or after, and End to the first page of the last row.
-        if self.mode == PageViewMode::TwoPages && !self.cad_view_active {
+        if self.mode.pairs() && !self.cad_view_active {
             let spread = |forward| {
                 crate::viewer::two_page_spread_step(
                     current_page,
@@ -990,11 +957,39 @@ mod tests {
             view.wheel_behavior(PageViewMode::SinglePage),
             WheelBehavior::Zoom
         );
-        // Two Pages view zooms with the wheel by default, as Single Page does.
-        assert_eq!(
-            view.wheel_behavior(PageViewMode::TwoPages),
-            WheelBehavior::Zoom
-        );
+        // Both two-page views zoom with the wheel by default, as 0.6.9's
+        // Two Pages and Single Page do.
+        for mode in [PageViewMode::TwoPagesContinuous, PageViewMode::TwoPages] {
+            assert_eq!(view.wheel_behavior(mode), WheelBehavior::Zoom);
+        }
+    }
+
+    /// Each of the four views keeps its own mouse-wheel setting.
+    #[test]
+    fn each_view_has_its_own_wheel_setting() {
+        let mut view = NativeDocumentViewState::default();
+        for changed in PageViewMode::ALL {
+            let mut view = view.clone();
+            let flipped = match changed.default_wheel() {
+                WheelBehavior::Zoom => WheelBehavior::Scroll,
+                WheelBehavior::Scroll => WheelBehavior::Zoom,
+            };
+            view.set_wheel_behavior(changed, flipped);
+            for mode in PageViewMode::ALL {
+                let expected = if mode == changed {
+                    flipped
+                } else {
+                    mode.default_wheel()
+                };
+                assert_eq!(view.wheel_behavior(mode), expected, "{changed:?} {mode:?}");
+            }
+        }
+        // The view in use reads its own setting.
+        view.set_mode(PageViewMode::TwoPages);
+        view.set_wheel_behavior(PageViewMode::TwoPagesContinuous, WheelBehavior::Scroll);
+        assert!(view.wheel_zooms(), "Two Pages keeps Zoom");
+        view.set_mode(PageViewMode::TwoPagesContinuous);
+        assert!(!view.wheel_zooms(), "Two Pages Continuous scrolls");
     }
 
     #[test]
@@ -1010,7 +1005,11 @@ mod tests {
             view.navigation_hint(true, true)
                 .ends_with("Hold Control while scrolling to zoom")
         );
-        for mode in [PageViewMode::SinglePage, PageViewMode::TwoPages] {
+        for mode in [
+            PageViewMode::SinglePage,
+            PageViewMode::TwoPagesContinuous,
+            PageViewMode::TwoPages,
+        ] {
             view.set_mode(mode);
             assert!(view.wheel_zooms());
             assert!(
@@ -1047,13 +1046,14 @@ mod tests {
 
     const NOTCH: f32 = crate::mouse_wheel::WHEEL_LINE * crate::mouse_wheel::NOTCH_LINES;
 
-    /// Two Pages with Continuous scroll off turns a spread, as Single Page
-    /// view turns a page: the wheel, a swipe past the edge and the keys go
-    /// to the first page of the next or previous spread. On, it scrolls.
+    /// Two Pages turns a spread, as Single Page view turns a page: the
+    /// wheel, a swipe past the edge and the keys go to the first page of the
+    /// next or previous spread. Two Pages Continuous scrolls.
     #[test]
     fn one_spread_at_a_time_turns_spreads() {
         let mut view = NativeDocumentViewState::default();
-        view.set_mode(PageViewMode::TwoPages);
+        view.set_mode(PageViewMode::TwoPagesContinuous);
+        view.set_wheel_behavior(PageViewMode::TwoPagesContinuous, WheelBehavior::Scroll);
         view.set_wheel_behavior(PageViewMode::TwoPages, WheelBehavior::Scroll);
         let at = Instant::now();
         assert!(view.scrolls() && !view.turns_pages());
@@ -1061,7 +1061,7 @@ mod tests {
             view.wheel(notch(0, -NOTCH, false, at)),
             WheelOutcome::NativeScroll
         );
-        view.set_two_pages_continuous(false);
+        view.set_mode(PageViewMode::TwoPages);
         assert!(view.shows_one_spread() && !view.scrolls() && view.turns_pages());
         let later = |ms: u64| at + Duration::from_millis(ms);
         assert_eq!(
@@ -1115,14 +1115,14 @@ mod tests {
             view.keyboard(DocumentNavigationAction::NextPage, 4, 1, 800.),
             DocumentNavigationOutcome::Page(3)
         );
-        // The setting is kept and restored with the view.
+        // The view is kept and restored.
         let restored = {
             let mut other = NativeDocumentViewState::default();
             other.apply_restart_view(&view.restart_view(1), 4);
             other
         };
-        assert!(!restored.two_pages_continuous() && restored.shows_one_spread());
-        // In the other views it changes nothing.
+        assert_eq!(restored.mode(), PageViewMode::TwoPages);
+        assert!(restored.shows_one_spread());
         view.set_mode(PageViewMode::Continuous);
         assert!(view.scrolls() && !view.shows_one_spread());
     }
