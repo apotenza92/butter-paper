@@ -141,6 +141,16 @@ changes it; history is in git.
   next or previous row, which becomes current; First and Last go to the
   first and last rows; the page field still goes to any page and shows its
   row. A double-click on its button fits the page (the whole row).
+  Its "Continuous scroll" check item (requested 2026-11-30 by the owner;
+  the agent chose the details, for owner review) is on by default, as
+  above. Off, Two Pages shows one spread (a pair, or a page alone in its
+  row) at a time, as Single Page view shows one page: only that spread is
+  laid out; the keys, the wheel and a swipe past its edge turn spreads with
+  Single Page's rules; a fit fits the spread shown and fits each spread
+  turned to again. Single Page's per-page memory does not apply. It sits
+  below Cover page alone with the same rules (disabled outside Two Pages,
+  View ▸ Continuous Scroll in the menu bar), is kept per Split View pane,
+  and is kept in the session and the file's memory, written only when off.
 - Split View (decided 2026-11-27 by the owner): an icon toggle after the
   page views shows the document in two panes side by side, one document
   session and two views. Each pane has its own scroll, zoom, page, fit and
@@ -154,8 +164,20 @@ changes it; history is in git.
   (decided 2026-11-28 by the owner). Off, the active
   pane's view stays. Split View is kept per document in the session; it
   reopens with both panes on the active pane's view.
+- Internal links and Back/Forward (requested 2026-11-30 by the owner; the
+  agent chose the details below, for owner review): a followed link into
+  the document always shows its destination point in the view and flashes
+  its line for about a second, and keeps the current zoom whatever fit the
+  destination asks for. Back and Forward record only link jumps and pages
+  typed in the page field (the document has no outline panel yet; outline
+  jumps will record when one exists); scrolling, page steps, thumbnails and
+  Find results do not. Each Split View pane keeps its own history. A page
+  arrangement change clears the history. The keys are Cmd+[ and Cmd+] on
+  macOS and Alt+Left and Alt+Right elsewhere, outside text fields; the
+  mouse's Back and Forward buttons work anywhere in the window. See
+  [interactions.md](interactions.md#following-links).
 - A file's memory after its tab closes (decided 2026-11-27 by the owner)
-  keeps the page view, Cover page alone and Split View with the pages
+  keeps the page view, Cover page alone, Continuous scroll and Split View with the pages
   remembered, so the file opens again as it was left, not only through a
   restored session. The memory is written in the session manifest's form:
   a 0.6.3 memory (Continuous, no flags) still loads. A 0.6.3 build cannot
@@ -279,9 +301,12 @@ changes it; history is in git.
   - Zoom Out and Zoom In move into the zoom menu (their keys still work).
   - Continuous View, Single Page View, Two Pages View, their mouse-wheel
     menus and the Split View toggle merge into one View menu button
-    showing the view in use: the three views as checked items, Cover page
-    alone and Split View as check items, and each view's mouse wheel in a
-    submenu (decided 2026-11-27 by the owner). This step comes before the
+    showing the view in use: the three views as checked items, each with
+    its options indented under it, then Split View as a check item. Two
+    Pages has Cover page alone and Continuous scroll; each view has its
+    "Mouse wheel" submenu (Zoom or Scroll), enabled only while that view
+    is in use (decided 2026-11-27 by the owner; the submenus moved under
+    their views on 2026-11-30 at the owner's request). This step comes before the
     fit buttons go, as those are used more than a change of page view
     (decided 2026-11-27 by the owner). A 960-pixel window (half a 1080p screen on macOS) with Page Thumbnails
     collapsed shows this form for an unsigned document of up to 99 pages.
@@ -306,6 +331,41 @@ changes it; history is in git.
   own frame. The signatures button is always the shield alone, coloured by
   the verdict; its tooltip says the verdict, and a click lists the
   signatures.
+- The viewer toolbar shows a text label under each control (decided
+  2026-11-30 by the owner): on by default, for new and existing profiles.
+  View ▸ Show Toolbar Labels, a checked item in the native and in-window
+  View menus, turns the labels off and on, and the setting is kept with the
+  other application preferences (`toolbar_labels`). The labels are:
+  Undo/Redo, Page, Zoom, Fit, Continuous, Single Page, Two Pages, Split
+  View, View (the merged View menu), Edit PDF, Scale and Signatures. Each
+  label shortens the control's tooltip name, in title case. A joined group
+  (Undo and Redo, the page navigator, the zoom, Fit Width and Fit Page)
+  shares one label, centred under the group.
+  - A label is one line of the theme's extra-small text (12 points), in the
+    secondary text colour, centred under its control. It never wraps or
+    truncates: a label wider than its control makes the control's slot
+    wider, with 4 points of space at each side of the label, so each label
+    stays under its own control and no two labels touch. The toolbar's
+    form steps count this room, so a form shows only where its controls
+    and their labels fit. The narrowest form hides the labels, as its gaps
+    are halved and its widths are set by the side panels; the label line
+    stays empty there, so the controls never move up or down.
+  - The toolbar grows by the label line only: 64 points (8 + 32 + 16 + 8)
+    instead of 48. The panel headers and the tool rail's header in the same
+    row take the same height, with their controls in line with the
+    toolbar's, so the row's line stays continuous. The tab row, the Edit
+    PDF format bar and the status bar keep their heights. The tool rail
+    and the left rail have no labels: their icons sit in columns too narrow
+    for a word.
+  - A label follows its control: dimmed while the control is disabled, and
+    the text colour while the pointer is over the slot or presses it. A
+    press on a label does what a press on its control does. Under Undo and
+    Redo, and under Fit Width and Fit Page, each half of the label acts as
+    the button above it. The page navigator's label opens the page field,
+    the zoom's and the View menu's labels open their menus, a page view's
+    or the Scale's label acts as its main half, and a disabled control's
+    label does nothing. Labels add no accessible names: the controls keep
+    theirs.
 - The toolbar's Undo and Redo send the Edit menu's Undo and Redo, and are
   enabled as its items are (for a focused text field, or the document's
   history). Their tooltips show the keys the platform's way (⌘Z and ⇧⌘Z
@@ -689,7 +749,8 @@ changes it; history is in git.
   Controls are 32px. Every edge and every gap between controls is 8px;
   groups of controls are 16px apart. A bar's stated size includes its 1px
   line, drawn inside it without taking layout space: the tab row, the viewer
-  toolbar and the panel headers are 48px high (8 + 32 + 8), the left rail is
+  toolbar and the panel headers are 48px high (8 + 32 + 8; the viewer
+  toolbar's row is 64px while toolbar labels show), the left rail is
   48px wide and the two-column tool rail 88px (8 + 32 + 8 + 32 + 8). The
   status bar is 36px (8 + its 20px controls + 8). Panels have 8px margins.
   Stock dialogs and menus keep gpui-component's own spacing.

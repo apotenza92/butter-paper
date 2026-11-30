@@ -292,6 +292,13 @@ fn line_distance(
     point: (f64, f64),
     tolerance: f64,
 ) -> Option<f64> {
+    let (dx, dy) = line_gap(line, span, point)?;
+    (dx <= tolerance && dy <= tolerance).then_some(dx.max(dy))
+}
+
+/// How far a page point is outside a line's box along the line and
+/// across it, in text space; zero when inside.
+fn line_gap(line: &PageTextLine, span: (f64, f64), point: (f64, f64)) -> Option<(f64, f64)> {
     let (x, y) = line.text_space_point(point.0, point.1)?;
     let bottom = line.rise + line.descent;
     let top = line.rise + line.ascent;
@@ -309,7 +316,7 @@ fn line_distance(
     } else {
         0.
     };
-    (dx <= tolerance && dy <= tolerance).then_some(dx.max(dy))
+    Some((dx, dy))
 }
 
 fn line_scale(line: &PageTextLine) -> f64 {
@@ -1063,8 +1070,8 @@ impl DocumentWorkspace {
             .transform
             .tolerance_points(PAGE_TEXT_HIT_TOLERANCE_PX)
             .unwrap_or(1.);
-        // The paragraph being edited is hit across its whole box, so a press
-        // at a line's end keeps editing it.
+        // The paragraph being edited is hit across its whole frame, so a
+        // press at a line's end or in blank space keeps editing it.
         if let Some(editing) = self.page_text_editing.filter(|editing| {
             editing.document_id == interaction.document_id
                 && editing.page_index == interaction.page_index
@@ -1075,7 +1082,9 @@ impl DocumentWorkspace {
         {
             let first = &state.paragraph().lines()[0];
             let (x, y) = (point.x - editing.offset.0, point.y - editing.offset.1);
-            if state.contains_point(x, y, tolerance_points / line_scale(first)) {
+            if state.contains_point(x, y, tolerance_points / line_scale(first))
+                || state.frame_contains_point(x, y)
+            {
                 let block = if editing.table.is_some_and(|table| table.virtual_cell) {
                     Some(state_block(state))
                 } else {
@@ -1101,12 +1110,41 @@ impl DocumentWorkspace {
         let moves =
             self.shown_page_content_moves(interaction.document_id, interaction.page_index, cx);
         let mut best: Option<(f64, PageTextHit)> = None;
+        // Each paragraph's line boxes and its line nearest the point, first
+        // across the lines and then along them: inside the frame round the
+        // boxes, blank space edits the paragraph too.
+        let mut frames: Vec<(TextLineAnchor, Vec<Quad>, (f64, f64), PageTextHit)> = Vec::new();
         let mut consider = |line: &PageTextLine,
                             block: Option<&PageTextBlock>,
                             span: (f64, f64),
                             offset: (f64, f64)| {
             let tolerance = tolerance_points / line_scale(line);
             let at = (point.x - offset.0, point.y - offset.1);
+            if let Some(block) = block.filter(|block| block.cell.is_none())
+                && let Some((dx, dy)) = line_gap(line, span, at)
+            {
+                let scale = line_scale(line);
+                let gap = (dy * scale, dx * scale);
+                let quad = line
+                    .quad(span.0, span.1)
+                    .map(|(x, y)| (x + offset.0, y + offset.1));
+                let hit = || PageTextHit {
+                    layer: layer.clone(),
+                    block: Some(block.clone()),
+                    line: line.clone(),
+                    offset,
+                    cell: None,
+                };
+                match frames.iter_mut().find(|frame| frame.0 == block.lines[0]) {
+                    Some(frame) => {
+                        frame.1.push(quad);
+                        if gap < frame.2 {
+                            (frame.2, frame.3) = (gap, hit());
+                        }
+                    }
+                    None => frames.push((block.lines[0], vec![quad], gap, hit())),
+                }
+            }
             let Some(distance) = line_distance(line, span, at, tolerance) else {
                 return;
             };
@@ -1162,7 +1200,25 @@ impl DocumentWorkspace {
                 }
             }
         }
-        let mut hit = best.map(|(_, hit)| hit)?;
+        let mut hit = match best {
+            Some((_, hit)) => hit,
+            // Off the lines but inside a paragraph's frame, as right of a
+            // short line or between lines: its nearest line. The band
+            // outside the frame still moves the paragraph.
+            None => {
+                let area = |r: [f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+                frames
+                    .into_iter()
+                    .filter_map(|(_, quads, _, hit)| {
+                        let frame = super::content::quads_bounds(&quads)?;
+                        ((frame[0]..=frame[2]).contains(&point.x)
+                            && (frame[1]..=frame[3]).contains(&point.y))
+                        .then_some((area(frame), hit))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))?
+                    .1
+            }
+        };
         hit.cell = self.hit_table_cell(interaction, &hit, cx);
         Some(hit)
     }
@@ -1873,9 +1929,11 @@ impl DocumentWorkspace {
             if let Some(state) = input.state.as_mut() {
                 let index = state.index_at_point(point.x - offset.0, point.y - offset.1);
                 match click_count {
-                    2 => state.select_word_at(
-                        index.saturating_sub(usize::from(index == state.len() && index > 0)),
-                    ),
+                    // At a line's end, as from blank space right of it, the
+                    // word before the caret.
+                    2 => state.select_word_at(index.saturating_sub(usize::from(
+                        index > 0 && (index == state.len() || state.ends_line(index)),
+                    ))),
                     3 => state.select_line_at(index),
                     count if count >= 4 => state.select_all(),
                     _ => state.move_to(index, modifiers.shift && continuing),

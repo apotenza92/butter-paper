@@ -20,46 +20,88 @@ pub const TWO_PAGES_SPLIT_ID: &str = "two-pages-view-split";
 pub const TWO_PAGES_PRIMARY_ID: &str = "two-pages-view-primary";
 /// The label of the indented "Cover page alone" item in a View menu.
 pub const COVER_ALONE_SUB_OPTION_ID: &str = "cover-page-alone-sub-option";
+/// The label of the indented "Continuous scroll" item in a View menu.
+pub const CONTINUOUS_SCROLL_SUB_OPTION_ID: &str = "continuous-scroll-sub-option";
+
+/// The indent of a View menu's sub-option: the width of a menu's icon column.
+pub(crate) const SUB_OPTION_INDENT: f32 = 16.;
+
+/// A checked sub-option of Two Pages view as a menu item. It is disabled
+/// unless Two Pages is the view (`enabled`): the setting keeps its value and
+/// applies again in Two Pages. `indented` shows it as a sub-option under the
+/// menu's Two Pages View item. GPUI Component's menus have no indent, so that
+/// form is a stock element item: it keeps the keyboard selection, the check
+/// mark and the name.
+fn sub_option_menu_item(
+    id: &'static str,
+    label: &'static str,
+    checked: bool,
+    enabled: bool,
+    indented: bool,
+    on_click: impl Fn(&mut gpui::App) + 'static,
+) -> PopupMenuItem {
+    let item = if indented {
+        PopupMenuItem::element(move |_, _| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .role(gpui::accesskit::Role::Label)
+                .aria_label(label)
+                .flex_1()
+                .pl(px(SUB_OPTION_INDENT))
+                .child(label)
+        })
+    } else {
+        PopupMenuItem::new(label)
+    };
+    item.checked(checked)
+        .disabled(!enabled)
+        .on_click(move |_, _, cx| on_click(cx))
+}
 
 /// "Cover page alone", Two Pages view's option, as a menu item that turns it
-/// on or off on `control`. It is disabled unless Two Pages is the view
-/// (`enabled`): the setting keeps its value and applies again in Two Pages.
-/// `indented` shows it as a sub-option under the menu's Two Pages View item.
-/// GPUI Component's menus have no indent, so that form is a stock element
-/// item: it keeps the keyboard selection, the check mark and the name.
+/// on or off on `control` (see [`sub_option_menu_item`]).
 pub(crate) fn cover_alone_menu_item(
     control: Entity<PageViewControl>,
     cover_alone: bool,
     enabled: bool,
     indented: bool,
 ) -> PopupMenuItem {
-    const LABEL: &str = "Cover page alone";
-    let item = if indented {
-        PopupMenuItem::element(|_, _| {
-            div()
-                .id(COVER_ALONE_SUB_OPTION_ID)
-                .debug_selector(|| COVER_ALONE_SUB_OPTION_ID.into())
-                .role(gpui::accesskit::Role::Label)
-                .aria_label(LABEL)
-                .flex_1()
-                // The width of a menu's icon column, as a sub-option.
-                .pl(px(16.))
-                .child(LABEL)
-        })
-    } else {
-        PopupMenuItem::new(LABEL)
-    };
-    item.checked(cover_alone)
-        .disabled(!enabled)
-        .on_click(move |_, _, cx| {
-            // The menu's keyboard confirm runs a disabled item's handler too.
-            if !enabled {
-                return;
-            }
+    sub_option_menu_item(
+        COVER_ALONE_SUB_OPTION_ID,
+        "Cover page alone",
+        cover_alone,
+        enabled,
+        indented,
+        move |cx| {
             control.update(cx, |control, cx| {
                 control.set_cover_alone(!cover_alone, cx);
             });
-        })
+        },
+    )
+}
+
+/// "Continuous scroll", Two Pages view's option, as a menu item that turns
+/// it on or off on `control` (see [`sub_option_menu_item`]). Off, Two Pages
+/// shows one spread at a time.
+pub(crate) fn continuous_scroll_menu_item(
+    control: Entity<PageViewControl>,
+    continuous: bool,
+    enabled: bool,
+    indented: bool,
+) -> PopupMenuItem {
+    sub_option_menu_item(
+        CONTINUOUS_SCROLL_SUB_OPTION_ID,
+        "Continuous scroll",
+        continuous,
+        enabled,
+        indented,
+        move |cx| {
+            control.update(cx, |control, cx| {
+                control.set_continuous_scroll(!continuous, cx);
+            });
+        },
+    )
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -103,6 +145,8 @@ pub enum PageViewControlEvent {
     WheelBehaviorChanged(PageViewMode, WheelBehavior),
     /// Two Pages view's "Cover page alone" was turned on or off.
     CoverAloneChanged(bool),
+    /// Two Pages view's "Continuous scroll" was turned on or off.
+    ContinuousScrollChanged(bool),
 }
 
 /// Retains one page-view control's presentation and interaction state. The
@@ -116,6 +160,8 @@ pub struct PageViewControl {
     disabled: bool,
     /// Two Pages view: whether the first page shows alone.
     cover_alone: bool,
+    /// Two Pages view: whether it scrolls through every spread.
+    continuous_scroll: bool,
 }
 
 impl PageViewControl {
@@ -134,6 +180,7 @@ impl PageViewControl {
             selected: true,
             disabled: false,
             cover_alone: false,
+            continuous_scroll: true,
         }
     }
 
@@ -146,6 +193,7 @@ impl PageViewControl {
             selected: false,
             disabled: false,
             cover_alone: false,
+            continuous_scroll: true,
         }
     }
 
@@ -158,6 +206,7 @@ impl PageViewControl {
             selected: false,
             disabled: false,
             cover_alone: false,
+            continuous_scroll: true,
         }
     }
 
@@ -180,6 +229,29 @@ impl PageViewControl {
         }
         self.cover_alone = cover_alone;
         cx.emit(PageViewControlEvent::CoverAloneChanged(cover_alone));
+        cx.notify();
+    }
+
+    pub fn continuous_scroll(&self) -> bool {
+        self.continuous_scroll
+    }
+
+    /// Synchronizes the document's Continuous scroll setting without
+    /// reporting it back.
+    pub fn sync_continuous_scroll(&mut self, continuous: bool, cx: &mut Context<Self>) {
+        if self.continuous_scroll != continuous {
+            self.continuous_scroll = continuous;
+            cx.notify();
+        }
+    }
+
+    /// "Continuous scroll" chosen in the menu.
+    pub fn set_continuous_scroll(&mut self, continuous: bool, cx: &mut Context<Self>) {
+        if self.disabled || self.continuous_scroll == continuous {
+            return;
+        }
+        self.continuous_scroll = continuous;
+        cx.emit(PageViewControlEvent::ContinuousScrollChanged(continuous));
         cx.notify();
     }
 
@@ -346,6 +418,7 @@ impl Render for PageViewControl {
         let cover_control = cx.entity().clone();
         let mode = self.mode;
         let cover_alone = self.cover_alone;
+        let continuous_scroll = self.continuous_scroll;
 
         h_flex()
             .id(probe_id)
@@ -387,14 +460,23 @@ impl Render for PageViewControl {
                         let zoom_control = zoom_control.clone();
                         let scroll_control = scroll_control.clone();
                         let cover_control = cover_control.clone();
+                        let continuous_control = cover_control.clone();
                         menu.check_side(gpui_component::Side::Right)
                             .when(mode == PageViewMode::TwoPages, |menu| {
-                                // Disabled until Two Pages is the view.
+                                // Disabled until Two Pages is the view, and
+                                // then indented as Two Pages' sub-option, so
+                                // it does not look like a heading.
                                 menu.item(cover_alone_menu_item(
                                     cover_control,
                                     cover_alone,
                                     selected,
-                                    false,
+                                    !selected,
+                                ))
+                                .item(continuous_scroll_menu_item(
+                                    continuous_control,
+                                    continuous_scroll,
+                                    selected,
+                                    !selected,
                                 ))
                                 .separator()
                             })

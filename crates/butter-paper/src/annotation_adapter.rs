@@ -435,6 +435,30 @@ pub enum HighlightPaintCapability {
 }
 
 impl AnnotationTool {
+    /// Whether a point placed with this tool snaps (see
+    /// `resolve_snapped_creation_point`).
+    pub fn snaps_creation_point(self) -> bool {
+        matches!(
+            self,
+            Self::Rectangle
+                | Self::Ellipse
+                | Self::Line
+                | Self::Arrow
+                | Self::Length
+                | Self::Dimension
+                | Self::Image
+                | Self::Cloud
+                | Self::CloudPlus
+                | Self::Callout
+                | Self::TextBox
+                | Self::Polyline
+                | Self::Polygon
+                | Self::Polylength
+                | Self::Area
+                | Self::Arc
+        )
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Select => "Select",
@@ -1256,6 +1280,9 @@ pub struct AnnotationAdapter {
     rectangle_snap_settings: RectangleSnapSettings,
     semantic_snap_settings: SemanticSnapSettings,
     semantic_snap_decision: Option<SemanticSnapDecision>,
+    /// Whether `semantic_snap_decision` came from a hover before the first
+    /// press of a creation tool (see `update_creation_hover_snap`).
+    creation_hover_snap: bool,
     acquired_tracking_points: Vec<AcquiredTrackingPoint>,
     tracking_hover_key: Option<(i64, i64)>,
     object_snap_tracking_result: Option<ObjectSnapTrackingResult>,
@@ -2569,6 +2596,48 @@ impl AnnotationAdapter {
             original_rotation,
             rotation,
         ))
+    }
+
+    /// Snaps the pointer before the first press of a creation tool, as the
+    /// press itself will, and keeps the decision for the snap indicator.
+    /// Angle and length snaps need a start point, so they do not apply.
+    /// Returns the point the press will start at, and whether the snap
+    /// feedback changed. A tool that does not snap, or a gesture under way,
+    /// is left alone.
+    pub fn update_creation_hover_snap(
+        &mut self,
+        document_id: u64,
+        page_index: u32,
+        point: PdfPoint,
+        shift: bool,
+    ) -> (PdfPoint, bool) {
+        if self.active.is_some() {
+            return (point, false);
+        }
+        if !self.tool.snaps_creation_point() {
+            return (point, self.clear_creation_hover_snap());
+        }
+        let before = self.semantic_snap_decision.clone();
+        // Hovering must not acquire or release tracking points.
+        let acquired = self.acquired_tracking_points.clone();
+        let hover_key = self.tracking_hover_key;
+        let resolved = self.resolve_semantic_creation_point(document_id, page_index, point, shift);
+        self.acquired_tracking_points = acquired;
+        self.tracking_hover_key = hover_key;
+        self.creation_hover_snap = self.semantic_snap_decision.is_some();
+        (resolved, before != self.semantic_snap_decision)
+    }
+
+    /// Drops the snap feedback of a hover before the first press. Returns
+    /// whether anything was cleared.
+    pub fn clear_creation_hover_snap(&mut self) -> bool {
+        if !self.creation_hover_snap || self.active.is_some() {
+            return false;
+        }
+        self.creation_hover_snap = false;
+        let had = self.semantic_snap_decision.is_some();
+        self.clear_semantic_snap_decision();
+        had
     }
 
     pub fn clear_semantic_snap_decision(&mut self) {
@@ -3945,23 +4014,7 @@ impl AnnotationAdapter {
             _ => None,
         };
         let editing = manipulated_id.is_some();
-        if !editing
-            && !matches!(
-                self.tool,
-                AnnotationTool::Rectangle
-                    | AnnotationTool::Ellipse
-                    | AnnotationTool::Line
-                    | AnnotationTool::Arrow
-                    | AnnotationTool::Length
-                    | AnnotationTool::Dimension
-                    | AnnotationTool::Image
-                    | AnnotationTool::Polyline
-                    | AnnotationTool::Polygon
-                    | AnnotationTool::Polylength
-                    | AnnotationTool::Area
-                    | AnnotationTool::Arc
-            )
-        {
+        if !editing && !self.tool.snaps_creation_point() {
             self.semantic_snap_decision = None;
             self.object_snap_tracking_result = None;
             return point;
@@ -3975,6 +4028,13 @@ impl AnnotationAdapter {
                 ..
             })
             | Some(ActivePointer::LengthCreate {
+                document_id: active_document_id,
+                page_index: active_page_index,
+                id,
+                start,
+                ..
+            })
+            | Some(ActivePointer::CalloutCreate {
                 document_id: active_document_id,
                 page_index: active_page_index,
                 id,
@@ -5145,6 +5205,7 @@ impl AnnotationAdapter {
         document_id: u64,
         page_index: u32,
         point: PdfPoint,
+        shift: bool,
     ) -> Result<PointerPhaseOutcome, AnnotationError> {
         let draft = self
             .cloud_draft
@@ -5153,7 +5214,11 @@ impl AnnotationAdapter {
         if (draft.document_id, draft.page_index) != (document_id, page_index) {
             return Err(AnnotationError::NoActiveGesture);
         }
-        draft.hover = point;
+        // The opposite corner snaps as the second click will.
+        let point = self.resolve_semantic_creation_point(document_id, page_index, point, shift);
+        if let Some(draft) = self.cloud_draft.as_mut() {
+            draft.hover = point;
+        }
         Ok(PointerPhaseOutcome::PlacementPending)
     }
 
@@ -12470,6 +12535,42 @@ impl AnnotationAdapter {
             .get(&document_id)
             .map(AnnotationDocument::selected_annotations_in_document_order)
             .unwrap_or_default()
+    }
+
+    /// Auto fit to text across the selected Text Boxes: `None` when none is
+    /// selected, else whether every one has it on and whether any one is
+    /// unlocked.
+    pub fn selected_text_boxes_auto_fit(&self, document_id: u64) -> Option<(bool, bool)> {
+        let boxes = self
+            .selected_annotations_in_document_order(document_id)
+            .into_iter()
+            .filter_map(|annotation| match annotation {
+                Annotation::TextBox(text_box) => Some(text_box),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if boxes.is_empty() {
+            return None;
+        }
+        Some((
+            boxes.iter().all(TextBoxAnnotation::auto_fit),
+            boxes.iter().any(|text_box| !text_box.locked),
+        ))
+    }
+
+    /// Sets Auto fit to text on every selected, unlocked Text Box as one
+    /// undoable change. Returns whether anything changed.
+    pub fn set_selected_text_boxes_auto_fit(
+        &mut self,
+        document_id: u64,
+        auto_fit: bool,
+    ) -> Result<bool, AnnotationError> {
+        let document = self
+            .documents
+            .get_mut(&document_id)
+            .ok_or(AnnotationError::NoSelection)?;
+        let ids = document.selected_ids().to_vec();
+        document.set_text_boxes_auto_fit(&ids, auto_fit)
     }
 
     pub fn selected_has_unlocked(&self, document_id: u64) -> bool {
@@ -22863,6 +22964,200 @@ mod tests {
             area.snapshot(7).unwrap().measurement_paths[0].appearance,
             area_preview.appearance
         );
+    }
+
+    /// A page with one 100 pt square, its corner at (100, 100), and only the
+    /// markup source snapping.
+    fn hover_snap_adapter(snapping: bool) -> AnnotationAdapter {
+        let mut settings = SemanticSnapSettings::default()
+            .with_source(SemanticSnapSource::Content, false)
+            .with_source(SemanticSnapSource::PageGrid, false)
+            .with_source(SemanticSnapSource::ConstructionGrid, false);
+        if !snapping {
+            settings = settings.with_annotation_source(false);
+        }
+        let mut adapter = AnnotationAdapter::default();
+        adapter.set_observed_pixels_per_point(4.).unwrap();
+        adapter.set_semantic_snap_settings(settings).unwrap();
+        adapter.set_tool(AnnotationTool::Rectangle).unwrap();
+        adapter
+            .pointer_down(7, 0, 1, point(100., 100.), 4.)
+            .unwrap();
+        adapter.pointer_move(1, point(200., 200.)).unwrap();
+        adapter.pointer_up(1, point(200., 200.)).unwrap();
+        adapter
+    }
+
+    #[test]
+    fn hovering_before_the_first_press_snaps_the_start_of_a_rectangle() {
+        for snapping in [true, false] {
+            let mut adapter = hover_snap_adapter(snapping);
+            adapter.set_tool(AnnotationTool::Rectangle).unwrap();
+            let raw = point(100.8, 100.6);
+            let (hovered, changed) = adapter.update_creation_hover_snap(7, 0, raw, false);
+            if snapping {
+                assert!(changed);
+                assert_eq!(hovered, point(100., 100.));
+                let decision = adapter.semantic_snap_decision().unwrap();
+                assert_eq!(decision.point, point(100., 100.));
+                assert_eq!(decision.role, SemanticSnapRole::Endpoint);
+            } else {
+                assert!(!changed);
+                assert_eq!(hovered, raw);
+                assert!(adapter.semantic_snap_decision().is_none());
+            }
+            adapter.pointer_down(7, 0, 2, raw, 4.).unwrap();
+            adapter.pointer_move(2, point(300., 300.)).unwrap();
+            adapter.pointer_up(2, point(300., 300.)).unwrap();
+            let rectangles = adapter.snapshot(7).unwrap().rectangles;
+            let rect = rectangles.last().unwrap().rect;
+            let expected = if snapping { point(100., 100.) } else { raw };
+            assert_eq!((rect.x, rect.y), (expected.x, expected.y));
+        }
+    }
+
+    #[test]
+    fn hovering_before_the_first_press_snaps_the_start_of_a_line() {
+        for snapping in [true, false] {
+            let mut adapter = hover_snap_adapter(snapping);
+            adapter.set_tool(AnnotationTool::Line).unwrap();
+            let raw = point(200.7, 99.2);
+            let (hovered, _) = adapter.update_creation_hover_snap(7, 0, raw, false);
+            let expected = if snapping { point(200., 100.) } else { raw };
+            assert_eq!(hovered, expected);
+            assert_eq!(adapter.semantic_snap_decision().is_some(), snapping);
+            adapter.pointer_down(7, 0, 2, raw, 4.).unwrap();
+            adapter.pointer_move(2, point(300., 20.)).unwrap();
+            adapter.pointer_up(2, point(300., 20.)).unwrap();
+            let line = adapter.snapshot(7).unwrap().straight_lines[0].clone();
+            assert_eq!((line.start.x, line.start.y), (expected.x, expected.y));
+        }
+    }
+
+    #[test]
+    fn hovering_before_the_first_point_snaps_the_start_of_a_polyline_and_polygon() {
+        for tool in [AnnotationTool::Polyline, AnnotationTool::Polygon] {
+            for snapping in [true, false] {
+                let mut adapter = hover_snap_adapter(snapping);
+                adapter.set_tool(tool).unwrap();
+                let raw = point(99.3, 200.8);
+                let (hovered, _) = adapter.update_creation_hover_snap(7, 0, raw, false);
+                let expected = if snapping { point(100., 200.) } else { raw };
+                assert_eq!(hovered, expected, "{tool:?} snapping {snapping}");
+                assert_eq!(adapter.semantic_snap_decision().is_some(), snapping);
+                adapter.pointer_down(7, 0, 2, raw, 4.).unwrap();
+                adapter
+                    .pointer_down(7, 0, 3, point(300., 260.), 4.)
+                    .unwrap();
+                adapter
+                    .pointer_down(7, 0, 4, point(320., 330.), 4.)
+                    .unwrap();
+                adapter.finish_vertex_path(7).unwrap();
+                let first = adapter.snapshot(7).unwrap().vertex_paths[0].points()[0];
+                assert_eq!((first.x, first.y), (expected.x, expected.y));
+            }
+        }
+    }
+
+    #[test]
+    fn hovering_before_the_first_press_snaps_the_start_of_cloud_callout_and_text_tools() {
+        for tool in [
+            AnnotationTool::Cloud,
+            AnnotationTool::CloudPlus,
+            AnnotationTool::Callout,
+            AnnotationTool::TextBox,
+        ] {
+            for snapping in [true, false] {
+                let mut adapter = hover_snap_adapter(snapping);
+                adapter.set_tool(tool).unwrap();
+                let raw = point(100.8, 100.6);
+                let (hovered, changed) = adapter.update_creation_hover_snap(7, 0, raw, false);
+                let label = format!("{tool:?} snapping {snapping}");
+                if snapping {
+                    assert!(changed, "{label}");
+                    assert_eq!(hovered, point(100., 100.), "{label}");
+                    let decision = adapter.semantic_snap_decision().unwrap();
+                    assert_eq!(decision.point, point(100., 100.), "{label}");
+                    assert_eq!(decision.role, SemanticSnapRole::Endpoint, "{label}");
+                } else {
+                    assert!(!changed, "{label}");
+                    assert_eq!(hovered, raw, "{label}");
+                    assert!(adapter.semantic_snap_decision().is_none(), "{label}");
+                }
+                let expected = if snapping { point(100., 100.) } else { raw };
+                adapter.pointer_down(7, 0, 2, raw, 4.).unwrap();
+                match tool {
+                    AnnotationTool::Cloud => {
+                        // The opposite corner snaps to the square's far corner.
+                        adapter.pointer_move(2, point(200.6, 199.7)).unwrap();
+                        adapter.pointer_up(2, point(200.6, 199.7)).unwrap();
+                        let corner = if snapping {
+                            point(200., 200.)
+                        } else {
+                            point(200.6, 199.7)
+                        };
+                        let snapshot = adapter.snapshot(7).unwrap();
+                        let cloud_points = snapshot.clouds[0].points();
+                        let first = cloud_points
+                            .iter()
+                            .copied()
+                            .fold((f64::MAX, f64::MAX), |(x, y), p| (x.min(p.x), y.min(p.y)));
+                        let last = cloud_points
+                            .iter()
+                            .copied()
+                            .fold((f64::MIN, f64::MIN), |(x, y), p| (x.max(p.x), y.max(p.y)));
+                        assert_eq!(first, (expected.x, expected.y), "{label}");
+                        assert_eq!(last, (corner.x, corner.y), "{label}");
+                    }
+                    AnnotationTool::CloudPlus | AnnotationTool::Callout => {
+                        adapter.pointer_move(2, point(200.6, 199.7)).unwrap();
+                        adapter.pointer_up(2, point(200.6, 199.7)).unwrap();
+                        let snapshot = adapter.snapshot(7).unwrap();
+                        let (a, b) = if tool == AnnotationTool::Callout {
+                            let leader = snapshot.callouts[0].leader_points();
+                            (leader[0], *leader.last().unwrap())
+                        } else {
+                            let points = snapshot.cloud_pluses[0].cloud_points();
+                            (points[0], points[2])
+                        };
+                        let corner = if snapping {
+                            point(200., 200.)
+                        } else {
+                            point(200.6, 199.7)
+                        };
+                        let pair = [(a.x, a.y), (b.x, b.y)];
+                        assert!(pair.contains(&(expected.x, expected.y)), "{label} {pair:?}");
+                        // With snapping off, the 15 degree angle snap still turns
+                        // a Callout's leader, as before: only its start is raw.
+                        if snapping || tool != AnnotationTool::Callout {
+                            assert!(pair.contains(&(corner.x, corner.y)), "{label} {pair:?}");
+                        }
+                    }
+                    _ => {
+                        let text_boxes = adapter.snapshot(7).unwrap().text_boxes;
+                        let rect = text_boxes.last().unwrap().layout_rect;
+                        assert_eq!((rect.x, rect.y), (expected.x, expected.y), "{label}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hover_snap_leaves_other_tools_and_gestures_alone_and_clears_on_leaving() {
+        let mut adapter = hover_snap_adapter(true);
+        adapter.set_tool(AnnotationTool::Rectangle).unwrap();
+        let raw = point(100.8, 100.6);
+        adapter.update_creation_hover_snap(7, 0, raw, false);
+        assert!(adapter.semantic_snap_decision().is_some());
+        // Leaving the page clears the indicator.
+        assert!(adapter.clear_creation_hover_snap());
+        assert!(adapter.semantic_snap_decision().is_none());
+        // A tool that never snaps shows nothing.
+        adapter.set_tool(AnnotationTool::Pen).unwrap();
+        let (hovered, _) = adapter.update_creation_hover_snap(7, 0, raw, false);
+        assert_eq!(hovered, raw);
+        assert!(adapter.semantic_snap_decision().is_none());
     }
 
     #[test]

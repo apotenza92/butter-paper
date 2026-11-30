@@ -656,6 +656,35 @@ impl PageTextEditState {
             })
     }
 
+    /// Whether page point (`x`, `y`) is inside the paragraph's frame, the
+    /// box round its wrapped lines, blank space included.
+    pub fn frame_contains_point(&self, x: f64, y: f64) -> bool {
+        let Some(frame) = self
+            .frame_quads()
+            .iter()
+            .flatten()
+            .map(|&(x, y)| [x, y, x, y])
+            .reduce(|a, b| {
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ]
+            })
+        else {
+            return false;
+        };
+        (frame[0]..=frame[2]).contains(&x) && (frame[1]..=frame[3]).contains(&y)
+    }
+
+    /// Whether caret position `index` ends a wrapped line that has text.
+    pub fn ends_line(&self, index: usize) -> bool {
+        self.wrapped
+            .iter()
+            .any(|line| line.range.end == index && line.range.start < index)
+    }
+
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             chars: self.chars.clone(),

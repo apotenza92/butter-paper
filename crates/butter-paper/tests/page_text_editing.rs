@@ -2648,7 +2648,8 @@ fn the_format_bar_shows_with_edit_pdf_and_keeps_its_controls_in_every_state(
         (bar.left(), bar.size.width),
         (toolbar.left(), toolbar.size.width)
     );
-    assert_eq!(bar.size.height, toolbar.size.height);
+    // A bar: the toolbar's height without its label line.
+    assert_eq!(bar.size.height, gpui::px(butter_paper::layout_metrics::BAR));
 
     // Nothing is being edited: every control shows, and none acts. It
     // shows neutral values: no typeface (its placeholder), no size, no
@@ -3759,4 +3760,218 @@ fn undo_in_the_open_paragraph_takes_back_a_word_or_a_run_at_a_time(cx: &mut Test
     );
     click(cx, VIEWER_UNDO_ID);
     assert_eq!(text(cx), "The one two quick brown fox");
+}
+
+/// Edit PDF: blank space inside a paragraph's box (right of a short line)
+/// shows the I-beam and edits at that line's end, open or not; only the
+/// band just outside the box shows the move cursor.
+#[gpui::test]
+fn blank_space_in_a_paragraphs_box_edits_at_the_nearest_lines_end(cx: &mut TestAppContext) {
+    // A long first line, then two short ones, 14 points apart.
+    let layer = text_page(
+        b"/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (The quick brown fox jumps over) Tj 0 -14 Td (the lazy) Tj 0 -14 Td (dog today.) Tj ET EMC",
+        lopdf::Dictionary::new(),
+    );
+    let space = PageCoordinateSpace::new(
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        Rotation::Degrees0,
+        1.,
+    )
+    .unwrap();
+    let (workspace, document_id, shown, cx) =
+        edit_pdf_content_workspace(cx, layer, space, PageRotation::Degrees0, false);
+    let cursor_at = |cx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>| {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        workspace.read_with(cx, |workspace, _| workspace.viewport_cursor())
+    };
+    let lines = |shown: &Arc<Mutex<Vec<Vec<PageTextEdit>>>>| {
+        shown
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(PageTextEdit::text)
+            .collect::<Vec<_>>()
+    };
+    // Right of the middle line ("the lazy" ends near x = 113) and of the
+    // last ("dog today." ends near x = 128); the first line ends near 240.
+    let (middle_blank, scale) = plain_page_point(cx, document_id, (180., 689.));
+    let (last_blank, _) = plain_page_point(cx, document_id, (180., 675.));
+    // The band just outside the box's left edge.
+    let (band, _) = plain_page_point(cx, document_id, (72. - 6.5 / f64::from(scale), 689.));
+    let ibeam = gpui::CursorStyle::IBeam;
+    let move_cursor = butter_paper::canvas_cursors::move_cursor(false);
+
+    // Not yet open.
+    assert_eq!(cursor_at(cx, middle_blank), ibeam, "right of a middle line");
+    assert_eq!(cursor_at(cx, last_blank), ibeam, "right of the last line");
+    assert_eq!(
+        cursor_at(cx, band),
+        move_cursor,
+        "the edge band still moves"
+    );
+
+    // A click right of the last line opens the paragraph with the caret at
+    // its end.
+    cursor_at(cx, last_blank);
+    cx.simulate_click(last_blank, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("X");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert!(
+        lines(&shown).contains(&"dog today.X".to_owned()),
+        "{:?}",
+        lines(&shown)
+    );
+
+    // Open now: the blank space and the band keep their cursors.
+    assert_eq!(cursor_at(cx, middle_blank), ibeam, "open, right of a line");
+    assert_eq!(cursor_at(cx, band), move_cursor, "open, the edge band");
+
+    // A click right of the middle line puts the caret at that line's end.
+    cx.simulate_click(middle_blank, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("Y");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert!(
+        lines(&shown).contains(&"the lazyY".to_owned()),
+        "{:?}",
+        lines(&shown)
+    );
+
+    // A double-click there selects the word before the line's end.
+    cursor_at(cx, middle_blank);
+    double_click(cx, middle_blank);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("Z");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert!(
+        lines(&shown).contains(&"the Z".to_owned()),
+        "{:?}",
+        lines(&shown)
+    );
+
+    // A drag from the blank space selects text, as from the text: from
+    // the middle line's end back into "the".
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    let (into_the, _) = plain_page_point(cx, document_id, (72. + 12. * 0.834 + 0.5, 689.));
+    cursor_at(cx, middle_blank);
+    cx.simulate_mouse_down(middle_blank, gpui::MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        into_the,
+        Some(gpui::MouseButton::Left),
+        Modifiers::default(),
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_mouse_up(into_the, gpui::MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("W");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert!(
+        lines(&shown).contains(&"thW".to_owned()),
+        "{:?}",
+        lines(&shown)
+    );
+    drop(workspace);
+}
+
+/// With the Select tool (Edit PDF off), blank space inside a paragraph's
+/// frame, as right of a short line, shows the I-beam and a drag from there
+/// selects text from that line's end; empty page outside every frame still
+/// starts a selection box.
+#[gpui::test]
+fn select_tool_selects_text_from_blank_space_beside_a_short_line(cx: &mut TestAppContext) {
+    // A long first line, then two short ones, 14 points apart.
+    let layer = text_page(
+        b"/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (The quick brown fox jumps over) Tj 0 -14 Td (the lazy) Tj 0 -14 Td (dog today.) Tj ET EMC",
+        lopdf::Dictionary::new(),
+    );
+    let space = PageCoordinateSpace::new(
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        PdfRect::new(0., 0., 612., 792.).unwrap(),
+        Rotation::Degrees0,
+        1.,
+    )
+    .unwrap();
+    let (workspace, document_id, _, cx) =
+        edit_pdf_content_workspace(cx, layer, space, PageRotation::Degrees0, false);
+    workspace.update(cx, |workspace, cx| {
+        workspace.set_content_edit_mode(document_id, false, cx);
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace
+            .annotation_tool(document_id, cx)),
+        Some(AnnotationTool::Select)
+    );
+    let cursor_at = |cx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>| {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        workspace.read_with(cx, |workspace, _| workspace.viewport_cursor())
+    };
+    // Right of "the lazy" (ends near x = 113) and of "dog today." (near
+    // 128), under the first line (ends near 240); and empty page.
+    let (middle_blank, _) = plain_page_point(cx, document_id, (180., 689.));
+    let (last_blank, _) = plain_page_point(cx, document_id, (180., 675.));
+    let (past_frame, _) = plain_page_point(cx, document_id, (300., 689.));
+    let (empty, _) = plain_page_point(cx, document_id, (400., 400.));
+    assert_eq!(cursor_at(cx, middle_blank), gpui::CursorStyle::IBeam);
+    assert_eq!(cursor_at(cx, last_blank), gpui::CursorStyle::IBeam);
+    assert_ne!(
+        cursor_at(cx, past_frame),
+        gpui::CursorStyle::IBeam,
+        "outside the paragraph's frame is not text"
+    );
+    assert_ne!(cursor_at(cx, empty), gpui::CursorStyle::IBeam);
+
+    // Empty page outside every frame starts a selection box.
+    let box_armed = |cx: &mut gpui::VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .active_selection_marquee(document_id, cx)
+                .is_some()
+        })
+    };
+    cx.simulate_mouse_down(empty, gpui::MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(box_armed(cx), "a press on empty page starts a box");
+    cx.simulate_mouse_up(empty, gpui::MouseButton::Left, Modifiers::default());
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(!box_armed(cx));
+
+    // A drag from right of "the lazy" back into "the" selects from the
+    // line's end.
+    let (into_the, _) = plain_page_point(cx, document_id, (72. + 12. * 0.834 + 0.5, 689.));
+    cursor_at(cx, middle_blank);
+    cx.simulate_mouse_down(middle_blank, gpui::MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        into_the,
+        Some(gpui::MouseButton::Left),
+        Modifiers::default(),
+    );
+    cx.simulate_mouse_up(into_the, gpui::MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        workspace
+            .read_with(cx, |workspace, cx| workspace
+                .selected_page_text(document_id, cx))
+            .as_deref(),
+        Some("e lazy")
+    );
+    assert!(!box_armed(cx), "the drag selects text, not a box");
 }

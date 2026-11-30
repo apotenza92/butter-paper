@@ -48,7 +48,7 @@ pub(super) type SelectableTextCache = HashMap<
 impl DocumentWorkspace {
     /// The page's lines as it shows them, reading its text from the worker
     /// the first time.
-    fn selectable_text(
+    pub(super) fn selectable_text(
         &mut self,
         document_id: DocumentId,
         page_index: u32,

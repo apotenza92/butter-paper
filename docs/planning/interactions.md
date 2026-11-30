@@ -37,7 +37,7 @@ reference; entries marked *native* are deliberate departures from it.
 | Polylength, Area | Click per point | Double-click or Enter; an Area closes on a click at its start (within 10px). Escape discards |
 | Cloud+ | Drag, or click then click | Release past 3px, or the second click; then type its caption |
 | Arc | Three clicks: start, end, bulge | Third click |
-| Text box | Drag its box, or click then click | Type in place; the box grows to fit its text. Click away or Escape commits, empty text discards |
+| Text box | Drag its box, or click then click; a double click, or a second click in place, opens a one-line box there | Type in place; the box grows to fit its text. Click away or Escape commits, empty text discards |
 | Pen, Highlight | Drag | Release |
 | Image (and signatures) | Drag its box, or click then click | Release or second click; it fills the box at its own proportions |
 | Snapshot | Drag a box, or click then click | Release or second click copies the box; nothing is placed |
@@ -58,6 +58,24 @@ the other's on either side, or sitting flush inside the wider stroke, with
 the corners and edge midpoints of those positions. Those count a few pixels
 further away than the exact edge, so the exact edge wins until the two are
 visibly apart on screen.
+
+Snapping starts at the pointer, before the first press. With Rectangle,
+Ellipse, Line, Arrow, Dimension, Length, Image, Text Box, Callout, Cloud,
+Cloud+, Polyline, Polygon, Polylength, Area or Arc active, the pointer snaps
+to the same targets, with the same range, as it does after the first press.
+The snap indicator shows at the snapped point, the Image ghost sits on it,
+and the first press starts the markup exactly there. With snapping off, the
+press starts at the raw point. Angle snap and Snap dimensions need a start
+point, so they apply only from the first point. Hovering does not acquire
+tracking points.
+
+The Text Box, Callout, Cloud and Cloud+ snap at every point they place: the
+first corner or tip, the opposite corner (also while the second click is
+pending), and the one-line Text Box that a second click in place opens, at
+the snapped first point. A Callout's leader follows the angle snap as a Line
+does, and a point target in range wins over the held direction. Tools that do
+not snap (Pen, Highlight, Redact, Snapshot) show nothing before the first
+press.
 
 Angle snap (Snap settings, Angles; on at 15° by default) keeps the direction
 of a line or path segment being drawn from its last point at a multiple of
@@ -309,7 +327,10 @@ tooltip expands the instructions when the window truncates them.
   vertex), or on its body outside the editor, finishes the text (one undo
   step for the text, as Enter or a click away does) and starts the move,
   resize or handle drag in the same press, with no extra click; the pointer
-  shows that markup's usual cursor there. A press inside the editor still
+  shows that markup's usual cursor there. This also holds for a new Cloud+
+  while its first text is typed: the press keeps the Cloud+ selected, so its
+  handles drag. The editor covers a Callout's or Cloud+'s caption box, so a
+  press up to 4px outside that box moves the caption. A press inside the editor still
   puts the caret there, and a press on empty page or on another markup only
   finishes the text, as above. A new Text Box being drawn is no markup yet,
   so any press finishes it. The same holds while a properties or default
@@ -330,6 +351,15 @@ tooltip expands the instructions when the window truncates them.
   page: then it only finishes the typing, and the next press places the
   point. The middle button, the wheel and Space pan stay navigation: they
   finish nothing.
+- With the Select tool, a press on empty space of a page that is not the
+  current page (the other page of a pair in Two Pages view, a neighbouring
+  page in Continuous view) only makes that page current (decided
+  2026-11-30): it starts no selection box or lasso, and it changes no
+  selection. The next press, on the now current page, acts as usual. A press
+  on a markup, link, form field or page text of such a page acts as it does
+  on the current page and also makes the page current. A press with Shift,
+  Alt or Ctrl (Cmd), in Edit PDF mode, or with a box armed acts at once. In
+  Split View, a press on the other pane only makes it active, as above.
 - Click selects; Shift-click toggles. Away from page text, a drag draws a
   freehand selection lasso and a click starts a selection box that a
   second click finishes (Escape cancels it). Either one begun rightwards
@@ -409,6 +439,33 @@ tooltip expands the instructions when the window truncates them.
   or resizing the cloud's rectangle handles also makes the bumps again.
 - Escape or a click away finishes the text and keeps it, for every markup
   with text; an empty new Text Box is discarded.
+- A Text Box tool's second click within 3px of its first corner (a double
+  click, or a click and then a click in place) draws no box. A one-line box
+  opens with its top-left corner at the first click, four ems of the tool's
+  font wide and one line tall in its margin, with the caret in it. It grows
+  as it is typed in, and commits fitted to its text. Text Box points do not
+  snap, so this corner does not snap either.
+- Auto fit to text (decided 2026-11-30 by the owner) is a Text Box setting,
+  on for every new box. It is a checkbox in the Text Box properties (Size
+  row) and a ticked item in the canvas menu while Text Boxes are selected.
+  The menu item is ticked when every selected box has it on; choosing it
+  turns it on for all of them, or off when all have it. Each change is one
+  undo step with the resize it makes. While it is on:
+  - Each change of the text or its style fits the box to its text, with
+    its top-left corner kept: as wide as its longest line (lines never wrap,
+    so the page edge sets no limit) and as tall as its lines, with no blank
+    space below the last one. Text being typed in place shows the box
+    growing and shrinking.
+  - A box keeps the width it was drawn with as its narrowest. A box placed
+    with a click has no narrowest width. A new drawn box keeps its drawn
+    height until its text or style next changes.
+  - A move keeps it on. A resize that changes only the width keeps it on and
+    makes the new width the narrowest. A resize that changes the height
+    turns it off: the box then keeps the size it was given.
+  - Turned on, the box fits its text alone at once. Turned off, the box
+    keeps its size, and text that grows past it is clipped, as before.
+  Callout and Cloud+ captions always fit their text (above), and a
+  Dimension's caption has no box of its own, so they have no such setting.
 - Double-clicking a markup's text (a Text Box, or the caption of a Callout,
   Cloud+ or Dimension) edits it on the page with the word under the pointer
   selected. Double-clicking elsewhere on a markup opens its properties. While
@@ -472,6 +529,11 @@ copy it, as Acrobat's does; nothing about the PDF changes.
   selection box or lasso, selects nothing, and its drag and release do
   nothing. The next press acts as usual. A press in other page text starts
   a new selection; Shift-click extends this one.
+- Blank space in a paragraph's frame (the box round its lines; a table
+  cell's text is its own paragraph) counts as text: right of a short line
+  or between lines, a press starts at the nearest line's nearest place,
+  so a drag from beside a line's end selects from that end. Outside every
+  frame, a press on empty page starts a selection box as before.
 - Double-click selects a word, triple-click its paragraph (Edit PDF's
   paragraphs); Shift-click extends the selection.
 - Copy puts the selected text on the clipboard, a line break between lines.
@@ -737,7 +799,10 @@ Every page converts to one page of the same size.
 
 - Markups and fillable fields come first, for hover and press alike. Then
   a press in text edits it, as in a word processor: a click places the
-  caret, a drag selects text and a double-click selects the word. A
+  caret, a drag selects text and a double-click selects the word. Blank
+  space in a paragraph's box (right of a short line or between lines)
+  acts as its nearest line: a click there puts the caret at that line's
+  end, and a double-click selects the word before it. A
   paragraph moves from the band just outside it (10 pixels), as a markup
   moves from its edge: a press there, or on a drawing, image or copy,
   selects it (Shift adds to the selection, keeping selected markups) and
@@ -1200,6 +1265,42 @@ Acrobat and Preview do.
 - A link to a page of the document shows that page, or a copy of it after
   rearranging; a link to a deleted page says so. A page copy shows its file
   page's links; a new blank page has none.
+- A link into the document always shows its destination in the view, in
+  every page view, in each Split View pane and at every zoom:
+  - The destination's top edge (`/XYZ`, `/FitH`, `/FitBH`, `/FitR`) shows
+    24 px below the top of the view (below the find bar when it is open).
+    Near the end of the document the view scrolls only as far as the pages
+    go, and the destination stays in view.
+  - Its left edge (`/XYZ`, `/FitV`, `/FitBV`, `/FitR`) comes into view when
+    it is out of view; else the view keeps its left edge.
+  - A destination with no place on its page (`/Fit`, `/FitB`) shows the
+    page from its top, as a page link does.
+  - The zoom stays: Butter Paper ignores the zoom and fit that a
+    destination asks for.
+- The destination then flashes: a band over the text line at its top edge
+  (the first line at or just below it, right of its left edge, with the
+  text beside it in that row), in the paper's link-target colour
+  (`PaperChrome::link_target`). Without the page text the band is one line
+  high (14 pt) across the page. The band shows at full strength for 0.2 s
+  and fades out over 1 s. With reduce motion set it shows still for 1 s
+  and then goes at once.
+- Back and Forward (View ▸ Back and View ▸ Forward, the mouse's Back and
+  Forward buttons anywhere in the window, Cmd+[ and Cmd+] on macOS,
+  Alt+Left and Alt+Right elsewhere) go through the view's jumps, as in a
+  web browser:
+  - A followed link and a page typed in the page field record the place
+    the view leaves: its page, the page point at the view's top-left corner
+    and its zoom. Back shows that place again at that zoom; Forward goes
+    back to where Back left. A new jump clears the Forward places.
+  - Scrolling, zooming, Previous and Next Page, First and Last Page,
+    Home and End, thumbnail clicks and Find results record nothing.
+  - Each Split View pane has its own history. A new pane starts with a
+    copy of the history of the view it copies. A press with the mouse's
+    Back or Forward button in the inactive pane only makes it active.
+  - A change to the page arrangement (insert, delete, move or duplicate a
+    page, and their undo) clears the history.
+  - The View menu items are disabled when there is no place to go to. Text
+    fields keep the keys for their own word moves and indents.
 - Links are not drawn or outlined beyond what the page itself draws, and
   are not followed in Edit PDF mode or with other tools.
 
@@ -1306,11 +1407,11 @@ size (1 in = 1 in).
 | Vertex or endpoint | crosshair |
 | Rotation knob | Butter Paper's rotate arrow |
 | Movable stroke, fill or content; either Rectangle move band, selected or not | open hand (Windows: move arrow) |
-| In Edit PDF: text that can be edited, and while selecting it | I-beam |
+| In Edit PDF: text that can be edited, blank space in its paragraph's box, and while selecting it | I-beam |
 | In Edit PDF: the band round a paragraph, a drawing or an image, and while dragging it | open hand (Windows: move arrow) |
 | Page text Edit PDF cannot change | not allowed |
 | A fillable text field with Select | I-beam |
-| Page text with Select, where no markup, field or link is, and while selecting it | I-beam |
+| Page text with Select, or blank space in its paragraph's frame, where no markup, field or link is, and while selecting it | I-beam |
 | A fillable check box, radio button, combo or list box with Select | pointing hand |
 | A link with Select, where no markup or field is | pointing hand |
 | Moving a markup | closed hand (Windows: move arrow) |
@@ -1439,6 +1540,10 @@ with it.
   the pointer. Mouse-wheel dropdowns apply only to discrete mouse wheels;
   Ctrl+wheel reverses their Scroll/Zoom choice. CAD View always zooms with a
   discrete mouse wheel. Scrolling up zooms in; Reverse Scroll Zoom flips it.
+  Each page-view button's ▾ menu holds its view's mouse-wheel setting. In
+  the narrow toolbar's View menu, each view has a "Mouse wheel" submenu
+  indented under it (after Two Pages' options), enabled only while that
+  view is in use; a disabled one does not open.
 - In Single Page, the mouse wheel (set to Scroll), the arrow keys and Page
   Up/Page Down scroll a page larger than the view until its edge is in
   view, then turn the page: down to the next page, up to the previous one.
@@ -1467,9 +1572,10 @@ with it.
   and scroll for the document, and switching views keeps the memory. The
   memory is saved with the session, for the last 100 pages seen. Closing a
   file's tab keeps its memory (the page left too, and the page view, Cover
-  page alone and Split View), for the last 50 files in the app's data; the
+  page alone, Continuous scroll and Split View), for the last 50 files in the app's data; the
   file's next tab opens on the page left, in Single Page view with that
-  page's view, or in Two Pages view with its cover setting, in one or two
+  page's view, or in Two Pages view with its cover and Continuous scroll
+  settings, in one or two
   panes as left, unless a restored session view brings its own. A file left
   in Continuous view in one pane opens as usual, with its pages remembered. Quitting keeps the memory of every open tab the same way.
 - Settings ▸ Mouse wheel ▸ Page turning sets how the discrete mouse wheel
@@ -1566,6 +1672,12 @@ with it.
   Redo do, and are enabled as they are. In the narrowest toolbar Redo is
   hidden: Shift+click on Undo redoes, and only there does Undo's tooltip
   say so (Undo is then enabled while either can act).
+- While View ▸ Show Toolbar Labels is on (the default), a label under each
+  view toolbar control is part of that control's target: a press on it
+  does what a press on the control does, and under a joined pair (Undo |
+  Redo, Fit Width | Fit Page) each half acts as the button above it. A
+  press on a disabled control's label does nothing. The narrowest form
+  shows no labels. See decisions.md for the labels and their spacing.
 - A press on anything drawn over the page (a menu of the in-window menu
   bar, a popup, a notification, a dialog, the find bar) acts only there or
   dismisses it; it never also selects, draws or edits on the page beneath.
@@ -1631,7 +1743,8 @@ with it.
   end. A command during a motion goes on from where the view is. The same
   command again lets the motion go on. A view switch or a window resize
   during a motion changes where it ends. A page turn, a thumbnail, a
-  scroll key, Cover page alone or a Split View pane change first puts the
+  scroll key, Cover page alone, Continuous scroll or a Split View pane
+  change first puts the
   view at the motion's end. The wheel or a pinch stops the motion where it
   is.
 - Two Pages view (the third page-view button, View ▸ Two Pages View) shows
@@ -1658,9 +1771,30 @@ with it.
   shows; a page gone to brings its row to the top and stays current until
   the view scrolls. Every tool draws on either page. Two Pages keeps one
   zoom and scroll for the document, as Continuous does; the session
-  restores the view and the cover setting, and so does the file's memory
-  when the file opens again after its tab closed. Its mouse-wheel setting is its
-  own, Zoom by default (decided 2026-11-28 by the owner).
+  restores the view, the cover setting and Continuous scroll, and so does
+  the file's memory when the file opens again after its tab closed. Its
+  mouse-wheel setting is its own, Zoom by default (decided 2026-11-28 by
+  the owner).
+- Two Pages view's "Continuous scroll" (its ▾ menu below Cover page alone,
+  View ▸ Continuous Scroll, and indented under Two Pages View after Cover
+  page alone in the narrow View menu) is on by default: the view scrolls
+  through every row, as above. It has Cover page alone's menu rules. Off,
+  Two Pages shows one spread at a time, as Single Page view shows one
+  page: the pair holding the current page, or a page alone in its row
+  (the cover with Cover page alone, an odd last page) centred. Only that
+  spread is laid out. Next and Previous page, First and Last page, Home
+  and End, the page field, thumbnails, links and Back and Forward show the
+  spread holding their page, and the page field shows that page. The
+  mouse wheel (set to Scroll), the arrow keys and Page Up/Page Down scroll
+  a spread larger than the view until its edge is in view, then turn to
+  the next or previous spread; a spread that fits turns with each notch or
+  key. A trackpad swipe past the spread's edge turns it as in Single Page
+  (40 points, one spread a swipe). Fit Width fits the spread's two-column
+  width and Fit Page the whole spread, with the edge room round it; a fit
+  in force fits each spread turned to again, so a spread of other sizes
+  fills the view too. Zoom and fit motions are as in the other views.
+  Single Page's per-page memory does not apply. In Split View each pane
+  has its own setting.
 - Split View (the icon toggle after the page views, View ▸ Split View)
   shows the document in two panes side by side, each with its own scroll,
   zoom, fit, page and page view. Markups, edits, Undo and Redo, the

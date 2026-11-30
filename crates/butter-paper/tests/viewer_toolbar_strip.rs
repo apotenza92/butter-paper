@@ -712,7 +712,9 @@ fn toolbar_composition_preserves_targets_across_representative_widths(cx: &mut T
 
     let normal_toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
     assert_eq!(normal_toolbar.size.width, px(NORMAL_WIDTH));
-    assert_eq!(normal_toolbar.size.height, px(48.));
+    // A bar, and the label line under the controls (labels show by
+    // default).
+    assert_eq!(normal_toolbar.size.height, px(64.));
     let normal_targets = interactive_bounds(cx);
     for target in normal_targets {
         assert_fully_inside(normal_toolbar, target);
@@ -726,9 +728,16 @@ fn toolbar_composition_preserves_targets_across_representative_widths(cx: &mut T
     assert!(normal_targets[6].right() <= normal_targets[8].left());
     assert_fully_inside(normal_targets[8], normal_targets[7]);
 
-    set_width(cx, &entities.harness, MINIMUM_CENTER_STRIP_WIDTH);
+    // The labels' room in the form that keeps Zoom Out and Zoom In.
+    let label_room = planned_width(cx, &entities, ViewerToolbarFit::Middle) - {
+        show_labels(cx, false);
+        planned_width(cx, &entities, ViewerToolbarFit::Middle)
+    };
+    show_labels(cx, true);
+    let minimum_width = (MINIMUM_CENTER_STRIP_WIDTH + label_room).ceil();
+    set_width(cx, &entities.harness, minimum_width);
     let minimum_toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
-    assert_eq!(minimum_toolbar.size.width, px(MINIMUM_CENTER_STRIP_WIDTH));
+    assert_eq!(minimum_toolbar.size.width, px(minimum_width));
     let minimum_content = bounds(cx, VIEWER_TOOLBAR_CONTENT_ID);
     // The controls fit a 480 px strip at their intrinsic width, so it does
     // not scroll.
@@ -1534,25 +1543,71 @@ fn every_toolbar_group_shows_whole_at_every_width_from_the_narrowest(cx: &mut Te
 
 #[gpui::test]
 fn each_toolbar_form_starts_at_its_planned_width(cx: &mut TestAppContext) {
-    for signed in [false, true] {
-        let mut app = cx.clone();
-        let (cx, entities) = worst_case_toolbar(&mut app, signed);
-        for (index, fit) in ViewerToolbarFit::ALL.into_iter().enumerate() {
-            let at = 16. * viewer_toolbar_rems(fit, signed, 4);
-            lay_out_at(cx, &entities, at);
-            assert_eq!(form_shown(cx), fit, "at {at} (signed {signed})");
-            let toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
-            assert_eq!(
-                bounds(cx, VIEWER_TOOLBAR_CONTENT_ID).size.width,
-                toolbar.size.width,
-                "{fit:?} does not fit its own width {at} (signed {signed})"
-            );
-            if let Some(next) = ViewerToolbarFit::ALL.get(index + 1) {
-                lay_out_at(cx, &entities, at - 1.);
-                assert_eq!(form_shown(cx), *next, "at {} (signed {signed})", at - 1.);
+    for labels in [true, false] {
+        for signed in [false, true] {
+            let mut app = cx.clone();
+            let (cx, entities) = worst_case_toolbar(&mut app, signed);
+            show_labels(cx, labels);
+            if !labels {
+                // Without labels a form needs only its controls' room.
+                for fit in ViewerToolbarFit::ALL {
+                    assert_eq!(
+                        planned_width(cx, &entities, fit),
+                        16. * viewer_toolbar_rems(fit, signed, 4)
+                    );
+                }
+            }
+            for (index, fit) in ViewerToolbarFit::ALL.into_iter().enumerate() {
+                let at = planned_width(cx, &entities, fit);
+                lay_out_at(cx, &entities, at);
+                assert_eq!(
+                    form_shown(cx),
+                    fit,
+                    "at {at} (signed {signed}, labels {labels})"
+                );
+                let toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
+                assert_eq!(
+                    bounds(cx, VIEWER_TOOLBAR_CONTENT_ID).size.width,
+                    toolbar.size.width,
+                    "{fit:?} does not fit its own width {at} (signed {signed}, labels {labels})"
+                );
+                if let Some(next) = ViewerToolbarFit::ALL.get(index + 1) {
+                    lay_out_at(cx, &entities, at - 1.);
+                    assert_eq!(
+                        form_shown(cx),
+                        *next,
+                        "at {} (signed {signed}, labels {labels})",
+                        at - 1.
+                    );
+                }
             }
         }
     }
+}
+
+/// Turns View ▸ Show Toolbar Labels on or off, and lays the toolbar out
+/// again.
+fn show_labels(cx: &mut gpui::VisualTestContext, shown: bool) {
+    cx.update(|window, cx| {
+        cx.set_global(butter_paper::toolbar_labels::ToolbarLabels(shown));
+        cx.refresh_windows();
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// The least width that shows `fit`, with the labels as the toolbar last
+/// laid them out.
+fn planned_width(
+    cx: &mut gpui::VisualTestContext,
+    entities: &HarnessEntities,
+    fit: ViewerToolbarFit,
+) -> f32 {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    entities
+        .toolbar
+        .read_with(cx, |toolbar, _| f32::from(toolbar.form_width(fit)))
 }
 
 #[gpui::test]
@@ -1560,76 +1615,83 @@ fn toolbar_centres_controls_when_it_can_and_never_scrolls_down_to_its_minimum(
     cx: &mut TestAppContext,
 ) {
     use butter_paper::viewer_toolbar_strip::{
-        VIEWER_HISTORY_GROUP_ID, VIEWER_PAGE_LAYOUT_ID, VIEWER_PAGES_GROUP_ID,
+        EDIT_PDF_SLOT_ID, HISTORY_SLOT_ID, PAGES_SLOT_ID, SCALE_SLOT_ID, VIEWER_PAGE_LAYOUT_ID,
     };
-    let (cx, entities) = worst_case_toolbar(cx, false);
-    let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
-    let at = |fit| 16. * viewer_toolbar_rems(fit, false, 4);
-    let widths =
-        ViewerToolbarFit::ALL
+    for labels in [true, false] {
+        let mut app = cx.clone();
+        let (cx, entities) = worst_case_toolbar(&mut app, false);
+        show_labels(cx, labels);
+        let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
+        let least: Vec<f32> = ViewerToolbarFit::ALL
             .into_iter()
-            .map(at)
+            .map(|fit| planned_width(cx, &entities, fit))
+            .collect();
+        let widths = least
+            .iter()
+            .copied()
             .chain([1400., 1100., 900., narrowest + 40.]);
-    for width in widths {
-        lay_out_at(cx, &entities, width);
-        let toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
-        let history = bounds(cx, VIEWER_HISTORY_GROUP_ID);
-        let pages_group = bounds(cx, VIEWER_PAGES_GROUP_ID);
-        let layout = bounds(cx, VIEWER_PAGE_LAYOUT_ID);
-        let edit_pdf = bounds(cx, EDIT_PDF_ID);
-        let scale = bounds(cx, VIEWER_SCALE_ID);
-        // The group gap and edge inset: 8px, halved in the narrowest form.
-        let unit = if form_shown(cx) == ViewerToolbarFit::Narrowest {
-            px(4.)
-        } else {
-            px(8.)
-        };
-        // Every form pins Undo and Redo left and Edit PDF with the Scale
-        // right, and keeps the pages, zoom and layout centred in the
-        // toolbar unless a wider side would reach them there; then they
-        // meet that side.
-        assert_eq!(
-            history.left(),
-            toolbar.left() + unit,
-            "Undo and Redo at the left edge at {width}"
-        );
-        assert_eq!(
-            scale.right(),
-            toolbar.right() - unit,
-            "Edit PDF and the Scale pinned right at {width}"
-        );
-        let controls = bounds(cx, VIEWER_TOOLBAR_CONTROLS_ID);
-        let centre = toolbar.center().x;
-        let half = controls.size.width / 2.;
-        if centre - half >= history.right() && centre + half <= edit_pdf.left() {
-            assert!(
-                (controls.center().x - centre).abs() <= px(1.),
-                "the centre controls not centred at {width}: {controls:?} in {toolbar:?}"
+        for width in widths {
+            lay_out_at(cx, &entities, width);
+            let toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
+            // The slots: each control with its label line, as wide as the
+            // wider of the two (the control alone without labels).
+            let history = bounds(cx, HISTORY_SLOT_ID);
+            let pages_group = bounds(cx, PAGES_SLOT_ID);
+            let layout = bounds(cx, VIEWER_PAGE_LAYOUT_ID);
+            let edit_pdf = bounds(cx, EDIT_PDF_SLOT_ID);
+            let scale = bounds(cx, SCALE_SLOT_ID);
+            // The group gap and edge inset: 8px, halved in the narrowest form.
+            let unit = if form_shown(cx) == ViewerToolbarFit::Narrowest {
+                px(4.)
+            } else {
+                px(8.)
+            };
+            // Every form pins Undo and Redo left and Edit PDF with the Scale
+            // right, and keeps the pages, zoom and layout centred in the
+            // toolbar unless a wider side would reach them there; then they
+            // meet that side.
+            assert_eq!(
+                history.left(),
+                toolbar.left() + unit,
+                "Undo and Redo at the left edge at {width} (labels {labels})"
             );
-        } else {
-            assert!(
-                (controls.left() - history.right()).abs() <= px(1.)
-                    || (edit_pdf.left() - controls.right()).abs() <= px(1.),
-                "the centre controls not against the wider side at {width}: {controls:?}"
+            assert_eq!(
+                scale.right(),
+                toolbar.right() - unit,
+                "Edit PDF and the Scale pinned right at {width} (labels {labels})"
             );
-        }
-        // The groups never come nearer than the group gap; at each form's
-        // least width they meet at it, give or take the few pixels the
-        // planned widths keep in hand.
-        let gaps = [
-            pages_group.left() - history.right(),
-            edit_pdf.left() - layout.right(),
-        ];
-        assert!(gaps.iter().all(|gap| *gap >= unit), "{gaps:?} at {width}");
-        if ViewerToolbarFit::ALL
-            .into_iter()
-            .map(at)
-            .any(|least| least == width)
-        {
+            let controls = bounds(cx, VIEWER_TOOLBAR_CONTROLS_ID);
+            let centre = toolbar.center().x;
+            let half = controls.size.width / 2.;
+            if centre - half >= history.right() && centre + half <= edit_pdf.left() {
+                assert!(
+                    (controls.center().x - centre).abs() <= px(1.),
+                    "the centre controls not centred at {width}: {controls:?} in {toolbar:?}"
+                );
+            } else {
+                assert!(
+                    (controls.left() - history.right()).abs() <= px(1.)
+                        || (edit_pdf.left() - controls.right()).abs() <= px(1.),
+                    "the centre controls not against the wider side at {width}: {controls:?}"
+                );
+            }
+            // The groups never come nearer than the group gap; at each form's
+            // least width they meet at it, give or take the few pixels the
+            // planned widths keep in hand.
+            let gaps = [
+                pages_group.left() - history.right(),
+                edit_pdf.left() - layout.right(),
+            ];
             assert!(
-                gaps[0] + gaps[1] <= unit * 2. + px(16.),
-                "the groups do not meet at {width}: {gaps:?}"
+                gaps.iter().all(|gap| *gap >= unit),
+                "{gaps:?} at {width} (labels {labels})"
             );
+            if least.contains(&width) {
+                assert!(
+                    gaps[0] + gaps[1] <= unit * 2. + px(16.),
+                    "the groups do not meet at {width}: {gaps:?} (labels {labels})"
+                );
+            }
         }
     }
 }
@@ -1726,7 +1788,11 @@ fn undo_and_redo_send_the_document_actions_when_enabled(cx: &mut TestAppContext)
     assert_eq!(undo.size, gpui::size(px(32.), px(32.)));
     assert_eq!(redo.size, undo.size);
     assert!(undo.right() <= redo.left());
-    assert_eq!(undo.left(), bounds(cx, VIEWER_TOOLBAR_ID).left() + px(8.));
+    // The slot with its label sits at the leading edge, Undo and Redo
+    // centred over the label.
+    let slot = bounds(cx, butter_paper::viewer_toolbar_strip::HISTORY_SLOT_ID);
+    assert_eq!(slot.left(), bounds(cx, VIEWER_TOOLBAR_ID).left() + px(8.));
+    assert!(((undo.left() + redo.right()) / 2. - slot.center().x).abs() <= px(0.5));
 
     entities.toolbar.update(cx, |toolbar, cx| {
         toolbar.set_history(
@@ -2343,8 +2409,9 @@ fn every_form_reaches_the_page_views_and_split_view(cx: &mut TestAppContext) {
     }
 }
 
-/// The View menu holds the three views, Cover page alone, Split View and
-/// each view's mouse wheel, and its items act.
+/// The View menu holds the three views, Two Pages' Cover page alone and
+/// Continuous scroll, each view's Mouse wheel, and Split View, and its
+/// items act.
 #[gpui::test]
 fn the_view_menu_holds_every_view_cover_and_split_view(cx: &mut TestAppContext) {
     use butter_paper::viewer_toolbar_strip::{VIEWER_PAGE_VIEW_MENU_ID, ViewerToolbarStripEvent};
@@ -2374,11 +2441,16 @@ fn the_view_menu_holds_every_view_cover_and_split_view(cx: &mut TestAppContext) 
             "Single Page View",
             "Two Pages View",
             "Cover page alone",
+            "Continuous scroll",
+            "Mouse wheel",
             "Split View",
-            "Mouse wheel in Two Pages View",
         ] {
             assert!(tree.contains(label), "{label} missing from the View menu");
         }
+        assert!(
+            !tree.contains("Mouse wheel in"),
+            "no separate Mouse wheel items at the end"
+        );
     }
     // Choosing Two Pages View from the menu selects it.
     entities
@@ -2418,8 +2490,8 @@ fn the_view_menu_holds_every_view_cover_and_split_view(cx: &mut TestAppContext) 
 }
 
 /// Two Pages view's "Cover page alone" is disabled in Two Pages View's ▾
-/// menu and in the narrow View menu, where it sits indented under Two Pages
-/// View, until Two Pages is the view. It keeps its value while disabled, and
+/// menu, where it is then indented, and in the narrow View menu, where it
+/// sits indented under Two Pages View, until Two Pages is the view. It keeps its value while disabled, and
 /// the keyboard reaches it when it is enabled.
 #[gpui::test]
 fn cover_page_alone_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppContext) {
@@ -2446,6 +2518,10 @@ fn cover_page_alone_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCont
     // Continuous is the view: Down and Enter reach the first item, which is
     // disabled, so the option does not change.
     open_two_pages_menu(cx);
+    assert!(
+        cx.debug_bounds(COVER_ALONE_SUB_OPTION_ID).is_some(),
+        "the disabled item is indented as Two Pages' sub-option"
+    );
     cx.simulate_keystrokes("down enter");
     settle(cx);
     assert!(!cover(cx), "the disabled item does not turn the option on");
@@ -2458,6 +2534,10 @@ fn cover_page_alone_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCont
         .update(cx, |control, cx| control.activate(cx));
     settle(cx);
     open_two_pages_menu(cx);
+    assert!(
+        cx.debug_bounds(COVER_ALONE_SUB_OPTION_ID).is_none(),
+        "enabled, the item is not indented"
+    );
     cx.simulate_keystrokes("down enter");
     settle(cx);
     assert!(cover(cx), "Down and Enter choose Cover page alone");
@@ -2509,5 +2589,627 @@ fn cover_page_alone_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCont
             .read_with(cx, |toolbar, _| toolbar.page_view_mode()),
         PageViewMode::TwoPages,
         "the view stays Two Pages"
+    );
+}
+
+/// Every labelled slot, with the control (or the ends of the joined group)
+/// its label sits under.
+const LABELLED_SLOTS: [(&str, &str, &str); 12] = {
+    use butter_paper::viewer_toolbar_strip::{
+        CONTINUOUS_SLOT_ID, EDIT_PDF_SLOT_ID, FIT_SLOT_ID, HISTORY_SLOT_ID, PAGE_VIEW_MENU_SLOT_ID,
+        PAGES_SLOT_ID, SCALE_SLOT_ID, SIGNATURES_SLOT_ID, SINGLE_PAGE_SLOT_ID, SPLIT_VIEW_SLOT_ID,
+        TWO_PAGES_SLOT_ID, VIEWER_HISTORY_GROUP_ID, VIEWER_PAGE_VIEW_MENU_ID,
+        VIEWER_PAGES_GROUP_ID, VIEWER_SCALE_ID, VIEWER_SIGNATURES_ID, VIEWER_SPLIT_VIEW_ID,
+        VIEWER_ZOOM_GROUP_ID, ZOOM_SLOT_ID,
+    };
+    [
+        (
+            HISTORY_SLOT_ID,
+            VIEWER_HISTORY_GROUP_ID,
+            VIEWER_HISTORY_GROUP_ID,
+        ),
+        (PAGES_SLOT_ID, VIEWER_PAGES_GROUP_ID, VIEWER_PAGES_GROUP_ID),
+        (ZOOM_SLOT_ID, VIEWER_ZOOM_GROUP_ID, VIEWER_ZOOM_GROUP_ID),
+        (FIT_SLOT_ID, FIT_WIDTH_ID, FIT_PAGE_ID),
+        (CONTINUOUS_SLOT_ID, CONTINUOUS_SPLIT_ID, CONTINUOUS_SPLIT_ID),
+        (
+            SINGLE_PAGE_SLOT_ID,
+            SINGLE_PAGE_SPLIT_ID,
+            SINGLE_PAGE_SPLIT_ID,
+        ),
+        (
+            TWO_PAGES_SLOT_ID,
+            butter_paper::page_view_control::TWO_PAGES_SPLIT_ID,
+            butter_paper::page_view_control::TWO_PAGES_SPLIT_ID,
+        ),
+        (
+            SPLIT_VIEW_SLOT_ID,
+            VIEWER_SPLIT_VIEW_ID,
+            VIEWER_SPLIT_VIEW_ID,
+        ),
+        (
+            PAGE_VIEW_MENU_SLOT_ID,
+            VIEWER_PAGE_VIEW_MENU_ID,
+            VIEWER_PAGE_VIEW_MENU_ID,
+        ),
+        (EDIT_PDF_SLOT_ID, EDIT_PDF_ID, EDIT_PDF_ID),
+        (SCALE_SLOT_ID, VIEWER_SCALE_ID, VIEWER_SCALE_ID),
+        (
+            SIGNATURES_SLOT_ID,
+            VIEWER_SIGNATURES_ID,
+            VIEWER_SIGNATURES_ID,
+        ),
+    ]
+};
+
+fn label_bounds(cx: &mut gpui::VisualTestContext, slot: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(Box::leak(
+        butter_paper::toolbar_labels::label_id(slot).into_boxed_str(),
+    ))
+}
+
+/// The labels shown, each with the bounds of the control it names, from
+/// left to right.
+fn shown_labels(
+    cx: &mut gpui::VisualTestContext,
+) -> Vec<(&'static str, Bounds<Pixels>, Bounds<Pixels>)> {
+    let mut shown = Vec::new();
+    for (slot, first, last) in LABELLED_SLOTS {
+        if let Some(label) = label_bounds(cx, slot) {
+            let first = bounds(cx, first);
+            let last = bounds(cx, last);
+            let control = Bounds::from_corners(first.origin, last.bottom_right());
+            shown.push((slot, label, control));
+        }
+    }
+    shown.sort_by(|a, b| a.1.left().partial_cmp(&b.1.left()).unwrap());
+    shown
+}
+
+/// View ▸ Show Toolbar Labels is on by default: a label under every
+/// control, in a toolbar one label line taller. Turned off, the labels go
+/// and the toolbar has its bar height back, with its controls where they
+/// were.
+#[gpui::test]
+fn labels_show_by_default_and_the_view_setting_hides_them(cx: &mut TestAppContext) {
+    use butter_paper::viewer_toolbar_strip::{
+        CONTINUOUS_SLOT_ID, HISTORY_SLOT_ID, SCALE_SLOT_ID, SIGNATURES_SLOT_ID,
+    };
+    let (cx, entities) = worst_case_toolbar(cx, true);
+    lay_out_at(cx, &entities, 1400.);
+    assert!(cx.update(|_, cx| butter_paper::toolbar_labels::ToolbarLabels::shown(cx)));
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Full);
+    let toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
+    assert_eq!(toolbar.size.height, px(64.), "a bar and the label line");
+    let labels = shown_labels(cx);
+    // Full, with no View menu: every slot but the View menu's.
+    assert_eq!(labels.len(), LABELLED_SLOTS.len() - 1, "{labels:?}");
+    for (slot, label, control) in &labels {
+        // One line of extra-small text, under its control.
+        assert_eq!(label.size.height, px(16.), "{slot}");
+        assert_eq!(label.top(), control.bottom(), "{slot}");
+        assert!(label.bottom() <= toolbar.bottom() - px(8.), "{slot}");
+        assert_eq!(control.top(), toolbar.top() + px(8.), "{slot}");
+    }
+    let controls_with_labels: Vec<_> = [HISTORY_SLOT_ID, CONTINUOUS_SLOT_ID, SCALE_SLOT_ID]
+        .into_iter()
+        .map(|slot| labels.iter().find(|(id, ..)| *id == slot).unwrap().2)
+        .collect();
+    assert!(label_bounds(cx, SIGNATURES_SLOT_ID).is_some());
+
+    show_labels(cx, false);
+    lay_out_at(cx, &entities, 1400.);
+    assert_eq!(bounds(cx, VIEWER_TOOLBAR_ID).size.height, px(48.));
+    assert!(shown_labels(cx).is_empty());
+    for (slot, ..) in LABELLED_SLOTS {
+        assert!(
+            cx.debug_bounds(Box::leak(format!("{slot}-label-zone-0").into_boxed_str()))
+                .is_none(),
+            "{slot}"
+        );
+    }
+    // The controls keep their size, at the bar's 8 px inset.
+    let history = bounds(
+        cx,
+        butter_paper::viewer_toolbar_strip::VIEWER_HISTORY_GROUP_ID,
+    );
+    assert_eq!(history.top(), bounds(cx, VIEWER_TOOLBAR_ID).top() + px(8.));
+    assert_eq!(history.size, controls_with_labels[0].size);
+
+    show_labels(cx, true);
+    lay_out_at(cx, &entities, 1400.);
+    assert_eq!(bounds(cx, VIEWER_TOOLBAR_ID).size.height, px(64.));
+    assert_eq!(shown_labels(cx).len(), LABELLED_SLOTS.len() - 1);
+}
+
+/// At every width, in every form, each label sits centred under its own
+/// control on one line, inside the toolbar, and no two labels overlap or
+/// touch: a label wider than its control widens the control's slot. The
+/// narrowest form shows no labels but keeps the label line, so the
+/// controls never move up or down.
+#[gpui::test]
+fn labels_never_overlap_and_sit_centred_under_their_controls_at_every_width(
+    cx: &mut TestAppContext,
+) {
+    for signed in [false, true] {
+        let mut app = cx.clone();
+        let (cx, entities) = worst_case_toolbar(&mut app, signed);
+        let mut widths: Vec<f32> = Vec::new();
+        for fit in ViewerToolbarFit::ALL {
+            let at = planned_width(cx, &entities, fit);
+            widths.extend([at, at - 1.]);
+        }
+        let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, signed, 4);
+        widths.retain(|width| *width >= narrowest);
+        widths.extend([1400., 1100., 960., 900., 800.]);
+        let mut width = narrowest;
+        while width <= 1400. {
+            widths.push(width);
+            width += 24.;
+        }
+        let mut forms_seen = Vec::new();
+        for width in widths {
+            lay_out_at(cx, &entities, width);
+            let form = form_shown(cx);
+            if !forms_seen.contains(&form) {
+                forms_seen.push(form);
+            }
+            let toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
+            assert_eq!(toolbar.size.height, px(64.), "at {width}");
+            assert_eq!(
+                bounds(cx, VIEWER_TOOLBAR_CONTENT_ID).size.width,
+                toolbar.size.width,
+                "the toolbar scrolls at {width} (signed {signed})"
+            );
+            let labels = shown_labels(cx);
+            if form == ViewerToolbarFit::Narrowest {
+                assert!(labels.is_empty(), "labels in the narrowest form at {width}");
+                // The controls stay at the bar's inset.
+                let history = bounds(
+                    cx,
+                    butter_paper::viewer_toolbar_strip::VIEWER_HISTORY_GROUP_ID,
+                );
+                assert_eq!(history.top(), toolbar.top() + px(8.));
+                continue;
+            }
+            assert!(!labels.is_empty(), "no labels at {width} ({form:?})");
+            for (slot, label, control) in &labels {
+                assert!(
+                    (label.center().x - control.center().x).abs() <= px(0.5),
+                    "{slot} not centred under its control at {width}: {label:?} {control:?}"
+                );
+                assert_eq!(label.size.height, px(16.), "{slot} wraps at {width}");
+                assert!(
+                    label.left() >= toolbar.left() && label.right() <= toolbar.right(),
+                    "{slot} outside the toolbar at {width}"
+                );
+                // The label is whole inside its slot: nothing clips it.
+                let slot_bounds = bounds(cx, slot);
+                assert!(
+                    label.left() >= slot_bounds.left() - px(0.5)
+                        && label.right() <= slot_bounds.right() + px(0.5),
+                    "{slot} wider than its slot at {width}"
+                );
+            }
+            // The label boxes hold the side space, so their text is at
+            // least two side spaces apart.
+            for pair in labels.windows(2) {
+                assert!(
+                    pair[0].1.right() <= pair[1].1.left(),
+                    "{} and {} overlap at {width} (signed {signed}): {:?} {:?}",
+                    pair[0].0,
+                    pair[1].0,
+                    pair[0].1,
+                    pair[1].1
+                );
+            }
+        }
+        assert_eq!(
+            forms_seen.len(),
+            ViewerToolbarFit::ALL.len(),
+            "{forms_seen:?}"
+        );
+    }
+}
+
+/// A press on a label does what a press on its control does: each half of
+/// a joined pair's label acts as the button above it, a split button's
+/// label acts as its main half, and the View menu's and the zoom's labels
+/// open their menus. A disabled control's label does nothing.
+#[gpui::test]
+fn a_click_on_a_label_acts_as_a_click_on_its_control(cx: &mut TestAppContext) {
+    use butter_paper::toolbar_labels::label_zone_id;
+    use butter_paper::viewer_toolbar_strip::{
+        CONTINUOUS_SLOT_ID, EDIT_PDF_SLOT_ID, FIT_SLOT_ID, HISTORY_SLOT_ID, HistoryState,
+        PAGE_VIEW_MENU_SLOT_ID, RedoDocument, SINGLE_PAGE_SLOT_ID, SPLIT_VIEW_SLOT_ID,
+        UndoDocument, ViewerToolbarStripEvent, ZOOM_SLOT_ID,
+    };
+    let zone = |slot: &str, index: usize| -> &'static str {
+        Box::leak(label_zone_id(slot, index).into_boxed_str())
+    };
+    let (cx, entities) = worst_case_toolbar(cx, false);
+    lay_out_at(cx, &entities, 1400.);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sent = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+    cx.update(|_, cx| {
+        let events = events.clone();
+        cx.subscribe(
+            &entities.toolbar,
+            move |_, event: &ViewerToolbarStripEvent, _| {
+                events.borrow_mut().push(*event);
+            },
+        )
+        .detach();
+        let undo = sent.clone();
+        cx.on_action(move |_: &UndoDocument, _| undo.borrow_mut().push("undo"));
+        let redo = sent.clone();
+        cx.on_action(move |_: &RedoDocument, _| redo.borrow_mut().push("redo"));
+    });
+
+    // Disabled, Undo and Redo's label sends nothing.
+    click_target(cx, zone(HISTORY_SLOT_ID, 0));
+    click_target(cx, zone(HISTORY_SLOT_ID, 1));
+    cx.run_until_parked();
+    assert!(sent.borrow().is_empty());
+    entities.toolbar.update(cx, |toolbar, cx| {
+        toolbar.set_history(
+            HistoryState {
+                can_undo: true,
+                can_redo: true,
+            },
+            cx,
+        );
+    });
+    lay_out_at(cx, &entities, 1400.);
+    // Each half lies under its button.
+    let undo = bounds(cx, butter_paper::viewer_toolbar_strip::VIEWER_UNDO_ID);
+    let left_half = bounds(cx, zone(HISTORY_SLOT_ID, 0));
+    let right_half = bounds(cx, zone(HISTORY_SLOT_ID, 1));
+    assert!(left_half.center().x < undo.right() && right_half.center().x > undo.right());
+    click_target(cx, zone(HISTORY_SLOT_ID, 0));
+    click_target(cx, zone(HISTORY_SLOT_ID, 1));
+    cx.run_until_parked();
+    assert_eq!(*sent.borrow(), ["undo", "redo"]);
+
+    // Fit: the left half fits the width, the right half the page.
+    click_target(cx, zone(FIT_SLOT_ID, 1));
+    click_target(cx, zone(FIT_SLOT_ID, 0));
+    // Edit PDF and Split View.
+    click_target(cx, zone(EDIT_PDF_SLOT_ID, 0));
+    click_target(cx, zone(SPLIT_VIEW_SLOT_ID, 0));
+    cx.run_until_parked();
+    assert_eq!(
+        *events.borrow(),
+        [
+            ViewerToolbarStripEvent::FitPresetChanged(FitPreset::Page),
+            ViewerToolbarStripEvent::FitPresetChanged(FitPreset::Width),
+            ViewerToolbarStripEvent::EditPdfToggled,
+            ViewerToolbarStripEvent::SplitViewToggled,
+        ]
+    );
+
+    // A page view's label shows that view.
+    click_target(cx, zone(SINGLE_PAGE_SLOT_ID, 0));
+    cx.run_until_parked();
+    assert_eq!(
+        entities
+            .toolbar
+            .read_with(cx, |toolbar, _| toolbar.page_view_mode()),
+        PageViewMode::SinglePage
+    );
+    click_target(cx, zone(CONTINUOUS_SLOT_ID, 0));
+    cx.run_until_parked();
+    assert_eq!(
+        entities
+            .toolbar
+            .read_with(cx, |toolbar, _| toolbar.page_view_mode()),
+        PageViewMode::Continuous
+    );
+
+    // The zoom's label opens the zoom menu.
+    assert!(!entities.zoom.read_with(cx, |zoom, _| zoom.is_menu_open()));
+    click_target(cx, zone(ZOOM_SLOT_ID, 0));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(entities.zoom.read_with(cx, |zoom, _| zoom.is_menu_open()));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // In the View menu form, the View label opens the menu: Down and Enter
+    // then choose its first item, Continuous View.
+    entities
+        .single_page
+        .update(cx, |control, cx| control.activate(cx));
+    cx.run_until_parked();
+    let view_menu_form = planned_width(cx, &entities, ViewerToolbarFit::ViewMenu);
+    lay_out_at(cx, &entities, view_menu_form);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::ViewMenu);
+    let label = label_bounds(cx, PAGE_VIEW_MENU_SLOT_ID).expect("the View label");
+    cx.simulate_click(label.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert_eq!(
+        entities
+            .toolbar
+            .read_with(cx, |toolbar, _| toolbar.page_view_mode()),
+        PageViewMode::Continuous,
+        "the View label opened the View menu"
+    );
+
+    // Disabled, the toolbar's labels do nothing.
+    entities
+        .toolbar
+        .update(cx, |toolbar, cx| toolbar.set_disabled(true, cx));
+    lay_out_at(cx, &entities, 1400.);
+    events.borrow_mut().clear();
+    for slot in [
+        FIT_SLOT_ID,
+        EDIT_PDF_SLOT_ID,
+        SPLIT_VIEW_SLOT_ID,
+        ZOOM_SLOT_ID,
+    ] {
+        click_target(cx, zone(slot, 0));
+    }
+    cx.run_until_parked();
+    assert!(events.borrow().is_empty(), "{:?}", events.borrow());
+    assert!(!entities.zoom.read_with(cx, |zoom, _| zoom.is_menu_open()));
+}
+
+/// Two Pages view's "Continuous scroll" sits below "Cover page alone" in
+/// Two Pages View's ▾ menu and in the narrow View menu, with the same
+/// rules: disabled (and indented in the ▾ menu) until Two Pages is the
+/// view, on by default, keeping its value while disabled, and reached by
+/// the keyboard when enabled.
+#[gpui::test]
+fn continuous_scroll_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppContext) {
+    use butter_paper::page_view_control::{
+        CONTINUOUS_SCROLL_SUB_OPTION_ID, COVER_ALONE_SUB_OPTION_ID, TWO_PAGES_SPLIT_ID,
+    };
+    use butter_paper::viewer_toolbar_strip::VIEWER_PAGE_VIEW_MENU_ID;
+    let (cx, entities) = open_harness(cx);
+    let two_pages = entities.two_pages.clone();
+    let continuous = |cx: &mut gpui::VisualTestContext| {
+        two_pages.read_with(cx, |control, _| control.continuous_scroll())
+    };
+    let settle = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let open_two_pages_menu = |cx: &mut gpui::VisualTestContext| {
+        let split = bounds(cx, TWO_PAGES_SPLIT_ID);
+        cx.simulate_click(
+            point(split.right() - px(10.), split.center().y),
+            Modifiers::default(),
+        );
+        settle(cx);
+    };
+    assert!(continuous(cx), "on by default");
+
+    // Continuous is the view: the item is indented below Cover page alone
+    // and a click on it does nothing.
+    open_two_pages_menu(cx);
+    let cover = bounds(cx, COVER_ALONE_SUB_OPTION_ID);
+    let item = bounds(cx, CONTINUOUS_SCROLL_SUB_OPTION_ID);
+    assert!(
+        item.top() >= cover.bottom() - px(1.),
+        "below Cover page alone"
+    );
+    assert!(
+        (f32::from(item.left()) - f32::from(cover.left())).abs() <= 1.,
+        "indented alike"
+    );
+    cx.simulate_click(item.center(), Modifiers::default());
+    settle(cx);
+    assert!(
+        continuous(cx),
+        "the disabled item does not change the option"
+    );
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // In Two Pages view the keyboard turns it off: the second item.
+    entities
+        .two_pages
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+    open_two_pages_menu(cx);
+    assert!(
+        cx.debug_bounds(CONTINUOUS_SCROLL_SUB_OPTION_ID).is_none(),
+        "enabled, the item is not indented"
+    );
+    cx.simulate_keystrokes("down down enter");
+    settle(cx);
+    assert!(
+        !continuous(cx),
+        "Down, Down and Enter choose Continuous scroll"
+    );
+
+    // Back in Continuous view it keeps its value and is disabled again.
+    entities
+        .continuous
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+
+    // The narrow View menu: under Two Pages View, after Cover page alone,
+    // disabled in Continuous.
+    let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
+    lay_out_at(cx, &entities, narrowest);
+    click_target(cx, VIEWER_PAGE_VIEW_MENU_ID);
+    settle(cx);
+    let cover = bounds(cx, COVER_ALONE_SUB_OPTION_ID);
+    let item = bounds(cx, CONTINUOUS_SCROLL_SUB_OPTION_ID);
+    assert!(
+        item.top() >= cover.bottom() - px(1.),
+        "below Cover page alone"
+    );
+    cx.simulate_click(item.center(), Modifiers::default());
+    settle(cx);
+    assert!(
+        !continuous(cx),
+        "a click on the disabled sub-option does nothing"
+    );
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // In Two Pages view the clickable items are the three views, each
+    // view's own Mouse wheel only when it is the view, and Two Pages'
+    // options: Continuous scroll is the sixth.
+    entities
+        .two_pages
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+    click_target(cx, VIEWER_PAGE_VIEW_MENU_ID);
+    settle(cx);
+    cx.simulate_keystrokes("down down down down down enter");
+    settle(cx);
+    assert!(
+        continuous(cx),
+        "Enter on the sub-option turns the option on"
+    );
+    assert_eq!(
+        entities
+            .toolbar
+            .read_with(cx, |toolbar, _| toolbar.page_view_mode()),
+        PageViewMode::TwoPages,
+        "the view stays Two Pages"
+    );
+}
+
+/// The narrow View menu has a Mouse wheel submenu indented under each view
+/// (after Two Pages' options), enabled only for the current view. Its
+/// Zoom and Scroll choices set that view's wheel; a disabled one is skipped
+/// by the keyboard and does not open.
+#[gpui::test]
+fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut TestAppContext) {
+    use butter_paper::page_view_control::{COVER_ALONE_SUB_OPTION_ID, WheelBehavior};
+    use butter_paper::viewer_toolbar_strip::{
+        MOUSE_WHEEL_SUB_OPTION_LABEL, VIEWER_PAGE_VIEW_MENU_ID,
+    };
+    let (cx, entities) = open_harness(cx);
+    let settle = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let wheels = |cx: &mut gpui::VisualTestContext| {
+        [
+            entities
+                .continuous
+                .read_with(cx, |control, _| control.wheel_behavior()),
+            entities
+                .single_page
+                .read_with(cx, |control, _| control.wheel_behavior()),
+            entities
+                .two_pages
+                .read_with(cx, |control, _| control.wheel_behavior()),
+        ]
+    };
+    assert_eq!(
+        wheels(cx),
+        [
+            WheelBehavior::Scroll,
+            WheelBehavior::Zoom,
+            WheelBehavior::Zoom
+        ]
+    );
+    assert!(
+        MOUSE_WHEEL_SUB_OPTION_LABEL.trim() == "Mouse wheel"
+            && MOUSE_WHEEL_SUB_OPTION_LABEL.starts_with(' '),
+        "the submenu is named and indented"
+    );
+    let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
+    lay_out_at(cx, &entities, narrowest);
+    let open = |cx: &mut gpui::VisualTestContext| {
+        click_target(cx, VIEWER_PAGE_VIEW_MENU_ID);
+        settle(cx);
+    };
+
+    // Continuous is the view: Continuous View, its Mouse wheel (opened
+    // with Right, Zoom chosen), and the others' Mouse wheel are skipped.
+    open(cx);
+    let tree = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .unwrap_or_default();
+    if !tree.is_empty() {
+        // In order: each view, then its options, then Split View.
+        let at = |label: &str, from: usize| {
+            from + tree[from..]
+                .find(label)
+                .unwrap_or_else(|| panic!("{label} after {from} in the View menu"))
+        };
+        let continuous = at("Continuous View", 0);
+        let wheel = at("Mouse wheel", continuous);
+        let single = at("Single Page View", wheel);
+        let wheel = at("Mouse wheel", single);
+        let two = at("Two Pages View", wheel);
+        let cover = at("Cover page alone", two);
+        let scroll = at("Continuous scroll", cover);
+        let wheel = at("Mouse wheel", scroll);
+        at("Split View", wheel);
+    }
+    // The first item below Two Pages' options is its Mouse wheel.
+    let cover = bounds(cx, COVER_ALONE_SUB_OPTION_ID);
+    assert!(cover.size.height > px(0.));
+    cx.simulate_keystrokes("down down right enter");
+    settle(cx);
+    assert_eq!(
+        wheels(cx),
+        [
+            WheelBehavior::Zoom,
+            WheelBehavior::Zoom,
+            WheelBehavior::Zoom
+        ],
+        "Continuous's Mouse wheel, Zoom"
+    );
+    // Down past Single Page View and Two Pages View wraps to the first
+    // item: the disabled items between are skipped.
+    open(cx);
+    cx.simulate_keystrokes("down down down down down enter");
+    settle(cx);
+    assert_eq!(
+        entities
+            .toolbar
+            .read_with(cx, |toolbar, _| toolbar.page_view_mode()),
+        PageViewMode::Continuous,
+        "the fifth Down wraps to Continuous View"
+    );
+
+    // In Single Page view its own Mouse wheel is enabled, Continuous's not.
+    entities
+        .single_page
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+    open(cx);
+    // Continuous View, Single Page View, its Mouse wheel.
+    cx.simulate_keystrokes("down down down right down enter");
+    settle(cx);
+    assert_eq!(
+        wheels(cx),
+        [
+            WheelBehavior::Zoom,
+            WheelBehavior::Scroll,
+            WheelBehavior::Zoom
+        ],
+        "Single Page's Mouse wheel, Scroll"
+    );
+
+    // In Two Pages view: its Mouse wheel follows Continuous scroll.
+    entities
+        .two_pages
+        .update(cx, |control, cx| control.activate(cx));
+    settle(cx);
+    open(cx);
+    cx.simulate_keystrokes("down down down down down down right down enter");
+    settle(cx);
+    assert_eq!(
+        wheels(cx),
+        [
+            WheelBehavior::Zoom,
+            WheelBehavior::Scroll,
+            WheelBehavior::Scroll
+        ],
+        "Two Pages' Mouse wheel, Scroll"
     );
 }

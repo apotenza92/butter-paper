@@ -21,7 +21,8 @@ use butter_paper::{
         NavigatePreviousPage, NewFromTemplate, OpenDocumentRequest, OpenPdf, OpenedNativeDocument,
         RasterSurface, RotatePageLeft, RotatePageRight, Save, SaveAs, SaveDocumentAsTemplate,
         SaveDocumentRequest, SavedNativeDocument, SinglePageView, ThumbnailSurface,
-        ToggleCoverPageAlone, ToggleSplitView, TwoPagesView, ZoomIn, ZoomOut,
+        ToggleContinuousScroll, ToggleCoverPageAlone, ToggleSplitView, TwoPagesView, ZoomIn,
+        ZoomOut,
     },
     native_application::{
         ApplicationMenuShellState, NativeApplicationMenuState, NativeDocumentIngress,
@@ -66,7 +67,10 @@ fn native_application_menu_uses_document_actions_and_never_exposes_raw_quit() {
         single_page_view_checked: false,
         two_pages_view_checked: false,
         cover_page_alone_checked: true,
+        continuous_scroll_checked: false,
         split_view_checked: true,
+        can_navigate_back: true,
+        can_navigate_forward: false,
         can_move_document_to_new_window: true,
         can_merge_all_windows: true,
     });
@@ -211,6 +215,9 @@ fn native_application_menu_uses_document_actions_and_never_exposes_raw_quit() {
     assert_eq!(
         menu_item_names(view),
         [
+            "Back",
+            "Forward",
+            "<separator>",
             "Zoom In",
             "Zoom Out",
             "Actual Size",
@@ -222,9 +229,25 @@ fn native_application_menu_uses_document_actions_and_never_exposes_raw_quit() {
             "Single Page View",
             "Two Pages View",
             "Cover Page Alone",
+            "Continuous Scroll",
             "<separator>",
             "Split View",
         ]
+    );
+    assert_action(item(view, "Back"), |action| {
+        action
+            .as_any()
+            .is::<butter_paper::document_workspace::NavigateBack>()
+    });
+    assert_action(item(view, "Forward"), |action| {
+        action
+            .as_any()
+            .is::<butter_paper::document_workspace::NavigateForward>()
+    });
+    assert!(!item(view, "Back").is_disabled());
+    assert!(
+        item(view, "Forward").is_disabled(),
+        "Forward is disabled with nothing to go forward to"
     );
     assert_action(item(view, "Zoom In"), |action| {
         action.as_any().is::<ZoomIn>()
@@ -264,6 +287,11 @@ fn native_application_menu_uses_document_actions_and_never_exposes_raw_quit() {
     // Out of Two Pages view, Cover Page Alone is disabled and keeps its value.
     assert!(item(view, "Cover Page Alone").is_checked());
     assert!(item(view, "Cover Page Alone").is_disabled());
+    assert!(!item(view, "Continuous Scroll").is_checked());
+    assert!(item(view, "Continuous Scroll").is_disabled());
+    assert_action(item(view, "Continuous Scroll"), |action| {
+        action.as_any().is::<ToggleContinuousScroll>()
+    });
     assert!(!item(view, "Two Pages View").is_disabled());
     assert!(item(view, "Split View").is_checked());
 
@@ -327,6 +355,8 @@ fn native_application_menu_uses_document_actions_and_never_exposes_raw_quit() {
         }
     }
     for name in [
+        "Back",
+        "Forward",
         "Zoom In",
         "Zoom Out",
         "Actual Size",
@@ -427,6 +457,7 @@ fn in_window_application_menu_is_the_four_menu_projection() {
             menu_bar_visible: false,
             menu_bar_visibility_supported: true,
             reverse_scroll_zoom: false,
+            toolbar_labels: true,
             app_appearance: Default::default(),
             page_appearance: Default::default(),
             updates: Default::default(),
@@ -469,15 +500,21 @@ fn in_window_application_menu_is_the_four_menu_projection() {
         ]
     );
     let mut view = vec![
+        // Back and Forward first, as in the native View menu.
+        "Back",
+        "Forward",
+        "<separator>",
         // The page views and Split View, as the native View menu has them.
         "Continuous View",
         "Single Page View",
         "Two Pages View",
         "Cover Page Alone",
+        "Continuous Scroll",
         "<separator>",
         "Split View",
         "<separator>",
         "Show Menu Bar in App Windows",
+        "Show Toolbar Labels",
         "<separator>",
         "Reverse Scroll Zoom",
         "<separator>",
@@ -521,6 +558,7 @@ fn native_application_projection_retains_document_edit_commands_and_restores_the
             menu_bar_visible: false,
             menu_bar_visibility_supported: true,
             reverse_scroll_zoom: false,
+            toolbar_labels: true,
             app_appearance: Default::default(),
             page_appearance: Default::default(),
             updates: Default::default(),
@@ -538,6 +576,47 @@ fn native_application_projection_retains_document_edit_commands_and_restores_the
         item(menu(&menus, "View"), "Show Menu Bar in App Windows"),
         |action| action.as_any().is::<ToggleApplicationMenuBar>(),
     );
+}
+
+/// View ▸ Show Toolbar Labels: a checked item in the native View menu and
+/// the in-window View menu alike, with the menu bar's other Show item, that
+/// turns the toolbar's labels on and off.
+#[test]
+fn show_toolbar_labels_is_a_checked_item_in_both_view_menus() {
+    use butter_paper::application_shell::ToggleToolbarLabels;
+    for shown in [true, false] {
+        for menu_bar_visibility_supported in [false, true] {
+            let shell = ApplicationMenuShellState {
+                menu_bar_visibility_supported,
+                toolbar_labels: shown,
+                ..Default::default()
+            };
+            let state = NativeApplicationMenuState::default();
+            let native = build_native_application_menus_with_shell(state, shell);
+            let in_window = build_in_window_application_menus(state, shell);
+            for menus in [&native, &in_window] {
+                let view = menu(menus, "View");
+                let names = menu_item_names(view);
+                let position = names
+                    .iter()
+                    .position(|name| *name == "Show Toolbar Labels")
+                    .expect("View has Show Toolbar Labels");
+                // In a group of its own, after Show Menu Bar in App Windows
+                // where the platform has it.
+                assert_eq!(names[position + 1], "<separator>");
+                if menu_bar_visibility_supported {
+                    assert_eq!(names[position - 1], "Show Menu Bar in App Windows");
+                } else {
+                    assert!(position == 0 || names[position - 1] == "<separator>");
+                }
+                assert_eq!(item(view, "Show Toolbar Labels").is_checked(), shown);
+                assert_action(item(view, "Show Toolbar Labels"), |action| {
+                    action.as_any().is::<ToggleToolbarLabels>()
+                });
+            }
+        }
+    }
+    assert!(ApplicationMenuShellState::default().toolbar_labels);
 }
 
 /// Merge All Windows is in the Window menu on macOS (AppKit adds no tab
@@ -3917,6 +3996,7 @@ fn both_view_menus_list_the_same_page_view_items() {
         document_ready: true,
         two_pages_view_checked: true,
         cover_page_alone_checked: true,
+        continuous_scroll_checked: true,
         split_view_checked: true,
         ..Default::default()
     };
@@ -3943,6 +4023,7 @@ fn both_view_menus_list_the_same_page_view_items() {
         "Single Page View",
         "Two Pages View",
         "Cover Page Alone",
+        "Continuous Scroll",
         "<separator>",
         "Split View",
     ];
@@ -3961,6 +4042,8 @@ fn both_view_menus_list_the_same_page_view_items() {
         let view = menu(&menus, "View");
         assert!(item(view, "Cover Page Alone").is_disabled());
         assert!(item(view, "Cover Page Alone").is_checked());
+        assert!(item(view, "Continuous Scroll").is_disabled());
+        assert!(item(view, "Continuous Scroll").is_checked());
     }
     for menus in [&native, &in_window] {
         let view = menu(menus, "View");
@@ -3971,6 +4054,13 @@ fn both_view_menus_list_the_same_page_view_items() {
             !item(view, "Cover Page Alone").is_disabled(),
             "Cover Page Alone is enabled in Two Pages view"
         );
+        assert!(
+            !item(view, "Continuous Scroll").is_disabled(),
+            "Continuous Scroll is enabled in Two Pages view"
+        );
+        assert_action(item(view, "Continuous Scroll"), |action| {
+            action.as_any().is::<ToggleContinuousScroll>()
+        });
         assert!(item(view, "Split View").is_checked());
         assert_action(item(view, "Two Pages View"), |action| {
             action.as_any().is::<TwoPagesView>()

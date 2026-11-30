@@ -261,6 +261,9 @@ pub(crate) struct DocumentViewerState {
     cad_layout: Option<(CadOrganisation, usize)>,
     /// Two Pages view's "Cover page alone".
     cover_alone: bool,
+    /// Two Pages view's "Continuous scroll". Off, only the spread holding
+    /// the current page is laid out, as Single Page view lays out one page.
+    two_pages_continuous: bool,
     /// The painted viewport, which sizes the pan margin.
     viewport_size: (f32, f32),
     /// An offset placed before the scrolled content could hold it (GPUI clamps
@@ -398,6 +401,7 @@ impl Default for DocumentViewerState {
             viewport_key: None,
             cad_layout: None,
             cover_alone: false,
+            two_pages_continuous: true,
         }
     }
 }
@@ -449,6 +453,24 @@ impl DocumentViewerState {
         }
         self.cover_alone = cover_alone;
         self.cancel_plan();
+    }
+
+    /// Two Pages view: whether every spread is laid out (on) or only the
+    /// one holding the current page.
+    pub fn configure_two_pages_continuous(&mut self, continuous: bool) {
+        if self.two_pages_continuous == continuous {
+            return;
+        }
+        self.two_pages_continuous = continuous;
+        self.drop_page_fallback();
+        self.cancel_plan();
+    }
+
+    /// Two Pages view with Continuous scroll off, outside CAD View.
+    fn shows_one_spread(&self) -> bool {
+        self.mode == PageViewMode::TwoPages
+            && !self.two_pages_continuous
+            && self.cad_layout.is_none()
     }
 
     pub fn configure_cad(&mut self, layout: Option<(CadOrganisation, usize)>) {
@@ -820,13 +842,25 @@ impl DocumentViewerState {
         {
             return Ok(plan);
         }
-        let pages = match self.mode {
-            PageViewMode::Continuous | PageViewMode::TwoPages => page_sizes
+        let spread = self.shows_one_spread().then(|| {
+            let (row, _) = crate::viewer::two_page_slot(current_page, self.cover_alone);
+            crate::viewer::two_page_row(row, self.cover_alone, page_sizes.len())
+        });
+        let pages = match (self.mode, spread) {
+            // One spread: its page or pages, as a row of their own.
+            (_, Some((first, second))) => std::iter::once(first)
+                .chain(second)
+                .map(|page| {
+                    let (width, height) = page_sizes[page];
+                    PageGeometry::new(page, width, height)
+                })
+                .collect::<Vec<_>>(),
+            (PageViewMode::Continuous | PageViewMode::TwoPages, None) => page_sizes
                 .iter()
                 .enumerate()
                 .map(|(page, (width, height))| PageGeometry::new(page, *width, *height))
                 .collect::<Vec<_>>(),
-            PageViewMode::SinglePage => {
+            (PageViewMode::SinglePage, None) => {
                 let (width, height) = page_sizes[current_page];
                 vec![PageGeometry::new(current_page, width, height)]
             }
@@ -857,10 +891,12 @@ impl DocumentViewerState {
                 },
             )
         } else if self.mode == PageViewMode::TwoPages {
+            // A spread's pages make one row: the first is in the left slot
+            // and a lone page is centred.
             self.planner.plan_with_layout(
                 input,
                 RenderLayout::TwoPages {
-                    cover_alone: self.cover_alone,
+                    cover_alone: self.cover_alone && spread.is_none(),
                 },
             )
         } else {
@@ -1518,6 +1554,21 @@ impl DocumentViewerState {
     /// Single Page turns the page instead.
     pub fn page_continues(&self, page: usize, delta_x: f32, delta_y: f32) -> bool {
         let Some(rect) = self.plan.as_ref().and_then(|plan| {
+            if self.shows_one_spread() {
+                // One spread: the pages laid out are the spread, and it
+                // goes on while any of them does.
+                return plan
+                    .page_layouts
+                    .iter()
+                    .map(|layout| layout.logical_rect)
+                    .reduce(|a, b| {
+                        let left = a.x.min(b.x);
+                        let top = a.y.min(b.y);
+                        let right = (a.x + a.width).max(b.x + b.width);
+                        let bottom = (a.y + a.height).max(b.y + b.height);
+                        crate::viewer::Rect::new(left, top, right - left, bottom - top)
+                    });
+            }
             plan.page_layouts
                 .iter()
                 .find(|layout| layout.page == page)

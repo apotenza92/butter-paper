@@ -125,7 +125,11 @@ coordinates, so they survive layout changes and window margins:
   `log-find W` logs what the bar shows. `page-view W single|continuous|two` sets
   the page view where the toolbar's buttons are not drawn (a narrow window).
   `dispatch W ACTION` sends a menu command, among them `two-pages`,
-  `cover-alone`, `split-view` and `continuous`.
+  `cover-alone`, `continuous-scroll`, `split-view` and `continuous`.
+  `toggle-toolbar-labels` sends View ▸ Show Toolbar Labels.
+  `dispatch W back` and `dispatch W forward` send View ▸ Back and Forward.
+  `shot-now NAME` captures at once, without the settling pauses of `shot`,
+  for a state that lasts a moment, such as a followed link's flash.
   `expect-view W MODE [split-left|split-right]` checks the active
   document's page view (`continuous`, `single`, `two`, `two-cover`) and
   which Split View pane is active (nothing more when Split View is off).

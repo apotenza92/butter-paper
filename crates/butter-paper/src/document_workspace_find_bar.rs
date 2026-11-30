@@ -799,7 +799,7 @@ impl DocumentWorkspace {
 
     /// How far from the top of the view a match must be to show below the
     /// bar: the bar's lower edge, and a gap. The bar sits over the page.
-    fn find_bar_clearance(&self, document_id: DocumentId) -> f32 {
+    pub(super) fn find_bar_clearance(&self, document_id: DocumentId) -> f32 {
         let Some(bounds) = self.find_bar_bounds.get().filter(|_| self.find_bar_open()) else {
             return 0.;
         };

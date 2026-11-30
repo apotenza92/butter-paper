@@ -955,7 +955,14 @@ impl RenderOnce for PropertyInspectorHeader {
             .debug_selector(move || self.id.into())
             .w_full()
             // A bar: 8 + 32 + 8 with the grid's margins, its line inside.
-            .h(crate::layout_metrics::scaled(crate::layout_metrics::BAR))
+            // It is as high as the viewer toolbar beside it: while toolbar
+            // labels show, the label line adds space under the controls.
+            .h(crate::layout_metrics::scaled(
+                crate::toolbar_labels::toolbar_row_height(cx),
+            ))
+            .pb(crate::layout_metrics::scaled(
+                crate::toolbar_labels::toolbar_row_extra(cx),
+            ))
             .flex_shrink_0()
             .relative()
             .items_center()

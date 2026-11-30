@@ -5192,10 +5192,20 @@ fn real_native_shell_text_box_create_type_escape_save_close_and_fresh_reopen(
         .unwrap();
     assert_eq!(escaped.text_boxes.len(), 1);
     assert_eq!(escaped.text_boxes[0].id, created_text_box.id);
-    assert_eq!(
+    // Auto fit to text is on: the box keeps its top-left corner and its
+    // width (a width-only resize sets the narrowest width), and its height
+    // fits the one line left.
+    let (escaped_rect, resized_rect) = (
         escaped.text_boxes[0].layout_rect,
-        resized.text_boxes[0].layout_rect
+        resized.text_boxes[0].layout_rect,
     );
+    assert_eq!(escaped_rect.x, resized_rect.x);
+    assert_eq!(escaped_rect.width, resized_rect.width);
+    assert!(
+        ((escaped_rect.y + escaped_rect.height) - (resized_rect.y + resized_rect.height)).abs()
+            < 0.001
+    );
+    assert!(escaped_rect.height < resized_rect.height);
     assert_eq!(escaped.text_boxes[0].style(), created_text_box.style());
     assert_eq!(escaped.text_boxes[0].content(), "cancelled");
     assert_eq!((escaped.revision, escaped.undo_depth), (4, 4));
@@ -5308,7 +5318,15 @@ fn real_native_shell_text_box_create_type_escape_save_close_and_fresh_reopen(
     assert_eq!(text_box.style().color(), "#2563eb");
     assert_eq!(text_box.style().opacity(), 0.6);
     assert_eq!(text_box.style().alignment(), TextAlignment::Center);
-    assert_eq!(text_box.layout_rect, pre_appearance_text_box.layout_rect);
+    // Auto fit to text: the larger size grows the box down from its
+    // top-left corner.
+    let (styled_rect, plain_rect) = (text_box.layout_rect, pre_appearance_text_box.layout_rect);
+    assert_eq!(styled_rect.x, plain_rect.x);
+    assert!(
+        ((styled_rect.y + styled_rect.height) - (plain_rect.y + plain_rect.height)).abs() < 0.001
+    );
+    assert!(styled_rect.height > plain_rect.height);
+    assert!(styled_rect.width >= plain_rect.width);
     assert_eq!(text_box.content(), pre_appearance_text_box.content());
 
     let mut fresh_app = cx.cx.clone();

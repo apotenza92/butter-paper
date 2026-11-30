@@ -129,6 +129,16 @@ impl ZoomControl {
         self.menu_open
     }
 
+    /// Opens the zoom menu, as a press on the zoom does: for the toolbar
+    /// label under the zoom.
+    pub fn open_menu(&mut self, cx: &mut Context<Self>) {
+        if self.disabled || self.menu_open {
+            return;
+        }
+        self.menu_open = true;
+        cx.notify();
+    }
+
     pub fn reset_activations(&self) -> usize {
         self.reset_activations
     }

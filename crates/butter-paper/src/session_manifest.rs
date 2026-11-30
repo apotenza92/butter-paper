@@ -1038,6 +1038,10 @@ fn encode_restart_view(encoded: &mut String, view: &RestartView) {
     if view.cover_alone() {
         encoded.push_str(",\"coverAlone\":true");
     }
+    // Written only when off: on is the default, and older manifests lack it.
+    if !view.two_pages_continuous() {
+        encoded.push_str(",\"continuousScroll\":false");
+    }
     if view.split_view() {
         encoded.push_str(",\"splitView\":true");
     }
@@ -1309,19 +1313,21 @@ fn decode_restart_view(value: &Value) -> Result<RestartView, SessionManifestErro
     let with_page_views = object.contains_key("pageViews");
     // Optional fields, written only when in use.
     let mut fields = FIELDS.to_vec();
-    for optional in ["pageViews", "coverAlone", "splitView"] {
+    for optional in ["pageViews", "coverAlone", "continuousScroll", "splitView"] {
         if object.contains_key(optional) {
             fields.push(optional);
         }
     }
     require_exact_fields(object.keys().map(String::as_str), &fields)?;
-    let flag = |name: &str| -> Result<bool, SessionManifestError> {
+    let flag_or = |name: &str, missing: bool| -> Result<bool, SessionManifestError> {
         match object.get(name) {
-            None => Ok(false),
+            None => Ok(missing),
             Some(value) => value.as_bool().ok_or_else(invalid_shape),
         }
     };
+    let flag = |name: &str| flag_or(name, false);
     let cover_alone = flag("coverAlone")?;
+    let two_pages_continuous = flag_or("continuousScroll", true)?;
     let split_view = flag("splitView")?;
     let current_page = decode_page_index(object.get("currentPage"))?;
     let mode = match object.get("mode").and_then(Value::as_str) {
@@ -1351,6 +1357,7 @@ fn decode_restart_view(value: &Value) -> Result<RestartView, SessionManifestErro
     let view = RestartView::new(current_page, mode, zoom, scroll_x, scroll_y)
         .with_page_views(page_views)
         .with_cover_alone(cover_alone)
+        .with_two_pages_continuous(two_pages_continuous)
         .with_split_view(split_view);
     if !view.is_finite() {
         return Err(SessionManifestError::Corruption(
@@ -1598,8 +1605,19 @@ mod tests {
         assert!(!encoded.contains("coverAlone") && !encoded.contains("splitView"));
         let value: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decode_restart_view(&value).unwrap(), plain);
+        assert!(!encoded.contains("continuousScroll"), "{encoded}");
+        assert!(decode_restart_view(&value).unwrap().two_pages_continuous());
+
+        // Continuous scroll off is written as false and read back.
+        let one_spread = plain.clone().with_two_pages_continuous(false);
+        let mut encoded = String::new();
+        encode_restart_view(&mut encoded, &one_spread);
+        assert!(encoded.contains("\"continuousScroll\":false"), "{encoded}");
+        let value: Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decode_restart_view(&value).unwrap(), one_spread);
 
         for bad in [
+            r#"{"currentPage":0,"mode":"twoPages","zoom":"fitPage","manualPercent":null,"scrollX":0,"scrollY":0,"continuousScroll":0}"#,
             r#"{"currentPage":0,"mode":"twoPages","zoom":"fitPage","manualPercent":null,"scrollX":0,"scrollY":0,"coverAlone":1}"#,
             r#"{"currentPage":0,"mode":"threePages","zoom":"fitPage","manualPercent":null,"scrollX":0,"scrollY":0}"#,
             r#"{"currentPage":0,"mode":"twoPages","zoom":"fitPage","manualPercent":null,"scrollX":0,"scrollY":0,"splitView":"yes"}"#,

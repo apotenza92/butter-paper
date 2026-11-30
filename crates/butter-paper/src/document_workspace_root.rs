@@ -188,9 +188,39 @@ impl DocumentWorkspace {
             .on_action(cx.listener(|workspace, _: &ToggleCoverPageAlone, _, cx| {
                 workspace.toggle_active_cover_alone(cx);
             }))
+            .on_action(cx.listener(|workspace, _: &ToggleContinuousScroll, _, cx| {
+                workspace.toggle_active_two_pages_continuous(cx);
+            }))
             .on_action(cx.listener(|workspace, _: &ToggleSplitView, _, cx| {
                 workspace.toggle_active_split_view(cx);
             }))
+            .on_action(cx.listener(|workspace, _: &NavigateBack, _, cx| {
+                workspace.navigate_active_history(false, cx);
+            }))
+            .on_action(cx.listener(|workspace, _: &NavigateForward, _, cx| {
+                workspace.navigate_active_history(true, cx);
+            }))
+            // The mouse's Back and Forward buttons, anywhere in the window.
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Back),
+                cx.listener(|workspace, _: &MouseDownEvent, window, cx| {
+                    if crate::overlay_state::press_owned_by_overlay(window, cx) {
+                        return;
+                    }
+                    workspace.navigate_active_history(false, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Forward),
+                cx.listener(|workspace, _: &MouseDownEvent, window, cx| {
+                    if crate::overlay_state::press_owned_by_overlay(window, cx) {
+                        return;
+                    }
+                    workspace.navigate_active_history(true, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .on_action(cx.listener(|workspace, _: &SelectTool, window, cx| {
                 workspace.select_available_annotation_tool(AnnotationTool::Select, window, cx);
             }))

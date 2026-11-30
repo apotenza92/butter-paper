@@ -6304,6 +6304,60 @@ pub(crate) fn appearance_text_block_width_pt(
         .try_fold(0_f64, |widest, width| Some(widest.max(width?)))
 }
 
+/// The width of a Text Box's longest line and the height of its lines, in
+/// points, measured as its saved appearance lays them out. The height uses
+/// the style's line height; a line holding larger rich text is as tall as
+/// its largest size.
+pub(crate) fn text_box_text_extent_pt(annotation: &TextBoxAnnotation) -> (f64, f64) {
+    let style = annotation.style();
+    let line_height = style.line_height_pt();
+    if !annotation.rich_text_runs().is_empty()
+        && let Ok((lines, shaped)) = rich_text_appearance_lines(annotation)
+    {
+        let width = lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| {
+                        unicode_text_width_pt(&shaped[span.shaped_index], span.font_size_pt)
+                    })
+                    .sum::<f64>()
+            })
+            .fold(0., f64::max);
+        let height = lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.font_size_pt * TEXT_APPEARANCE_LINE_HEIGHT_FACTOR)
+                    .fold(line_height, f64::max)
+            })
+            .sum::<f64>();
+        return (width, height);
+    }
+    let content = annotation.content();
+    let font_size = style.font_size_pt();
+    let bold = text_is_bold(style);
+    let width = content
+        .split('\n')
+        .map(|line| {
+            if line.is_empty() {
+                return 0.;
+            }
+            if bold
+                && let Ok(shaped) = unicode_text_line_styled(line, style.font_family(), true, false)
+            {
+                return unicode_text_width_pt(&shaped, font_size);
+            }
+            appearance_text_block_width_pt(line, font_size, style.font_family())
+                .unwrap_or(line.chars().count() as f64 * font_size * 0.6)
+        })
+        .fold(0., f64::max);
+    let line_count = content.split('\n').count().max(1) as f64;
+    (width, line_count * line_height)
+}
+
 /// The width in em of a line of form field text (see [`crate::pdf_forms`]),
 /// or `None` when no bundled font can draw one of its characters. `family`
 /// is a bundled family, or any other name for the standard Helvetica.
@@ -13253,7 +13307,9 @@ fn import_text_box(
         imported = imported.with_rich_text_runs(runs)?;
     }
     imported.locked = annotation_locked(annotation);
-    Ok(imported)
+    // No key stores Auto fit to text: a box that fits its text opens with
+    // it on, and every box keeps its saved size.
+    Ok(imported.with_inferred_auto_fit())
 }
 
 fn import_callout(

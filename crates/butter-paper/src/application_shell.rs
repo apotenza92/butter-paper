@@ -66,6 +66,7 @@ gpui::actions!(
     [
         ToggleApplicationMenuBar,
         ToggleReverseScrollZoom,
+        ToggleToolbarLabels,
         ToggleLockImageProportions,
         OpenDocumentsInNewTab,
         OpenDocumentsInNewWindow,
@@ -140,6 +141,11 @@ pub struct ApplicationShellPreferences {
     /// Appearance. Match System until set.
     #[serde(default)]
     app_appearance: AppAppearance,
+    /// Whether the viewer toolbar shows a label under each control: View ▸
+    /// Show Toolbar Labels. On until turned off, also for a profile from an
+    /// earlier version.
+    #[serde(default = "toolbar_labels_by_default")]
+    toolbar_labels: bool,
 }
 
 /// Application-wide copy of the Zoom speed preference.
@@ -276,6 +282,10 @@ fn locked_by_default() -> bool {
     true
 }
 
+fn toolbar_labels_by_default() -> bool {
+    true
+}
+
 /// Application-wide copy of the Reverse Scroll Zoom preference.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReverseScrollZoom(pub bool);
@@ -314,11 +324,20 @@ impl Default for ApplicationShellPreferences {
             page_turning: PageTurning::Responsive,
             page_appearance: PageAppearance::Original,
             app_appearance: AppAppearance::MatchSystem,
+            toolbar_labels: true,
         }
     }
 }
 
 impl ApplicationShellPreferences {
+    pub fn toolbar_labels(&self) -> bool {
+        self.toolbar_labels
+    }
+
+    pub fn set_toolbar_labels(&mut self, shown: bool) {
+        self.toolbar_labels = shown;
+    }
+
     pub fn menu_bar_visible(&self) -> bool {
         self.menu_bar_visible
     }
@@ -764,6 +783,35 @@ mod tests {
         let text = String::from_utf8(serde_json::to_vec(&coarse).unwrap()).unwrap();
         assert!(text.contains(r#""zoom_speed":"coarse""#), "{text}");
         assert!(text.contains(r#""page_turning":"deliberate""#), "{text}");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// View ▸ Show Toolbar Labels is on for a new profile and for one saved
+    /// before the setting existed, and a change survives a restart.
+    #[test]
+    fn toolbar_labels_are_on_by_default_and_survive_a_save() {
+        assert!(ApplicationShellPreferences::default().toolbar_labels());
+        let saved = br#"{"menu_bar_visible":true,"ui_zoom_level":0,"reverse_scroll_zoom":false}"#;
+        let preferences: ApplicationShellPreferences = serde_json::from_slice(saved).unwrap();
+        assert!(preferences.toolbar_labels());
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "target/test-scratch/toolbar-labels-{}-{}",
+            std::process::id(),
+            TEST_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let store = ApplicationShellPreferencesStore::new(&directory);
+        // Nothing saved yet: a new profile.
+        assert!(store.load().unwrap().toolbar_labels());
+        for shown in [false, true] {
+            let mut preferences = preferences;
+            preferences.set_toolbar_labels(shown);
+            store.save(preferences).unwrap();
+            assert_eq!(store.load().unwrap().toolbar_labels(), shown);
+        }
+        let mut off = preferences;
+        off.set_toolbar_labels(false);
+        let text = String::from_utf8(serde_json::to_vec(&off).unwrap()).unwrap();
+        assert!(text.contains(r#""toolbar_labels":false"#), "{text}");
         let _ = std::fs::remove_dir_all(directory);
     }
 

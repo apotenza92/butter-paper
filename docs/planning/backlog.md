@@ -38,9 +38,6 @@ alone do not establish these behaviours.
   and the current-page outline.
 - The stock dialog X closes on a click and Escape, but not on Enter or
   Space when it has the keyboard.
-- The stock menu runs a disabled item's handler or action on Enter.
-  Local guards stop it for Cover page alone (`page_view_control.rs`,
-  `toggle_active_cover_alone`); the real fix belongs in the gpui-kit fork.
 - The stock colour control: a black swatch has almost no edge on the
   dark theme, and a disabled control does not dim its hex text (the
   Edit PDF formatting bar and Properties).

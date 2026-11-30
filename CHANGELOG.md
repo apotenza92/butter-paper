@@ -4,6 +4,64 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.6.9]
+
+### Toolbar
+
+- The toolbar shows a short label under each control or group, such as
+  Zoom, Fit and Edit PDF. View ▸ Show Toolbar Labels turns them off. The
+  labels are on by default. In the narrowest toolbar the labels are hidden.
+
+### Views
+
+- Two Pages has a new option, "Continuous scroll", in its ▾ menu and in
+  View ▸ Continuous Scroll. It is on by default. Off, Two Pages shows one
+  pair of pages at a time and turns pages by pairs.
+- The narrow toolbar's View menu shows a Mouse wheel submenu under each
+  view. Only the current view's submenu is enabled.
+- In the Two Pages ▾ menu, a disabled "Cover page alone" is indented, so it
+  does not look like a heading.
+- In Split View, each pane keeps its own thumbnail selection. Before, a
+  change of pane cleared the selection.
+- A press on empty space of a page that is not the current page, or on the
+  other Split View pane, only makes it current. It does not also start a
+  selection box.
+
+### Links
+
+- A link to a place in the document shows that place in the view and
+  flashes its line. Before, a link went to the top of the target page, so
+  a reference near the page bottom could stay out of view.
+- View ▸ Back and View ▸ Forward go back and forward between link jumps and
+  page numbers that you type. The mouse side buttons, Cmd+[ and Cmd+] on
+  macOS, and Alt+Left and Alt+Right on Windows and Linux do the same.
+
+### Markups
+
+- New Text Boxes have "Auto fit to text", on by default. The box grows and
+  shrinks to fit its text, font and size. Change it in the properties panel
+  or in the right-click menu. A height resize turns it off.
+- A double-click with the Text Box tool opens a one-line box, ready to type.
+- Snapping works while the pointer moves before the first press of a
+  drawing tool, so the first point snaps too. Cloud, Cloud+, Callout and
+  Text Box now snap like Rectangle.
+- After you place a new Cloud+, a drag on its knee, tip, cloud handles or
+  the edge of its text box moves or resizes it while you type its text.
+  Before, that drag only ended the typing.
+
+### Text
+
+- In Edit PDF, the blank space inside a paragraph's box shows the I-beam. A
+  click there puts the caret at the end of the nearest line. Before, it
+  showed the move pointer.
+- With the Select tool, the blank space inside a paragraph, such as the end
+  of a short line in a table cell, shows the I-beam. A drag from there
+  selects text.
+
+### Fixes
+
+- A menu no longer runs a disabled item when you press Enter on it.
+
 ## [0.6.8]
 
 ### Edit PDF

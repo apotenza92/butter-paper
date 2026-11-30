@@ -476,7 +476,33 @@ impl DocumentWorkspace {
             .ok()
             .flatten()
             .is_some_and(|(id, _)| id == edited);
+        // The editor covers a Callout's or Cloud+'s caption box. A press on
+        // the band just outside the box moves the caption, as it does when
+        // the markup is selected and its text is not edited.
+        let content = editor.input.read(cx).value();
+        let caption = match &editor.target {
+            PendingTextEditorTarget::Callout { id }
+            | PendingTextEditorTarget::ExistingCallout { id } => {
+                annotations.callout(document, id).map(|callout| {
+                    crate::annotation_adapter::callout_fitted_text_box(callout, &content)
+                })
+            }
+            PendingTextEditorTarget::NewCloudPlus { id }
+            | PendingTextEditorTarget::ExistingCloudPlus { id } => {
+                annotations.cloud_plus(document, id).map(|cloud_plus| {
+                    crate::annotation_adapter::cloud_plus_fitted_text_box(cloud_plus, &content)
+                })
+            }
+            _ => None,
+        };
+        let on_caption_band = caption.is_some_and(|rect| {
+            point.x >= rect.x - tolerance
+                && point.x <= rect.x + rect.width + tolerance
+                && point.y >= rect.y - tolerance
+                && point.y <= rect.y + rect.height + tolerance
+        });
         handle
+            || on_caption_band
             || annotations
                 .hover_markup_id(document, interaction.page_index, point, tolerance)
                 .ok()
@@ -501,13 +527,18 @@ impl DocumentWorkspace {
     /// Continuous view: a left press on a page makes it the current page
     /// (page field, thumbnail, Rotate and page scale), with no scroll. It
     /// holds until the view scrolls. Single Page view shows one page, which
-    /// is current already.
-    pub(super) fn pick_current_page_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    /// is current already. Returns whether the press changed the current
+    /// page.
+    pub(super) fn pick_current_page_at(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(interaction) = self.page_interaction_at(position) else {
-            return;
+            return false;
         };
         let Some(session) = self.session(interaction.document_id, cx).cloned() else {
-            return;
+            return false;
         };
         let picked = session.update(cx, |session, cx| {
             if !session.view_state.mode().scrolls()
@@ -535,6 +566,29 @@ impl DocumentWorkspace {
             self.sync_active_viewer_toolbar(cx);
             cx.notify();
         }
+        picked
+    }
+
+    /// Whether a Select press at `point` only makes its page current: the
+    /// press just changed the current page (`page_picked`) and lands on
+    /// empty space of it. A markup, link, form field or text there acts as
+    /// it does on the current page, so no modifier, Edit PDF or armed box
+    /// is involved. Such a press starts no selection box or lasso.
+    pub(super) fn press_only_picks_page(
+        &self,
+        page_picked: bool,
+        interaction: &PageInteraction,
+        point: PdfPoint,
+        modifiers: Modifiers,
+        box_armed: bool,
+        cx: &App,
+    ) -> bool {
+        page_picked
+            && !box_armed
+            && !(modifiers.shift || modifiers.alt || modifiers.secondary())
+            && self.annotation_tool(interaction.document_id, cx) == Some(AnnotationTool::Select)
+            && !self.editing_content(interaction.document_id, cx)
+            && !self.markup_under_point(interaction, point, cx)
     }
 
     /// The click count a press acts on: a click of a sequence that began by

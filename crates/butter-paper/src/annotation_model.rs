@@ -2496,6 +2496,17 @@ impl TextBoxStyle {
         })
     }
 
+    /// This style with `previous`'s margin and line spacing, the line
+    /// height scaled to this style's font size. A properties panel rebuilds a
+    /// style from its fields with this, so a new colour or size keeps them.
+    pub fn with_layout_of(mut self, previous: &TextBoxStyle) -> Self {
+        self.inset_pt = previous.inset_pt;
+        self.line_height_pt = previous.line_height_pt.map(|line_height| {
+            canonical_float(line_height * self.font_size_pt / previous.font_size_pt)
+        });
+        self
+    }
+
     pub fn with_layout_metrics(
         mut self,
         line_height_pt: f64,
@@ -2680,7 +2691,20 @@ pub struct TextBoxAnnotation {
     rich_text_runs: Vec<TextBoxRichTextRun>,
     rotation_degrees: f64,
     pub locked: bool,
+    /// Auto fit to text: each change of the text or its style fits the box
+    /// to the text (`fitted_rect`). No PDF key stores it; an opened box has it
+    /// on when it already fits its text (`with_inferred_auto_fit`).
+    #[serde(default)]
+    auto_fit: bool,
+    /// The narrowest the box gets while it fits its text: the width it was
+    /// drawn with or set to by a side handle. 0 fits the text alone.
+    #[serde(default)]
+    fit_min_width_pt: f64,
 }
+
+/// How far a stored box can be from its fitted size and still count as
+/// fitted when it is opened.
+const TEXT_BOX_FIT_TOLERANCE_PT: f64 = 0.5;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -3395,7 +3419,96 @@ impl TextBoxAnnotation {
             rich_text_runs: Vec::new(),
             rotation_degrees: 0.,
             locked: false,
+            auto_fit: false,
+            fit_min_width_pt: 0.,
         })
+    }
+
+    /// Whether the box fits itself to its text.
+    pub fn auto_fit(&self) -> bool {
+        self.auto_fit
+    }
+
+    /// The narrowest the box gets while it fits its text.
+    pub fn fit_min_width_pt(&self) -> f64 {
+        self.fit_min_width_pt
+    }
+
+    /// Sets Auto fit to text, with the narrowest width it keeps. The box
+    /// keeps its size until the next fit (`refit`).
+    pub fn with_auto_fit(mut self, auto_fit: bool, min_width_pt: f64) -> Self {
+        self.auto_fit = auto_fit;
+        self.fit_min_width_pt = if min_width_pt.is_finite() {
+            canonical_float(min_width_pt.max(0.))
+        } else {
+            0.
+        };
+        self
+    }
+
+    /// The box fitted to its text: as wide as its longest line (and at least
+    /// `fit_min_width_pt`), as tall as its lines, with its top-left corner
+    /// kept. The text measures as the saved appearance measures it.
+    pub fn fitted_rect(&self) -> PdfRect {
+        let (text_width, text_height) = crate::pdf_engine::text_box_text_extent_pt(self);
+        let inset = self.style.inset_pt();
+        // A little slack keeps the last glyph clear of the edge when the
+        // canvas font measures slightly wider than the saved appearance.
+        let width = canonical_float(
+            (text_width + inset * 2. + 2.)
+                .max(self.fit_min_width_pt)
+                .max(1.),
+        );
+        let height = canonical_float((text_height + inset * 2.).max(1.));
+        let top = self.layout_rect.y + self.layout_rect.height;
+        PdfRect {
+            x: self.layout_rect.x,
+            y: canonical_float(top - height),
+            width,
+            height,
+        }
+    }
+
+    /// The box as it will be with `content` typed into it.
+    pub fn fitted_rect_for_content(&self, content: &str) -> PdfRect {
+        if !self.auto_fit || content == self.content {
+            return self.layout_rect;
+        }
+        let mut typed = self.clone();
+        typed.content = content.to_owned();
+        typed.rich_text_runs.clear();
+        typed.fitted_rect()
+    }
+
+    /// Fits the box to its text when Auto fit to text is on.
+    fn refit(&mut self) {
+        if self.auto_fit {
+            self.layout_rect = self.fitted_rect();
+        }
+    }
+
+    /// Auto fit to text for a box opened from a PDF, which stores no such
+    /// setting: on when the box is as tall as its lines and wide enough for
+    /// them, so its size does not change when it opens. A box wider than its
+    /// text keeps that width as its narrowest.
+    pub fn with_inferred_auto_fit(mut self) -> Self {
+        let mut probe = self.clone().with_auto_fit(true, 0.);
+        let fitted = probe.fitted_rect();
+        probe.layout_rect = fitted;
+        let fits_height =
+            (self.layout_rect.height - fitted.height).abs() <= TEXT_BOX_FIT_TOLERANCE_PT;
+        let fits_width = self.layout_rect.width >= fitted.width - TEXT_BOX_FIT_TOLERANCE_PT;
+        if fits_height && fits_width {
+            let min_width = if self.layout_rect.width - fitted.width > TEXT_BOX_FIT_TOLERANCE_PT {
+                self.layout_rect.width
+            } else {
+                0.
+            };
+            self = self.with_auto_fit(true, min_width);
+        } else {
+            self = self.with_auto_fit(false, 0.);
+        }
+        self
     }
 
     pub fn with_rich_text_runs(
@@ -5263,7 +5376,8 @@ impl Annotation {
                     source.style.clone(),
                 )?
                 .with_rich_text_runs(source.rich_text_runs.clone())?
-                .with_rotation_degrees(source.rotation_degrees)?;
+                .with_rotation_degrees(source.rotation_degrees)?
+                .with_auto_fit(source.auto_fit, source.fit_min_width_pt);
                 copy.locked = source.locked;
                 Self::TextBox(copy)
             }
@@ -5365,6 +5479,9 @@ pub enum AnnotationEdit {
     SetTextBoxLayoutRect(PdfRect),
     SetTextBoxRotation(f64),
     SetTextBoxStyle(TextBoxStyle),
+    /// Turns Auto fit to text on (fitting the box to its text at once) or
+    /// off (keeping its size).
+    SetTextBoxAutoFit(bool),
     SetDimensionEndpoint {
         endpoint: LineEndpoint,
         point: PdfPoint,
@@ -12213,6 +12330,7 @@ impl AnnotationDocument {
                         .expect("a validated text box edit must retain its target");
                     annotation.content = content;
                     annotation.rich_text_runs.clear();
+                    annotation.refit();
                 });
                 Ok((AnnotationKind::TextBox, true))
             }
@@ -12227,13 +12345,40 @@ impl AnnotationDocument {
                 }
                 let id = id.clone();
                 self.commit_state_change(move |state| {
-                    state
+                    let annotation = state
                         .text_boxes
                         .iter_mut()
                         .find(|annotation| annotation.id == id)
-                        .expect("a validated text layout edit must retain its target")
-                        .layout_rect = layout_rect;
+                        .expect("a validated text layout edit must retain its target");
+                    // A move keeps Auto fit to text. A new height is the
+                    // user's own and turns it off; a new width alone keeps it
+                    // on, as the narrowest the box gets.
+                    let current = annotation.layout_rect;
+                    let new_height = (layout_rect.height - current.height).abs() > 1e-6;
+                    let new_width = (layout_rect.width - current.width).abs() > 1e-6;
+                    annotation.layout_rect = layout_rect;
+                    if annotation.auto_fit {
+                        if new_height {
+                            annotation.auto_fit = false;
+                            annotation.fit_min_width_pt = 0.;
+                        } else if new_width {
+                            annotation.fit_min_width_pt = canonical_float(layout_rect.width);
+                            annotation.refit();
+                        }
+                    }
                 });
+                Ok((AnnotationKind::TextBox, true))
+            }
+            AnnotationEdit::SetTextBoxAutoFit(auto_fit) => {
+                let annotation = self.text_box(id).ok_or(AnnotationError::NoSelection)?;
+                if annotation.locked {
+                    return Err(AnnotationError::LockedMarkup(id.clone()));
+                }
+                if annotation.auto_fit == auto_fit {
+                    return Ok((AnnotationKind::TextBox, false));
+                }
+                let ids = [id.clone()];
+                self.commit_text_boxes_auto_fit(&ids, auto_fit);
                 Ok((AnnotationKind::TextBox, true))
             }
             AnnotationEdit::SetTextBoxRotation(rotation_degrees) => {
@@ -12267,12 +12412,13 @@ impl AnnotationDocument {
                 }
                 let id = id.clone();
                 self.commit_state_change(move |state| {
-                    state
+                    let annotation = state
                         .text_boxes
                         .iter_mut()
                         .find(|annotation| annotation.id == id)
-                        .expect("a validated text style edit must retain its target")
-                        .style = style;
+                        .expect("a validated text style edit must retain its target");
+                    annotation.style = style;
+                    annotation.refit();
                 });
                 Ok((AnnotationKind::TextBox, true))
             }
@@ -13949,6 +14095,47 @@ impl AnnotationDocument {
 
     fn commit_document_change(&mut self, mutate: impl FnOnce(&mut Vec<RectangleAnnotation>)) {
         self.commit_state_change(|state| mutate(&mut state.rectangles));
+    }
+
+    /// Sets Auto fit to text on the unlocked Text Boxes among `ids`, as one
+    /// undoable change that also fits the boxes turned on. Returns whether
+    /// anything changed.
+    pub fn set_text_boxes_auto_fit(
+        &mut self,
+        ids: &[MarkupId],
+        auto_fit: bool,
+    ) -> Result<bool, AnnotationError> {
+        self.require_no_gesture()?;
+        let targets = ids
+            .iter()
+            .filter(|id| {
+                self.text_box(id)
+                    .is_some_and(|text_box| !text_box.locked && text_box.auto_fit != auto_fit)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if targets.is_empty() {
+            return Ok(false);
+        }
+        self.commit_text_boxes_auto_fit(&targets, auto_fit);
+        Ok(true)
+    }
+
+    fn commit_text_boxes_auto_fit(&mut self, ids: &[MarkupId], auto_fit: bool) {
+        let ids = ids.to_vec();
+        self.commit_state_change(move |state| {
+            for annotation in state
+                .text_boxes
+                .iter_mut()
+                .filter(|annotation| ids.contains(&annotation.id))
+            {
+                // Turned on, the box fits its text alone; turned off, it
+                // keeps its size.
+                annotation.auto_fit = auto_fit;
+                annotation.fit_min_width_pt = 0.;
+                annotation.refit();
+            }
+        });
     }
 
     fn commit_state_change(&mut self, mutate: impl FnOnce(&mut DocumentState)) {
@@ -20755,6 +20942,267 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("rich_text_runs");
         let legacy: TextBoxAnnotation = serde_json::from_value(legacy).unwrap();
         assert!(legacy.rich_text_runs().is_empty());
+    }
+
+    /// A Text Box style with Revu's 3 pt margin, as the Text Box tool makes.
+    fn margin_style(size: f64) -> TextBoxStyle {
+        TextBoxStyle::new("Helvetica", size, "#ff0000", 1.)
+            .unwrap()
+            .with_layout_metrics(size * 1.15, 3.)
+            .unwrap()
+    }
+
+    fn auto_fit_document(auto_fit: bool) -> (AnnotationDocument, MarkupId) {
+        let text_id = id("fit:box");
+        let text = TextBoxAnnotation::new(
+            text_id.clone(),
+            0,
+            PdfRect::new(100., 500., 40., 19.8).unwrap(),
+            "Hi",
+            margin_style(12.),
+        )
+        .unwrap()
+        .with_auto_fit(auto_fit, 0.);
+        let mut document = AnnotationDocument::default();
+        document
+            .load_imported_annotations(vec![Annotation::TextBox(text)], Vec::new())
+            .unwrap();
+        (document, text_id)
+    }
+
+    fn top(rect: PdfRect) -> f64 {
+        rect.y + rect.height
+    }
+
+    #[test]
+    fn an_auto_fit_text_box_follows_its_text_and_style_from_its_top_left_corner() {
+        let (mut document, text_id) = auto_fit_document(true);
+        let start = document.text_boxes()[0].layout_rect;
+        let edit = |document: &mut AnnotationDocument, edit| {
+            document.edit_annotation(&text_id, edit).unwrap();
+            document.text_boxes()[0].layout_rect
+        };
+
+        // A long line widens the box; the height stays one line.
+        let long = edit(
+            &mut document,
+            AnnotationEdit::SetTextBoxContent("A much longer line of text".into()),
+        );
+        assert!(long.width > start.width + 50., "{long:?}");
+        assert!((long.height - 19.8).abs() < 1e-6, "{long:?}");
+        assert_eq!((long.x, top(long)), (start.x, top(start)));
+        let (text_width, _) = crate::pdf_engine::text_box_text_extent_pt(&document.text_boxes()[0]);
+        assert!((long.width - (text_width + 6. + 2.)).abs() < 1e-6);
+
+        // A new line grows the box downwards by one line.
+        let two_lines = edit(
+            &mut document,
+            AnnotationEdit::SetTextBoxContent("A much longer line of text\nand more".into()),
+        );
+        assert!((two_lines.height - (2. * 13.8 + 6.)).abs() < 1e-6);
+        assert!((two_lines.width - long.width).abs() < 1e-6);
+        assert_eq!(top(two_lines), top(start));
+
+        // Deleting text shrinks it again, with no blank space left.
+        let short = edit(
+            &mut document,
+            AnnotationEdit::SetTextBoxContent("Hi".into()),
+        );
+        assert!(short.width < long.width && (short.height - 19.8).abs() < 1e-6);
+        assert_eq!(top(short), top(start));
+
+        // A larger font refits both sides.
+        let larger = edit(
+            &mut document,
+            AnnotationEdit::SetTextBoxStyle(margin_style(24.)),
+        );
+        assert!((larger.height - (24. * 1.15 + 6.)).abs() < 1e-6);
+        assert!(larger.width > short.width * 1.5);
+        assert_eq!(top(larger), top(start));
+
+        // Each change is one undo step with its fit.
+        assert!(document.undo().unwrap());
+        assert_eq!(document.text_boxes()[0].layout_rect, short);
+    }
+
+    #[test]
+    fn a_rebuilt_text_box_style_keeps_its_margin_and_line_spacing() {
+        let tool = margin_style(12.);
+        let larger = TextBoxStyle::new("Helvetica", 24., "#000000", 1.)
+            .unwrap()
+            .with_layout_of(&tool);
+        assert_eq!(larger.inset_pt(), 3.);
+        assert!((larger.line_height_pt() - 27.6).abs() < 1e-9);
+        let plain = TextBoxStyle::new("Helvetica", 12., "#000000", 1.).unwrap();
+        let rebuilt = TextBoxStyle::new("Helvetica", 20., "#000000", 1.)
+            .unwrap()
+            .with_layout_of(&plain);
+        assert_eq!(rebuilt.inset_pt(), 0.);
+        assert!((rebuilt.line_height_pt() - 23.).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_text_box_without_auto_fit_keeps_its_size() {
+        let (mut document, text_id) = auto_fit_document(false);
+        let start = document.text_boxes()[0].layout_rect;
+        document
+            .edit_annotation(
+                &text_id,
+                AnnotationEdit::SetTextBoxContent("A much longer line\nof text".into()),
+            )
+            .unwrap();
+        document
+            .edit_annotation(&text_id, AnnotationEdit::SetTextBoxStyle(margin_style(30.)))
+            .unwrap();
+        assert_eq!(document.text_boxes()[0].layout_rect, start);
+        assert!(!document.text_boxes()[0].auto_fit());
+    }
+
+    #[test]
+    fn a_new_height_turns_auto_fit_off_and_a_new_width_sets_its_narrowest() {
+        let (mut document, text_id) = auto_fit_document(true);
+        let start = document.text_boxes()[0].layout_rect;
+        // A move keeps it on.
+        document
+            .edit_annotation(
+                &text_id,
+                AnnotationEdit::SetTextBoxLayoutRect(
+                    PdfRect::new(start.x + 10., start.y - 5., start.width, start.height).unwrap(),
+                ),
+            )
+            .unwrap();
+        assert!(document.text_boxes()[0].auto_fit());
+        // A side handle: the width is the user's, the height still fits.
+        document
+            .edit_annotation(
+                &text_id,
+                AnnotationEdit::SetTextBoxLayoutRect(
+                    PdfRect::new(start.x + 10., start.y - 5., 150., start.height).unwrap(),
+                ),
+            )
+            .unwrap();
+        let widened = &document.text_boxes()[0];
+        assert!(widened.auto_fit());
+        assert_eq!(widened.fit_min_width_pt(), 150.);
+        assert_eq!(widened.layout_rect.width, 150.);
+        document
+            .edit_annotation(
+                &text_id,
+                AnnotationEdit::SetTextBoxContent("Hi\nthere".into()),
+            )
+            .unwrap();
+        let rect = document.text_boxes()[0].layout_rect;
+        assert_eq!(rect.width, 150., "the set width stays as the narrowest");
+        assert!((rect.height - (2. * 13.8 + 6.)).abs() < 1e-6);
+        // A corner or top handle sets the height: Auto fit turns off.
+        let tall = PdfRect::new(rect.x, rect.y - 40., 150., rect.height + 40.).unwrap();
+        document
+            .edit_annotation(&text_id, AnnotationEdit::SetTextBoxLayoutRect(tall))
+            .unwrap();
+        assert!(!document.text_boxes()[0].auto_fit());
+        assert_eq!(document.text_boxes()[0].layout_rect, tall);
+        // Undo brings back the box with Auto fit on.
+        assert!(document.undo().unwrap());
+        assert!(document.text_boxes()[0].auto_fit());
+    }
+
+    #[test]
+    fn auto_fit_toggles_for_many_boxes_in_one_undo_step_and_fits_them() {
+        let style = margin_style(12.);
+        let boxes = ["fit:a", "fit:b", "fit:locked"].map(|name| {
+            let mut text = TextBoxAnnotation::new(
+                id(name),
+                0,
+                PdfRect::new(50., 400., 200., 80.).unwrap(),
+                "Two\nlines",
+                style.clone(),
+            )
+            .unwrap();
+            text.locked = name == "fit:locked";
+            Annotation::TextBox(text)
+        });
+        let mut document = AnnotationDocument::default();
+        document
+            .load_imported_annotations(boxes.to_vec(), Vec::new())
+            .unwrap();
+        let ids = [id("fit:a"), id("fit:b"), id("fit:locked")];
+        let before = document.text_boxes().to_vec();
+        assert!(document.set_text_boxes_auto_fit(&ids, true).unwrap());
+        for text in &document.text_boxes()[..2] {
+            assert!(text.auto_fit());
+            assert!((text.layout_rect.height - (2. * 13.8 + 6.)).abs() < 1e-6);
+            assert!(text.layout_rect.width < 60.);
+            assert_eq!(top(text.layout_rect), 480.);
+        }
+        assert!(
+            !document.text_boxes()[2].auto_fit(),
+            "a locked box is left alone"
+        );
+        assert_eq!(document.text_boxes()[2].layout_rect, before[2].layout_rect);
+        assert!(!document.set_text_boxes_auto_fit(&ids, true).unwrap());
+        // Off keeps the fitted size.
+        let fitted = document.text_boxes()[0].layout_rect;
+        assert!(document.set_text_boxes_auto_fit(&ids[..1], false).unwrap());
+        assert_eq!(document.text_boxes()[0].layout_rect, fitted);
+        assert!(document.undo().unwrap());
+        assert!(document.undo().unwrap());
+        assert_eq!(
+            document.text_boxes(),
+            before.as_slice(),
+            "one step for all of them"
+        );
+        assert!(document.redo().unwrap());
+        assert!(document.text_boxes()[0].auto_fit() && document.text_boxes()[1].auto_fit());
+    }
+
+    #[test]
+    fn an_opened_text_box_has_auto_fit_only_when_it_fits_its_text() {
+        let style = margin_style(12.);
+        let fitted = TextBoxAnnotation::new(
+            id("fit:open"),
+            0,
+            PdfRect::new(10., 10., 10., 10.).unwrap(),
+            "Fitted text",
+            style.clone(),
+        )
+        .unwrap()
+        .with_auto_fit(true, 0.);
+        let rect = fitted.fitted_rect();
+        let opened = |rect: PdfRect| {
+            TextBoxAnnotation::new(id("fit:open"), 0, rect, "Fitted text", style.clone())
+                .unwrap()
+                .with_inferred_auto_fit()
+        };
+        let exact = opened(rect);
+        assert!(exact.auto_fit());
+        assert_eq!(exact.fit_min_width_pt(), 0.);
+        assert_eq!(exact.layout_rect, rect, "opening never resizes the box");
+        let wide = opened(PdfRect {
+            width: rect.width + 40.,
+            ..rect
+        });
+        assert!(wide.auto_fit());
+        assert!((wide.fit_min_width_pt() - (rect.width + 40.)).abs() < 1e-9);
+        assert!(
+            !opened(PdfRect {
+                height: rect.height + 20.,
+                ..rect
+            })
+            .auto_fit()
+        );
+        assert!(
+            !opened(PdfRect {
+                width: rect.width - 10.,
+                ..rect
+            })
+            .auto_fit()
+        );
+        // Recovery data written before the setting existed reads it as off.
+        let mut legacy = serde_json::to_value(&exact).unwrap();
+        legacy.as_object_mut().unwrap().remove("auto_fit");
+        legacy.as_object_mut().unwrap().remove("fit_min_width_pt");
+        let legacy: TextBoxAnnotation = serde_json::from_value(legacy).unwrap();
+        assert!(!legacy.auto_fit());
     }
 
     #[test]

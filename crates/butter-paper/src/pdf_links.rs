@@ -2,7 +2,10 @@
 //! can follow it.
 //!
 //! Butter Paper follows web and mail links and links to the document's own
-//! pages. It does not run JavaScript, launch files or open other documents.
+//! pages. A link into the document keeps the place on the page that its
+//! destination gives (`/XYZ`, `/FitH`, `/FitV`, `/FitR` and their bounding-box
+//! forms), so the view can show that place, not only the page. It does not
+//! run JavaScript, launch files or open other documents.
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::collections::{BTreeMap, HashMap};
@@ -32,8 +35,33 @@ pub struct PdfLink {
 pub enum LinkTarget {
     /// A web or mail address the system opens.
     Uri(String),
-    /// A file page of this document.
+    /// A file page of this document, shown from its top: the destination
+    /// gives no place on the page (`/Fit`, `/FitB`, or no coordinates).
     Page(u32),
+    /// A place on a file page of this document.
+    Place(PagePlace),
+}
+
+/// A place on a file page that a destination shows. Each edge is in page
+/// user space (y up); the destination can leave either one unset.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PagePlace {
+    pub page: u32,
+    /// The left edge of the place.
+    pub left: Option<f64>,
+    /// The top edge of the place.
+    pub top: Option<f64>,
+}
+
+impl LinkTarget {
+    /// The file page a link into the document goes to.
+    pub fn file_page(&self) -> Option<u32> {
+        match self {
+            Self::Uri(_) => None,
+            Self::Page(page) => Some(*page),
+            Self::Place(place) => Some(place.page),
+        }
+    }
 }
 
 impl LinkLayer {
@@ -251,7 +279,7 @@ impl Resolver<'_> {
             return self.action_target(action, 0);
         }
         let destination = annotation.get(b"Dest").ok()?;
-        self.destination_page(destination, 0).map(LinkTarget::Page)
+        self.destination(destination, 0).map(page_target)
     }
 
     fn action_target(&self, action: &Object, depth: usize) -> Option<LinkTarget> {
@@ -271,8 +299,8 @@ impl Resolver<'_> {
             b"GoTo" => action
                 .get(b"D")
                 .ok()
-                .and_then(|destination| self.destination_page(destination, depth + 1))
-                .map(LinkTarget::Page),
+                .and_then(|destination| self.destination(destination, depth + 1))
+                .map(page_target),
             _ => None,
         };
         // An action this viewer cannot perform may chain to one it can.
@@ -287,25 +315,29 @@ impl Resolver<'_> {
         })
     }
 
-    /// The file page an explicit or named destination shows.
-    fn destination_page(&self, destination: &Object, depth: usize) -> Option<u32> {
+    /// The file page and place that an explicit or named destination shows.
+    fn destination(&self, destination: &Object, depth: usize) -> Option<PagePlace> {
         if depth > MAX_DEPTH {
             return None;
         }
         match resolve(self.document, destination) {
-            Object::Array(array) => match array.first()? {
-                Object::Reference(id) => self.page_numbers.get(id).copied(),
-                // Destinations into other documents (`GoToR`) number their
-                // pages; in this document's own links that is non-standard
-                // but common.
-                Object::Integer(page) => u32::try_from(*page)
-                    .ok()
-                    .filter(|page| (*page as usize) < self.page_numbers.len()),
-                _ => None,
-            },
+            Object::Array(array) => {
+                let page = match array.first()? {
+                    Object::Reference(id) => self.page_numbers.get(id).copied(),
+                    // Destinations into other documents (`GoToR`) number their
+                    // pages; in this document's own links that is non-standard
+                    // but common.
+                    Object::Integer(page) => u32::try_from(*page)
+                        .ok()
+                        .filter(|page| (*page as usize) < self.page_numbers.len()),
+                    _ => None,
+                }?;
+                let (left, top) = self.destination_edges(array);
+                Some(PagePlace { page, left, top })
+            }
             // A destination dictionary keeps the array in `/D`.
             Object::Dictionary(dictionary) => {
-                self.destination_page(dictionary.get(b"D").ok()?, depth + 1)
+                self.destination(dictionary.get(b"D").ok()?, depth + 1)
             }
             named @ (Object::String(..) | Object::Name(_)) => {
                 let name = match named {
@@ -322,10 +354,42 @@ impl Resolver<'_> {
                         .then_some(*value)
                     })
                 })?;
-                self.destination_page(destination, depth + 1)
+                self.destination(destination, depth + 1)
             }
             _ => None,
         }
+    }
+
+    /// The left and top edges an explicit destination array gives, by its
+    /// fit type (PDF 32000-1 12.3.2.2). A `null` or missing value is unset.
+    fn destination_edges(&self, array: &[Object]) -> (Option<f64>, Option<f64>) {
+        let value = |index: usize| {
+            array
+                .get(index)
+                .and_then(|value| number(self.document, value))
+                .filter(|value| value.is_finite())
+        };
+        let fit = array
+            .get(1)
+            .map(|fit| resolve(self.document, fit))
+            .and_then(|fit| fit.as_name().ok());
+        match fit {
+            Some(b"XYZ") => (value(2), value(3)),
+            Some(b"FitH" | b"FitBH") => (None, value(2)),
+            Some(b"FitV" | b"FitBV") => (value(2), None),
+            // `/FitR left bottom right top`.
+            Some(b"FitR") => (value(2), value(5)),
+            _ => (None, None),
+        }
+    }
+}
+
+/// A destination with no place on its page goes to the page.
+fn page_target(place: PagePlace) -> LinkTarget {
+    if place.left.is_none() && place.top.is_none() {
+        LinkTarget::Page(place.page)
+    } else {
+        LinkTarget::Place(place)
     }
 }
 
@@ -455,6 +519,137 @@ mod tests {
             ]
         );
         assert_eq!(layer.links[0].rect, [62., 532., 92., 547.]);
+    }
+
+    #[test]
+    fn keeps_the_place_a_destination_gives_on_its_page() {
+        let mut document = document_with_links(Vec::new());
+        let pages = document.get_pages();
+        let second = pages[&2];
+        let destination = |fit: &str, values: Vec<Object>| {
+            let mut array = vec![Object::from(second), Object::Name(fit.as_bytes().to_vec())];
+            array.extend(values);
+            Object::Array(array)
+        };
+        let links = vec![
+            (
+                destination("XYZ", vec![72.into(), 96.5.into(), Object::Null]),
+                LinkTarget::Place(PagePlace {
+                    page: 1,
+                    left: Some(72.),
+                    top: Some(96.5),
+                }),
+            ),
+            (
+                destination("XYZ", vec![Object::Null, 120.into(), 0.into()]),
+                LinkTarget::Place(PagePlace {
+                    page: 1,
+                    left: None,
+                    top: Some(120.),
+                }),
+            ),
+            (
+                destination("XYZ", vec![Object::Null, Object::Null, Object::Null]),
+                LinkTarget::Page(1),
+            ),
+            (
+                destination("FitH", vec![40.into()]),
+                LinkTarget::Place(PagePlace {
+                    page: 1,
+                    left: None,
+                    top: Some(40.),
+                }),
+            ),
+            (
+                destination("FitBV", vec![30.into()]),
+                LinkTarget::Place(PagePlace {
+                    page: 1,
+                    left: Some(30.),
+                    top: None,
+                }),
+            ),
+            (
+                destination("FitR", vec![10.into(), 20.into(), 300.into(), 400.into()]),
+                LinkTarget::Place(PagePlace {
+                    page: 1,
+                    left: Some(10.),
+                    top: Some(400.),
+                }),
+            ),
+            (destination("Fit", Vec::new()), LinkTarget::Page(1)),
+        ];
+        let annots: Vec<Object> = links
+            .iter()
+            .enumerate()
+            .map(|(index, (destination, _))| {
+                let y = 10. + index as f64 * 30.;
+                document
+                    .add_object(link(
+                        [10., y, 50., y + 20.],
+                        dictionary! { "Dest" => destination.clone() },
+                    ))
+                    .into()
+            })
+            .collect();
+        let first = pages[&1];
+        document
+            .get_dictionary_mut(first)
+            .unwrap()
+            .set("Annots", annots);
+        let layer = extract_link_layer(&document);
+        assert_eq!(
+            layer
+                .links
+                .iter()
+                .map(|link| link.target.clone())
+                .collect::<Vec<_>>(),
+            links
+                .into_iter()
+                .map(|(_, target)| target)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_named_destination_keeps_its_place() {
+        let mut document = document_with_links(Vec::new());
+        let pages = document.get_pages();
+        let second = pages[&2];
+        let catalog_id = document
+            .trailer
+            .get(b"Root")
+            .unwrap()
+            .as_reference()
+            .unwrap();
+        let dests = document.add_object(dictionary! {
+            "references" => dictionary! {
+                "D" => vec![second.into(), "XYZ".into(), 56.into(), 88.into(), Object::Null],
+            },
+        });
+        document
+            .get_dictionary_mut(catalog_id)
+            .unwrap()
+            .set("Dests", dests);
+        let annot = document.add_object(link(
+            [10., 10., 50., 30.],
+            dictionary! {
+                "A" => dictionary! { "S" => "GoTo", "D" => Object::Name(b"references".to_vec()) },
+            },
+        ));
+        document
+            .get_dictionary_mut(pages[&1])
+            .unwrap()
+            .set("Annots", vec![Object::from(annot)]);
+        let layer = extract_link_layer(&document);
+        assert_eq!(
+            layer.links[0].target,
+            LinkTarget::Place(PagePlace {
+                page: 1,
+                left: Some(56.),
+                top: Some(88.),
+            })
+        );
+        assert_eq!(layer.links[0].target.file_page(), Some(1));
     }
 
     #[test]

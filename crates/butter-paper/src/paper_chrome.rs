@@ -61,6 +61,11 @@ pub struct PaperChrome {
     pub search_current_edge: u32,
     /// The outline round a markup that matches, which has no fill.
     pub search_outline: u32,
+    /// The band that flashes at a followed link's destination, and how much
+    /// of its fill shows over the paper, in percent. Its outline is the
+    /// same colour at full strength.
+    pub link_target: u32,
+    pub link_target_percent: u8,
 }
 
 impl PaperChrome {
@@ -86,6 +91,8 @@ impl PaperChrome {
         search_current_percent: 70,
         search_current_edge: 0xb45309,
         search_outline: 0xa16207,
+        link_target: 0x2563eb,
+        link_target_percent: 22,
     };
 
     /// The colours on dark paper (`#1E1E1E`): lighter variants with 3:1 or
@@ -115,6 +122,8 @@ impl PaperChrome {
         search_current_percent: 40,
         search_current_edge: 0xfef08a,
         search_outline: 0xeab308,
+        link_target: 0x60a5fa,
+        link_target_percent: 30,
     };
 
     pub const fn of(paper: PaperAppearance) -> &'static Self {

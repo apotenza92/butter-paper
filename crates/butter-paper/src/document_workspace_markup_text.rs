@@ -374,9 +374,10 @@ impl DocumentWorkspace {
             PendingTextEditorTarget::NewTextBox { rect, style, .. } => (None, *rect, style.clone()),
             PendingTextEditorTarget::ExistingTextBox { id } => {
                 let text_box = self.inline_existing_text_box(editor.document_id, id, cx)?;
+                // With Auto fit to text on, the box follows the text typed.
                 (
                     Some(id.clone()),
-                    text_box.layout_rect,
+                    text_box.fitted_rect_for_content(content),
                     text_box.style().clone(),
                 )
             }

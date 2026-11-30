@@ -17,9 +17,10 @@ use butter_paper::document_workspace::{
     NativeDocumentOpener, NativeDocumentResource, NavigateEnd, NavigateNextPage,
     NavigatePreviousPage, OpenDocumentRequest, OpenedNativeDocument, RasterSurface,
     RotatePageRight, SPLIT_ACTIVE_RING_ID, SPLIT_DIVIDER_ID, SPLIT_OTHER_VIEWPORT_ID,
-    SPLIT_PANE_LEFT_ID, SPLIT_PANE_RIGHT_ID, ThumbnailSurface, ToggleCoverPageAlone, ToggleEditPdf,
-    ToggleSplitView, TwoPagesView, ZoomIn, document_edit_pdf_overlay_id, document_thumbnail_id,
-    document_viewer_page_id, init_document_workspace_actions,
+    SPLIT_PANE_LEFT_ID, SPLIT_PANE_RIGHT_ID, ThumbnailSurface, ToggleContinuousScroll,
+    ToggleCoverPageAlone, ToggleEditPdf, ToggleSplitView, TwoPagesView, ZoomIn,
+    document_edit_pdf_overlay_id, document_thumbnail_id, document_viewer_page_id,
+    init_document_workspace_actions,
 };
 use butter_paper::native_document_view_state::ViewerZoomPreset;
 use butter_paper::page_view_control::PageViewMode;
@@ -350,6 +351,37 @@ impl Harness<'_> {
             ..Default::default()
         });
         self.settle();
+    }
+}
+
+impl Harness<'_> {
+    /// The pages the active pane paints, in order.
+    fn painted(&mut self) -> Vec<u32> {
+        self.pages().into_iter().map(|(page, _)| page).collect()
+    }
+
+    /// A trackpad swipe that starts a gesture (fingers land), `dy` down
+    /// when negative.
+    fn swipe(&mut self, dy: f32) {
+        let at = self.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap().center();
+        self.cx.simulate_mouse_move(at, None, Modifiers::default());
+        self.cx.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            touch_phase: gpui::TouchPhase::Started,
+            ..Default::default()
+        });
+        self.settle();
+    }
+
+    /// Whether `bounds` lies in the active viewport, with room for the
+    /// page outline on every side.
+    fn in_view(&mut self, bounds: Bounds<Pixels>) -> bool {
+        let viewport = self.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+        bounds.left() >= viewport.left() + px(1.5)
+            && bounds.right() <= viewport.right() - px(1.5)
+            && bounds.top() >= viewport.top() + px(1.5)
+            && bounds.bottom() <= viewport.bottom() - px(1.5)
     }
 }
 
@@ -1148,6 +1180,22 @@ fn page_thumbnails_follow_the_active_split_view_pane(cx: &mut TestAppContext) {
     click(&mut h, left);
     let again = thumbnail(&mut h, 2).expect("page 3 shows again");
     assert!(near(again.top(), shown_top), "where the left pane left it");
+
+    // Each pane keeps the thumbnails selected in it.
+    let page_3 = thumbnail(&mut h, 2).unwrap().center();
+    let page_4 = thumbnail(&mut h, 3).expect("page 4 shows").center();
+    click(&mut h, page_3);
+    h.cx.simulate_click(page_4, Modifiers::secondary_key());
+    h.settle();
+    assert_eq!(marked(&mut h), vec![2, 3]);
+    click(&mut h, right);
+    assert_eq!(marked(&mut h), vec![8], "the right pane's selection");
+    click(&mut h, left);
+    assert_eq!(
+        marked(&mut h),
+        vec![2, 3],
+        "the left pane's selection again"
+    );
 }
 
 /// The current page's outline (2 px outside the paper) and a dark page's
@@ -1263,4 +1311,341 @@ fn every_view_leaves_room_for_the_page_outline_at_its_edges(cx: &mut TestAppCont
         "the other pane cuts the outline: {:?}",
         [left, right]
     );
+}
+
+fn box_armed(h: &mut Harness<'_>) -> bool {
+    let document = h.document;
+    h.workspace.read_with(h.cx, |workspace, cx| {
+        workspace.active_selection_marquee(document, cx).is_some()
+    })
+}
+
+/// Presses at `from`, drags to `to` and reports whether a selection box or
+/// lasso shows during the drag, then releases.
+fn drag_shows_box(h: &mut Harness<'_>, from: gpui::Point<Pixels>, to: gpui::Point<Pixels>) -> bool {
+    h.cx.simulate_mouse_move(from, None, Modifiers::default());
+    h.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    h.cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+    h.settle();
+    let shown = box_armed(h);
+    h.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    h.settle();
+    shown
+}
+
+#[gpui::test]
+fn a_press_that_activates_the_other_split_pane_starts_no_selection_box(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(ToggleSplitView);
+    let right = h.cx.debug_bounds(SPLIT_PANE_RIGHT_ID).unwrap();
+    let from = point(right.center().x - px(60.), right.center().y - px(40.));
+    let to = point(from.x + px(80.), from.y + px(60.));
+    assert!(
+        !drag_shows_box(&mut h, from, to),
+        "the activating press only focuses the pane"
+    );
+    assert_eq!(h.split().map(|(side, _)| side), Some(PaneSide::Right));
+    // The next press, in the active pane, starts the box as before.
+    let right = h.cx.debug_bounds(SPLIT_PANE_RIGHT_ID).unwrap();
+    let from = point(right.center().x - px(60.), right.center().y - px(40.));
+    let to = point(from.x + px(80.), from.y + px(60.));
+    assert!(
+        drag_shows_box(&mut h, from, to),
+        "a press in the active pane drags a box"
+    );
+}
+
+#[gpui::test]
+fn a_press_on_empty_space_of_the_other_page_only_makes_it_current(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(TwoPagesView);
+    h.action(FitPage);
+    assert_eq!(h.current_page(), 0);
+    let right = h.page(1);
+    let from = point(right.left() + px(40.), right.top() + px(60.));
+    let to = point(from.x + px(80.), from.y + px(60.));
+    assert!(
+        !drag_shows_box(&mut h, from, to),
+        "the press that makes page 2 current starts no box"
+    );
+    assert_eq!(h.current_page(), 1, "the press made page 2 current");
+    assert!(
+        drag_shows_box(&mut h, from, to),
+        "the next press, on the current page, drags a box"
+    );
+    // The current page keeps the old behaviour on its own empty space.
+    let left = h.page(0);
+    let from = point(left.left() + px(40.), left.top() + px(60.));
+    let to = point(from.x + px(80.), from.y + px(60.));
+    assert!(
+        !drag_shows_box(&mut h, from, to),
+        "page 1 was not current: its first press only picks it"
+    );
+    assert_eq!(h.current_page(), 0);
+    assert!(drag_shows_box(&mut h, from, to));
+}
+
+#[gpui::test]
+fn a_press_on_a_markup_of_the_other_page_selects_it_and_makes_the_page_current(
+    cx: &mut TestAppContext,
+) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(TwoPagesView);
+    h.action(FitPage);
+    h.cx.simulate_keystrokes("r");
+    h.settle();
+    let right = h.page(1);
+    let from = point(right.left() + px(40.), right.top() + px(60.));
+    let to = point(from.x + px(80.), from.y + px(60.));
+    h.drag(from, to);
+    assert_eq!(h.rectangles(), vec![1]);
+    // Page 1 becomes current again from its empty space.
+    let left = h.page(0);
+    let empty = point(left.left() + px(40.), left.top() + px(60.));
+    h.drag(empty, empty);
+    assert_eq!(h.current_page(), 0);
+    h.cx.simulate_keystrokes("escape");
+    h.settle();
+    let document = h.document;
+    let selected = |h: &mut Harness<'_>| {
+        h.workspace
+            .read_with(h.cx, |workspace, cx| {
+                workspace.annotation_snapshot(document, cx)
+            })
+            .unwrap()
+            .selected_id
+    };
+    assert!(selected(&mut h).is_none());
+    // The rectangle's edge, on page 2, which is not current.
+    h.drag(from, from);
+    assert!(selected(&mut h).is_some(), "the press selected the markup");
+    assert_eq!(h.current_page(), 1, "and made its page current");
+}
+
+/// Two Pages with Continuous scroll off shows one spread at a time, as
+/// Single Page view shows one page: only that spread is laid out, Page
+/// Down, Next, End and Home turn spreads, and a swipe past the spread's
+/// edge turns to the next or previous spread.
+#[gpui::test]
+fn two_pages_without_continuous_scroll_shows_one_spread_at_a_time(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(TwoPagesView);
+    assert!(h.view().two_pages_continuous(), "on by default");
+    h.action(FitPage);
+    h.action(ToggleContinuousScroll);
+    assert!(!h.view().two_pages_continuous());
+    assert_eq!(h.painted(), vec![0, 1], "only the first spread");
+    let (first, second) = (h.page(0), h.page(1));
+    assert!(near(first.top(), second.top()) && second.left() > first.right());
+    assert!(
+        h.in_view(first) && h.in_view(second),
+        "Fit Page fits the spread"
+    );
+    // Zoomed far out, still only the spread is laid out.
+    let document = h.document;
+    h.workspace.update(h.cx, |workspace, cx| {
+        workspace.set_view_configuration(document, PageViewMode::TwoPages, 20., cx);
+    });
+    h.settle();
+    assert_eq!(h.painted(), vec![0, 1], "no other spread at 20%");
+    h.action(FitPage);
+
+    // Page Down turns to the next spread, Page Up back.
+    h.cx.simulate_keystrokes("pagedown");
+    h.settle();
+    assert_eq!(h.current_page(), 2);
+    assert_eq!(h.painted(), vec![2, 3]);
+    let (three, four) = (h.page(2), h.page(3));
+    assert!(h.in_view(three) && h.in_view(four), "the spread fits");
+    h.cx.simulate_keystrokes("pageup");
+    h.settle();
+    assert_eq!(h.current_page(), 0);
+    assert_eq!(h.painted(), vec![0, 1]);
+    // The arrow keys turn too when the spread fits.
+    h.cx.simulate_keystrokes("down");
+    h.settle();
+    assert_eq!(h.current_page(), 2, "Down at the spread's bottom edge");
+    h.cx.simulate_keystrokes("up");
+    h.settle();
+    assert_eq!(h.current_page(), 0, "Up at the spread's top edge");
+
+    // End shows the last spread: page 5 alone, centred.
+    h.action(NavigateEnd);
+    assert_eq!(h.current_page(), 4);
+    assert_eq!(h.painted(), vec![4]);
+    let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+    let last = h.page(4);
+    assert!(
+        f32::from((last.center().x - viewport.center().x).abs()) < 2.,
+        "a lone page is centred: {last:?} in {viewport:?}"
+    );
+    h.cx.simulate_keystrokes("home");
+    h.settle();
+    assert_eq!(h.current_page(), 0);
+    h.action(NavigateNextPage);
+    assert_eq!(h.current_page(), 2);
+    h.action(NavigatePreviousPage);
+    assert_eq!(h.current_page(), 0);
+
+    // The page field and a thumbnail show the spread holding their page.
+    let navigator = h
+        .workspace
+        .read_with(h.cx, |workspace, _| workspace.page_navigator().clone());
+    navigator.update(h.cx, |_, cx| {
+        cx.emit(butter_paper::page_navigator::PageNavigatorEvent::GoTo(3))
+    });
+    h.settle();
+    assert_eq!(h.current_page(), 3, "page 4 stays current");
+    assert_eq!(h.painted(), vec![2, 3], "its spread, pages 3–4");
+    h.workspace.update(h.cx, |workspace, cx| {
+        workspace.activate_thumbnail_page(document, 4, cx);
+    });
+    h.settle();
+    assert_eq!(h.current_page(), 4);
+    assert_eq!(h.painted(), vec![4], "page 5's spread");
+    h.cx.simulate_keystrokes("home");
+    h.settle();
+    assert_eq!(h.current_page(), 0);
+
+    // A swipe past the spread's bottom edge turns to the next spread, one
+    // past its top edge back.
+    h.swipe(-300.);
+    assert_eq!(h.current_page(), 2, "a swipe down turns a spread");
+    assert_eq!(h.painted(), vec![2, 3]);
+    h.swipe(300.);
+    assert_eq!(h.current_page(), 0, "a swipe up turns back");
+    assert_eq!(h.painted(), vec![0, 1]);
+
+    // Zoomed in, the swipe scrolls within the spread before it turns.
+    h.workspace.update(h.cx, |workspace, cx| {
+        workspace.set_view_configuration(document, PageViewMode::TwoPages, 200., cx);
+    });
+    h.settle();
+    let top = h.view().scroll().1;
+    h.swipe(-100.);
+    assert_eq!(h.current_page(), 0, "the zoomed spread scrolls");
+    assert!(h.view().scroll().1 > top + 50., "it scrolled down");
+
+    // On again, every spread is laid out once more.
+    h.action(FitWidth);
+    h.action(ToggleContinuousScroll);
+    assert!(h.view().two_pages_continuous());
+    h.workspace.update(h.cx, |workspace, cx| {
+        workspace.set_view_configuration(document, PageViewMode::TwoPages, 20., cx);
+    });
+    h.settle();
+    assert_eq!(h.painted(), vec![0, 1, 2, 3, 4], "every spread at 20%");
+}
+
+/// With the cover alone and Continuous scroll off, the cover shows alone
+/// and centred first, then pages 2–3.
+#[gpui::test]
+fn one_spread_at_a_time_shows_the_cover_alone_first(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(TwoPagesView);
+    h.action(FitPage);
+    h.action(ToggleContinuousScroll);
+    h.action(ToggleCoverPageAlone);
+    assert_eq!(h.painted(), vec![0], "the cover alone");
+    let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+    let cover = h.page(0);
+    assert!(
+        f32::from((cover.center().x - viewport.center().x).abs()) < 2.,
+        "the cover is centred: {cover:?} in {viewport:?}"
+    );
+    assert!(h.in_view(cover));
+    h.cx.simulate_keystrokes("pagedown");
+    h.settle();
+    assert_eq!(h.current_page(), 1);
+    assert_eq!(h.painted(), vec![1, 2], "then pages 2–3");
+    h.action(NavigateEnd);
+    assert_eq!(h.current_page(), 3);
+    assert_eq!(h.painted(), vec![3, 4], "the last spread, pages 4–5");
+}
+
+/// Fit Page and Fit Width fit the spread shown, and a turn to a spread of
+/// another size fits it again, as Single Page view fits each page.
+#[gpui::test]
+fn one_spread_at_a_time_fits_each_spread(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &MIXED_PAGES);
+    h.action(TwoPagesView);
+    h.action(ToggleContinuousScroll);
+    h.action(FitPage);
+    let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+    let room = 2. * butter_paper::viewer::PAGE_EDGE_ROOM;
+    // The spread fills the view across or down, less the edge room.
+    let fills = |left: Bounds<Pixels>, right: Bounds<Pixels>| {
+        let width = f32::from(right.right() - left.left());
+        let height = f32::from(left.bottom().max(right.bottom()) - left.top());
+        (width - (f32::from(viewport.size.width) - room)).abs() <= 2. * TOLERANCE
+            || (height - (f32::from(viewport.size.height) - room)).abs() <= 2. * TOLERANCE
+    };
+    let (letter, tabloid) = (h.page(0), h.page(1));
+    assert!(h.in_view(letter) && h.in_view(tabloid));
+    assert!(
+        fills(letter, tabloid),
+        "{letter:?} {tabloid:?} in {viewport:?}"
+    );
+    let first_zoom = h.view().zoom_percent();
+    h.action(NavigateNextPage);
+    assert_eq!(h.painted(), vec![2, 3]);
+    let (letter, card) = (h.page(2), h.page(3));
+    assert!(h.in_view(letter) && h.in_view(card));
+    assert!(fills(letter, card), "{letter:?} {card:?} in {viewport:?}");
+    assert!(
+        (h.view().zoom_percent() - first_zoom).abs() > 1.,
+        "the smaller spread is fitted again"
+    );
+    assert_eq!(h.view().zoom_preset(), ViewerZoomPreset::FitPage);
+    h.action(FitWidth);
+    let (letter, card) = (h.page(2), h.page(3));
+    let row = f32::from(card.right() - letter.left());
+    assert!(
+        (row - (f32::from(viewport.size.width) - room)).abs()
+            <= 0.002 * f32::from(viewport.size.width) + TOLERANCE,
+        "Fit Width fits the spread: {row} in {viewport:?}"
+    );
+}
+
+/// In Split View each pane has its own Continuous scroll setting.
+#[gpui::test]
+fn each_split_view_pane_keeps_its_own_continuous_scroll(cx: &mut TestAppContext) {
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(TwoPagesView);
+    h.action(ToggleSplitView);
+    h.action(ToggleContinuousScroll);
+    assert!(!h.view().two_pages_continuous(), "the active pane");
+    assert!(h.other().0.two_pages_continuous(), "the other pane");
+    let document = h.document;
+    h.workspace.update(h.cx, |workspace, cx| {
+        workspace.set_view_configuration(document, PageViewMode::TwoPages, 20., cx);
+    });
+    h.settle();
+    assert_eq!(h.painted(), vec![0, 1], "the active pane shows one spread");
+    let other_pages = h
+        .workspace
+        .read_with(h.cx, |workspace, cx| {
+            workspace.other_pane_visible_pages(document, cx)
+        })
+        .unwrap();
+    assert!(
+        other_pages.iter().any(|page| *page >= 2),
+        "the other pane scrolls through every spread: {other_pages:?}"
+    );
+    // The other pane, made active, turns its own setting.
+    let workspace = h.workspace.clone();
+    h.cx.update(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.activate_other_pane(document, window, cx);
+        });
+    });
+    h.settle();
+    assert!(h.view().two_pages_continuous(), "now active, still on");
+    assert!(
+        !h.other().0.two_pages_continuous(),
+        "the first pane stays off"
+    );
+    h.action(ToggleContinuousScroll);
+    assert!(!h.view().two_pages_continuous());
+    assert!(!h.other().0.two_pages_continuous());
 }

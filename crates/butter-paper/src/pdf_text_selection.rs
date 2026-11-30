@@ -35,6 +35,13 @@ impl SelectableLine {
     /// How far a page point is from the line's box, in page units, and the
     /// point in the line's text space.
     fn distance(&self, point: (f64, f64)) -> Option<(f64, (f64, f64))> {
+        let ((dx, dy), at) = self.gaps(point)?;
+        Some((dx.hypot(dy), at))
+    }
+
+    /// How far a page point is outside the line's box along the line and
+    /// across it, in page units, and the point in the line's text space.
+    fn gaps(&self, point: (f64, f64)) -> Option<((f64, f64), (f64, f64))> {
         let span = self.span()?;
         let (x, y) = self.line.text_space_point(point.0, point.1)?;
         let bottom = self.line.rise + self.line.descent;
@@ -54,7 +61,24 @@ impl SelectableLine {
         };
         let dx = outside(x, span.0, span.1);
         let dy = outside(y, bottom.min(top), bottom.max(top));
-        Some((dx.hypot(dy) * scale, (x, y)))
+        Some(((dx * scale, dy * scale), (x, y)))
+    }
+
+    /// The line's box on the page: its visible text, ascent to descent.
+    fn bounds(&self) -> Option<[f64; 4]> {
+        let span = self.span()?;
+        self.line
+            .quad(span.0, span.1)
+            .iter()
+            .map(|&(x, y)| [x, y, x, y])
+            .reduce(|a, b| {
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ]
+            })
     }
 
     /// The place between characters nearest text-space `x`.
@@ -247,6 +271,9 @@ pub fn selectable_lines_with_tables(
 
 /// The place in text under a page point, within `tolerance` page units of
 /// a line: where a press starts selecting and the pointer shows an I-beam.
+/// Inside a paragraph's frame (the box round its lines), blank space
+/// counts too, as right of a short line: there the place is on the
+/// paragraph's line nearest across, then along.
 pub fn hit(lines: &[SelectableLine], point: (f64, f64), tolerance: f64) -> Option<TextPosition> {
     nearest_line(lines, point)
         .filter(|(_, distance, _)| *distance <= tolerance)
@@ -254,6 +281,52 @@ pub fn hit(lines: &[SelectableLine], point: (f64, f64), tolerance: f64) -> Optio
             line,
             index: lines[line].index_at(x),
         })
+        .or_else(|| frame_hit(lines, point))
+}
+
+/// The place for a page point inside a paragraph's frame but off its lines:
+/// on the smallest such paragraph's line nearest the point.
+fn frame_hit(lines: &[SelectableLine], point: (f64, f64)) -> Option<TextPosition> {
+    let mut frames: Vec<(usize, [f64; 4])> = Vec::new();
+    for line in lines {
+        let Some(bounds) = line.bounds() else {
+            continue;
+        };
+        match frames
+            .iter_mut()
+            .find(|(paragraph, _)| *paragraph == line.paragraph)
+        {
+            Some((_, frame)) => {
+                *frame = [
+                    frame[0].min(bounds[0]),
+                    frame[1].min(bounds[1]),
+                    frame[2].max(bounds[2]),
+                    frame[3].max(bounds[3]),
+                ];
+            }
+            None => frames.push((line.paragraph, bounds)),
+        }
+    }
+    let area = |r: &[f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+    let (paragraph, _) = frames
+        .iter()
+        .filter(|(_, frame)| {
+            (frame[0]..=frame[2]).contains(&point.0) && (frame[1]..=frame[3]).contains(&point.1)
+        })
+        .min_by(|a, b| area(&a.1).total_cmp(&area(&b.1)))?;
+    let (line, (_, (x, _))) = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.paragraph == *paragraph)
+        .filter_map(|(index, line)| line.gaps(point).map(|gaps| (index, gaps)))
+        .min_by(|a, b| {
+            let (gap_a, gap_b) = ((a.1.0.1, a.1.0.0), (b.1.0.1, b.1.0.0));
+            gap_a.partial_cmp(&gap_b).unwrap_or(Ordering::Equal)
+        })?;
+    Some(TextPosition {
+        line,
+        index: lines[line].index_at(x),
+    })
 }
 
 /// The place in the line nearest a page point, however far: where a drag
@@ -480,6 +553,16 @@ mod tests {
         assert_eq!(hit(&lines, (82., 703.), 1.), Some(at(0, 2)));
         assert_eq!(hit(&lines, (80., 400.), 1.), None, "nowhere near text");
         assert_eq!(nearest(&lines, (80., 400.)), Some(at(1, 1)));
+    }
+
+    #[test]
+    fn blank_space_in_a_paragraphs_frame_falls_at_the_nearest_lines_end() {
+        let lines = page();
+        // "new world." ends at x = 132; "Hello brave" above it ends at 138.
+        assert_eq!(hit(&lines, (137., 691.), 1.), Some(at(1, 10)));
+        // Outside the frame, and right of a one-line paragraph: no text.
+        assert_eq!(hit(&lines, (150., 691.), 1.), None);
+        assert_eq!(hit(&lines, (130., 103.), 1.), None);
     }
 
     #[test]

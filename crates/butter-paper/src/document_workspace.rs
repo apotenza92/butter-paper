@@ -49,6 +49,8 @@ mod links;
 mod merge;
 #[path = "document_workspace_pages.rs"]
 mod pages;
+#[path = "document_workspace_view_places.rs"]
+mod view_places;
 pub use content::ExplodeBlock;
 pub use merge::{
     DOCUMENT_MERGE_ADD_ID, DOCUMENT_MERGE_CANCEL_ID, DOCUMENT_MERGE_CONFIRM_ID,
@@ -354,6 +356,8 @@ gpui::actions!(
         NudgeRightFar,
         NavigatePageUp,
         NavigatePageDown,
+        NavigateBack,
+        NavigateForward,
         CloseDocument,
         RotatePageLeft,
         RotatePageRight,
@@ -368,6 +372,7 @@ gpui::actions!(
         SinglePageView,
         TwoPagesView,
         ToggleCoverPageAlone,
+        ToggleContinuousScroll,
         ToggleSplitView,
         FindInDocument,
         FindInDocuments,
@@ -407,6 +412,8 @@ gpui::actions!(
 );
 
 const DOCUMENT_WORKSPACE_CONTEXT: &str = "DocumentWorkspace";
+/// Back and Forward act where no text field has the keys.
+const DOCUMENT_HISTORY_CONTEXT: &str = "DocumentWorkspace && !Input && !PageTextEditor";
 // Tool letters must reach focused text fields rather than matching their workspace ancestor.
 const DOCUMENT_TOOL_SHORTCUT_CONTEXT: &str =
     "DocumentWorkspace && !Input && !PageTextEditor && !SizeEntry";
@@ -486,6 +493,16 @@ pub fn init_document_workspace_actions(cx: &mut App) {
             Some(DOCUMENT_WORKSPACE_CONTEXT),
         ),
         KeyBinding::new("pageup", NavigatePageUp, Some(DOCUMENT_WORKSPACE_CONTEXT)),
+        // View ▸ Back and Forward, with each platform's browser keys. Text
+        // fields keep these keys (word moves, indents).
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-[", NavigateBack, Some(DOCUMENT_HISTORY_CONTEXT)),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-]", NavigateForward, Some(DOCUMENT_HISTORY_CONTEXT)),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("alt-left", NavigateBack, Some(DOCUMENT_HISTORY_CONTEXT)),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("alt-right", NavigateForward, Some(DOCUMENT_HISTORY_CONTEXT)),
         KeyBinding::new(
             "pagedown",
             NavigatePageDown,
@@ -971,6 +988,12 @@ const MIDDLE_CLICK_SLOP_PX: f32 = 8.;
 /// How far a press must move before its release counts as a drag rather
 /// than a click, as for the adapter's drawing tools.
 const PLACEMENT_DRAG_THRESHOLD_PX: f64 = 3.;
+/// The starting width of a Text Box placed with a click in place, in ems of
+/// its font: room for a few characters before it grows.
+const QUICK_TEXT_BOX_START_EM: f64 = 4.;
+/// The canvas menu item that turns Auto fit to text on and off for the
+/// selected Text Boxes.
+pub const TEXT_BOX_AUTO_FIT_MENU_LABEL: &str = "Auto fit to text";
 
 fn middle_click_distance(a: gpui::Point<Pixels>, b: gpui::Point<Pixels>) -> f32 {
     f32::from(a.x - b.x).hypot(f32::from(a.y - b.y))
@@ -1545,7 +1568,12 @@ pub struct DocumentCommandState {
     pub single_page_view_checked: bool,
     pub two_pages_view_checked: bool,
     pub cover_page_alone_checked: bool,
+    /// Two Pages view's Continuous Scroll.
+    pub continuous_scroll_checked: bool,
     pub split_view_checked: bool,
+    /// View ▸ Back and Forward have a place to go to.
+    pub can_navigate_back: bool,
+    pub can_navigate_forward: bool,
 }
 
 pub trait NativeDocumentSaver: Send + Sync {
@@ -3349,6 +3377,11 @@ pub struct DocumentWorkspace {
     /// under the pointer, and a press on a link awaiting its release.
     link_hover: Option<DocumentId>,
     link_press: Option<links::LinkPress>,
+    /// A link's destination or a Back or Forward place, shown once its
+    /// page is laid out.
+    pending_place: Option<view_places::PendingPlace>,
+    /// The band flashing at a followed link's destination.
+    link_flash: Option<view_places::LinkFlash>,
     form_field_editor: Option<FormFieldEditor>,
     form_choice_menu: Option<FormChoiceMenu>,
     /// Each painted page's transform, kept across renders (unlike
@@ -4630,6 +4663,9 @@ enum PendingTextEditorTarget {
         interaction: PageInteraction,
         /// The size the box was drawn at: it grows past it to fit its text.
         minimum: (f64, f64),
+        /// Placed by a click in place rather than drawn: it commits fitted
+        /// to its text alone.
+        quick: bool,
     },
     ExistingTextBox {
         id: MarkupId,
@@ -4827,8 +4863,30 @@ fn initial_pending_text_box_rect(
     area: PdfRect,
     style: &TextBoxStyle,
     text_system: &gpui::WindowTextSystem,
+    minimum: (f64, f64),
 ) -> Result<PdfRect, AnnotationError> {
-    resized_pending_text_box_rect(area, "", style, text_system, (area.width, area.height))
+    resized_pending_text_box_rect(area, "", style, text_system, minimum)
+}
+
+/// A new Text Box with Auto fit to text on, as every new box has it. A box
+/// placed with a click fits its text alone; a drawn box keeps its drawn size
+/// now, and its drawn width as its narrowest.
+fn new_text_box_annotation(
+    id: MarkupId,
+    page_index: u32,
+    rect: PdfRect,
+    content: String,
+    style: TextBoxStyle,
+    minimum: (f64, f64),
+    quick: bool,
+) -> Result<TextBoxAnnotation, AnnotationError> {
+    let min_width = if quick { 0. } else { minimum.0 };
+    let mut annotation = TextBoxAnnotation::new(id, page_index, rect, content, style)?
+        .with_auto_fit(true, min_width);
+    if quick {
+        annotation.layout_rect = annotation.fitted_rect();
+    }
+    Ok(annotation)
 }
 
 fn resized_pending_text_box_rect(
@@ -5248,6 +5306,8 @@ impl DocumentWorkspace {
             form_field_focus: None,
             link_hover: None,
             link_press: None,
+            pending_place: None,
+            link_flash: None,
             form_field_editor: None,
             form_choice_menu: None,
             form_page_transforms: HashMap::new(),
@@ -5447,6 +5507,7 @@ impl DocumentWorkspace {
         let layout = crate::page_memory::FileLayout {
             mode: session.view_state.mode(),
             cover_alone: session.view_state.cover_alone(),
+            two_pages_continuous: session.view_state.two_pages_continuous(),
             split_view: session.split.is_some(),
         };
         self.page_memory.update(cx, |memory, cx| {
@@ -6847,6 +6908,42 @@ impl DocumentWorkspace {
         let history = crate::viewer_toolbar_strip::HistoryState { can_undo, can_redo };
         self.viewer_toolbar
             .update(cx, |toolbar, cx| toolbar.set_history(history, cx));
+    }
+
+    /// The canvas menu's Auto fit to text item for the selected Text Boxes:
+    /// `None` when none is selected, else whether it is ticked (every box
+    /// has it on) and whether it can be chosen.
+    pub fn text_box_auto_fit_menu_state(
+        &self,
+        document_id: DocumentId,
+        cx: &App,
+    ) -> Option<(bool, bool)> {
+        let session = self.session(document_id, cx)?.read(cx);
+        let (all_on, any_unlocked) = session
+            .annotations
+            .selected_text_boxes_auto_fit(document_id.value())?;
+        let busy = !matches!(session.status, NativeDocumentStatus::Ready)
+            || session.save_status == NativeDocumentSaveStatus::Saving
+            || session.pending_rotation_generation.is_some();
+        Some((all_on, any_unlocked && !busy))
+    }
+
+    /// Turns Auto fit to text on or off for every selected, unlocked Text
+    /// Box, as one undo step with the boxes it fits.
+    pub fn set_selected_text_boxes_auto_fit(
+        &mut self,
+        document_id: DocumentId,
+        auto_fit: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, String> {
+        let changed =
+            self.update_annotation_history_with_result(document_id, cx, move |annotations, id| {
+                annotations.set_selected_text_boxes_auto_fit(id, auto_fit)
+            })?;
+        if changed {
+            cx.notify();
+        }
+        Ok(changed)
     }
 
     pub fn document_edit_capabilities(&self, cx: &App) -> DocumentEditCapabilities {
@@ -8916,6 +9013,7 @@ impl DocumentWorkspace {
         }
         if matches!(&event.patch, TextBoxPropertyPatch::Locked(value) if *value == current.locked)
             || matches!(&event.patch, TextBoxPropertyPatch::Style(style) if style == current.style())
+            || matches!(&event.patch, TextBoxPropertyPatch::AutoFit(value) if *value == current.auto_fit())
         {
             return Ok(false);
         }
@@ -8937,6 +9035,17 @@ impl DocumentWorkspace {
                         id,
                         &annotation_id,
                         AnnotationEdit::SetTextBoxStyle(style),
+                    )
+                })?;
+            }
+            TextBoxPropertyPatch::AutoFit(auto_fit) => {
+                let annotation_id = event.annotation_id.clone();
+                let auto_fit = *auto_fit;
+                self.update_annotation_history(event.document_id, cx, move |annotations, id| {
+                    annotations.edit_primary_selected_annotation(
+                        id,
+                        &annotation_id,
+                        AnnotationEdit::SetTextBoxAutoFit(auto_fit),
                     )
                 })?;
             }
@@ -9693,23 +9802,41 @@ impl DocumentWorkspace {
         interaction: PageInteraction,
         point: PdfPoint,
         position: gpui::Point<Pixels>,
+        shift: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.pending_text_box_editor.is_some() {
             return false;
         }
+        // Both corners, and so the one-line box's corner, snap as a
+        // Rectangle's do. The indicator ends with the placement.
+        let point = self.snap_text_box_point(interaction, point, shift, cx);
         if let Some(placement) = self.text_box_placement
             && (placement.document_id, placement.page_index)
                 == (interaction.document_id, interaction.page_index)
         {
-            // A second click on the first corner leaves the box pending.
-            if (position - placement.start_position).magnitude() < PLACEMENT_DRAG_THRESHOLD_PX {
-                return true;
-            }
             self.text_box_placement = None;
+            if let Some(session) = self.session(interaction.document_id, cx).cloned() {
+                session.update(cx, |session, _| {
+                    session.annotations.clear_creation_hover_snap();
+                });
+            }
+            // A second click on the first corner (a double click, or a click
+            // and then a click in place) draws no box: a one-line box opens
+            // with its top-left corner there, ready to type.
+            if (position - placement.start_position).magnitude() < PLACEMENT_DRAG_THRESHOLD_PX {
+                return self.begin_quick_text_box(interaction, placement.start, window, cx);
+            }
             let area = PdfRect::from_corners(placement.start, point);
-            return self.begin_pending_text_box(interaction, area, window, cx);
+            return self.begin_pending_text_box(
+                interaction,
+                area,
+                (area.width, area.height),
+                false,
+                window,
+                cx,
+            );
         }
         self.text_box_placement = Some(TextBoxPlacement {
             document_id: interaction.document_id,
@@ -9723,10 +9850,65 @@ impl DocumentWorkspace {
         true
     }
 
+    /// `point`, snapped as the Text Box tool's creation points are. The snap
+    /// indicator stays at it until the next hover or the end of the placement.
+    fn snap_text_box_point(
+        &mut self,
+        interaction: PageInteraction,
+        point: PdfPoint,
+        shift: bool,
+        cx: &mut Context<Self>,
+    ) -> PdfPoint {
+        let Some(session) = self.session(interaction.document_id, cx).cloned() else {
+            return point;
+        };
+        session.update(cx, |session, _| {
+            session
+                .annotations
+                .update_creation_hover_snap(
+                    interaction.document_id.value(),
+                    interaction.page_index,
+                    point,
+                    shift,
+                )
+                .0
+        })
+    }
+
+    /// A one-line Text Box at `corner`, its top-left corner, sized for a few
+    /// characters of the tool's font. It grows as it is typed in and commits
+    /// fitted to its text.
+    fn begin_quick_text_box(
+        &mut self,
+        interaction: PageInteraction,
+        corner: PdfPoint,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(session) = self.session(interaction.document_id, cx).cloned() else {
+            return false;
+        };
+        let properties = session
+            .read(cx)
+            .annotations
+            .tool_properties(AnnotationTool::TextBox);
+        let Ok(style) = crate::annotation_adapter::text_box_tool_style(&properties) else {
+            return false;
+        };
+        let width = style.font_size_pt() * QUICK_TEXT_BOX_START_EM + style.inset_pt() * 2.;
+        let height = style.line_height_pt() + style.inset_pt() * 2.;
+        let Ok(area) = PdfRect::new(corner.x, corner.y - height, width, height) else {
+            return false;
+        };
+        self.begin_pending_text_box(interaction, area, (width, 0.), true, window, cx)
+    }
+
     fn begin_pending_text_box(
         &mut self,
         interaction: PageInteraction,
         area: PdfRect,
+        minimum: (f64, f64),
+        quick: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -9751,7 +9933,8 @@ impl DocumentWorkspace {
         let Ok(style) = crate::annotation_adapter::text_box_tool_style(&properties) else {
             return false;
         };
-        let Ok(rect) = initial_pending_text_box_rect(area, &style, window.text_system()) else {
+        let Ok(rect) = initial_pending_text_box_rect(area, &style, window.text_system(), minimum)
+        else {
             return false;
         };
         let input = cx.new(|cx| TextareaState::new(window, cx).rows(3).soft_wrap(false));
@@ -9784,7 +9967,8 @@ impl DocumentWorkspace {
                 rect,
                 style,
                 interaction,
-                minimum: (area.width, area.height),
+                minimum,
+                quick,
             },
             authority: None,
             input: input.clone(),
@@ -10027,7 +10211,12 @@ impl DocumentWorkspace {
         }
         if let Some(editor) = self.pending_text_box_editor.as_ref()
             && let PendingTextEditorTarget::NewTextBox {
-                id, rect, style, ..
+                id,
+                rect,
+                style,
+                minimum,
+                quick,
+                ..
             } = &editor.target
         {
             let content = editor.input.read(cx).value().to_string();
@@ -10037,12 +10226,14 @@ impl DocumentWorkspace {
                 cx.notify();
                 return Ok(false);
             }
-            let annotation = TextBoxAnnotation::new(
+            let annotation = new_text_box_annotation(
                 id.clone(),
                 editor.page_index,
                 *rect,
                 content,
                 style.clone(),
+                *minimum,
+                *quick,
             )
             .map_err(|error| error.to_string())?;
             self.create_text_box(editor.document_id, annotation, cx)?;
@@ -10069,15 +10260,27 @@ impl DocumentWorkspace {
         }
         match editor.target {
             PendingTextEditorTarget::NewTextBox {
-                id, rect, style, ..
+                id,
+                rect,
+                style,
+                minimum,
+                quick,
+                ..
             } => {
                 if content.is_empty() {
                     cx.notify();
                     return Ok(false);
                 }
-                let annotation =
-                    TextBoxAnnotation::new(id, editor.page_index, rect, content, style)
-                        .map_err(|error| error.to_string())?;
+                let annotation = new_text_box_annotation(
+                    id,
+                    editor.page_index,
+                    rect,
+                    content,
+                    style,
+                    minimum,
+                    quick,
+                )
+                .map_err(|error| error.to_string())?;
                 self.create_text_box(editor.document_id, annotation, cx)?;
                 Ok(true)
             }
@@ -12435,6 +12638,9 @@ impl DocumentWorkspace {
             session
                 .viewer
                 .configure_cover_alone(session.view_state.cover_alone());
+            session
+                .viewer
+                .configure_two_pages_continuous(session.view_state.two_pages_continuous());
             let rotations = session.page_rotation_quarter_turns();
             let plan = session.viewer.plan(
                 document_id.value(),
@@ -12625,7 +12831,12 @@ impl DocumentWorkspace {
         state.single_page_view_checked = view.mode() == PageViewMode::SinglePage;
         state.two_pages_view_checked = view.mode() == PageViewMode::TwoPages;
         state.cover_page_alone_checked = view.cover_alone();
+        state.continuous_scroll_checked = view.two_pages_continuous();
         state.split_view_checked = session.split.is_some();
+        state.can_navigate_back = session.view_history.can_go_back(session.arranged_revision);
+        state.can_navigate_forward = session
+            .view_history
+            .can_go_forward(session.arranged_revision);
         state
     }
 
@@ -12732,6 +12943,17 @@ impl DocumentWorkspace {
         }
     }
 
+    /// View ▸ Continuous Scroll: Two Pages view's option, which the menus
+    /// disable in the other views (their keyboard can still send it).
+    fn toggle_active_two_pages_continuous(&mut self, cx: &mut Context<Self>) {
+        if let Some(document_id) = self.active_ready_document_id(cx)
+            && let Some(state) = self.document_view_state(document_id, cx)
+            && state.mode() == PageViewMode::TwoPages
+        {
+            self.set_two_pages_continuous(document_id, !state.two_pages_continuous(), cx);
+        }
+    }
+
     fn toggle_active_split_view(&mut self, cx: &mut Context<Self>) {
         if let Some(document_id) = self.active_ready_document_id(cx) {
             self.toggle_split_view(document_id, cx);
@@ -12770,6 +12992,9 @@ impl DocumentWorkspace {
             }
             PageViewControlEvent::CoverAloneChanged(cover_alone) => {
                 self.set_cover_alone(document_id, cover_alone, cx);
+            }
+            PageViewControlEvent::ContinuousScrollChanged(continuous) => {
+                self.set_two_pages_continuous(document_id, continuous, cx);
             }
         }
     }
@@ -12831,6 +13056,10 @@ impl DocumentWorkspace {
             PageNavigatorEvent::Last => view.last_page_target(page_count as usize),
             PageNavigatorEvent::GoTo(page) => page.min(last),
         };
+        // A page typed in the page field is a jump that Back returns from.
+        if matches!(event, PageNavigatorEvent::GoTo(_)) && target != requested {
+            self.record_view_jump(document_id, cx);
+        }
         self.activate_thumbnail_page(document_id, target, cx);
         cx.notify();
     }
@@ -12942,6 +13171,7 @@ impl DocumentWorkspace {
             toolbar.sync_two_pages(
                 state.wheel_behavior(PageViewMode::TwoPages),
                 state.cover_alone(),
+                state.two_pages_continuous(),
                 cx,
             );
             toolbar.sync_document_state(
@@ -13191,6 +13421,50 @@ impl DocumentWorkspace {
             }
             session.view_state.set_cover_alone(cover_alone);
             session.viewer.configure_cover_alone(cover_alone);
+            cx.notify();
+            match session.view_state.zoom_preset() {
+                ViewerZoomPreset::FitWidth => Some(ViewerFitPreset::Width),
+                ViewerZoomPreset::FitPage => Some(ViewerFitPreset::Page),
+                ViewerZoomPreset::Manual => None,
+            }
+        });
+        match preset {
+            Some(preset) if session.read(cx).view_state.mode() == PageViewMode::TwoPages => {
+                self.apply_fit_preset_now(document_id, &session, preset, cx);
+            }
+            _ => self.replan_viewport_now(document_id, cx),
+        }
+        self.sync_active_viewer_toolbar(cx);
+        cx.notify();
+        true
+    }
+
+    /// Two Pages view's "Continuous scroll" for `document_id`: on, the view
+    /// scrolls through every spread; off, it shows the spread holding the
+    /// current page alone, as Single Page view shows one page. The current
+    /// page stays in view, refitted when a fit is in force.
+    pub fn set_two_pages_continuous(
+        &mut self,
+        document_id: DocumentId,
+        continuous: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(session) = self.session(document_id, cx).cloned() else {
+            return false;
+        };
+        if session.read(cx).view_state.two_pages_continuous() == continuous {
+            return false;
+        }
+        // The layout changes under the view: a zoom or fit still moving
+        // ends first, so the change starts from its end.
+        self.finish_view_motion(document_id, cx);
+        let preset = session.update(cx, |session, cx| {
+            if session.viewer.plan_snapshot().is_some() {
+                session.pending_navigation_scroll = Some(session.current_page);
+            }
+            session.requested_page = session.current_page;
+            session.view_state.set_two_pages_continuous(continuous);
+            session.viewer.configure_two_pages_continuous(continuous);
             cx.notify();
             match session.view_state.zoom_preset() {
                 ViewerZoomPreset::FitWidth => Some(ViewerFitPreset::Width),
@@ -13717,22 +13991,20 @@ impl DocumentWorkspace {
             }
             DocumentNavigationOutcome::Scroll { x, y } => {
                 // Bounded as the wheel is, so keys never push the page out
-                // of view. In Single Page, a key that can scroll no further
-                // that way turns the page, as in Revu.
+                // of view. In Single Page, or Two Pages showing one spread,
+                // a key that can scroll no further that way turns the page
+                // or the spread, as in Revu.
                 let turn = session.update(cx, |session, _| {
                     let (scroll_x, scroll_y) = session.viewer.wheel_scroll_target(-x, -y);
-                    if session.view_state.mode() == PageViewMode::SinglePage
+                    if session.view_state.turns_pages()
                         && !session
                             .viewer
                             .page_continues(session.requested_page as usize, -x, -y)
                     {
-                        let page_count = session.page_sizes.len();
-                        let page = session.requested_page as usize;
-                        let target = if x + y > 0. {
-                            (page + 1 < page_count).then_some(page + 1)
-                        } else {
-                            page.checked_sub(1)
-                        };
+                        let target = session
+                            .view_state
+                            .page_step(session.requested_page, session.page_sizes.len(), x + y > 0.)
+                            .map(|target| target as usize);
                         if let Some(target) = target.and_then(|target| u32::try_from(target).ok()) {
                             session.navigation_from_below = (y < 0.).then_some(target);
                         }
@@ -13787,6 +14059,9 @@ impl DocumentWorkspace {
             session
                 .viewer
                 .configure_cover_alone(session.view_state.cover_alone());
+            session
+                .viewer
+                .configure_two_pages_continuous(session.view_state.two_pages_continuous());
             let covered = session
                 .current_image
                 .as_ref()
@@ -13892,8 +14167,8 @@ impl DocumentWorkspace {
                             .min(end);
                     }
                 }
-                if session.view_state.mode() == PageViewMode::SinglePage && remembered.is_none() {
-                    // On the page and its margins, keeping the zoom and the
+                if session.view_state.turns_pages() && remembered.is_none() {
+                    // On the page (or the spread) and its margins, keeping the zoom and the
                     // position across; centred when it fits, as Fit Page
                     // frames it.
                     let within = |scroll: f32, total: f32, viewport: f32| {
@@ -14011,7 +14286,7 @@ impl DocumentWorkspace {
                 session.current_page = target;
                 session.requested_page = target;
                 session.picked_page_scroll = Some(session.viewer.logical_scroll());
-            } else if layout_moved && session.view_state.mode().scrolls() {
+            } else if layout_moved && session.view_state.scrolls() {
                 session.picked_page_scroll = Some(session.viewer.logical_scroll());
             } else {
                 session.picked_page_scroll = session
@@ -14026,7 +14301,7 @@ impl DocumentWorkspace {
                     && crate::viewer::two_page_slot(page, cover).0
                         == crate::viewer::two_page_slot(other, cover).0
             };
-            if session.view_state.mode().scrolls()
+            if session.view_state.scrolls()
                 && session.picked_page_scroll.is_none()
                 && let Some(visible_page) = plan.current_page
                 && visible_page != session.current_page as usize
@@ -14944,6 +15219,26 @@ impl DocumentWorkspace {
         };
         session.update(cx, |session, _| {
             let mode = session.view_state.mode();
+            if session.view_state.shows_one_spread() {
+                // One spread at a time: a fit in force fits the spread
+                // turned to, as Single Page view fits each page.
+                if session.view_state.zoom_preset() == ViewerZoomPreset::Manual {
+                    return;
+                }
+                let zoom_before = session.view_state.zoom_percent();
+                if let Some((width, height)) = session.view_state.viewport_size()
+                    && let Some(size) = session.fit_size(page_index)
+                {
+                    session.view_state.update_viewport(width, height, size);
+                }
+                if (session.view_state.zoom_percent() - zoom_before).abs() >= 0.001 {
+                    session.pending_zoom_anchor = None;
+                    session
+                        .viewer
+                        .configure(mode, session.view_state.zoom_percent());
+                }
+                return;
+            }
             if mode != PageViewMode::SinglePage
                 || session.view_state.cad_view_active()
                 || session.current_page == page_index
@@ -20708,11 +21003,14 @@ impl DocumentWorkspace {
         // in the editor that holds the text, passes the press on.
         let typing = self.typing_target(window, cx);
         let gate = self.canvas_press_gate(position, modifiers, first_mouse, typing, cx);
-        if gate != click_out::CanvasPressGate::Pass {
-            // In Continuous view the pressed page becomes the current page,
-            // even when the press only dismisses: picking is not a gesture.
-            self.pick_current_page_at(position, cx);
-        }
+        let page_picked = if gate != click_out::CanvasPressGate::Pass {
+            // In Continuous and Two Pages view the pressed page becomes the
+            // current page, even when the press only dismisses: picking is
+            // not a gesture.
+            self.pick_current_page_at(position, cx)
+        } else {
+            false
+        };
         match gate {
             click_out::CanvasPressGate::Pass => return false,
             click_out::CanvasPressGate::ClickOut(cause) => {
@@ -20746,9 +21044,27 @@ impl DocumentWorkspace {
                     });
                     return true;
                 }
+                // The commit of a new markup's first text (a Cloud+, Callout
+                // or Dimension) clears its selection. The press must act on
+                // it as on the selected markup, so a handle drags and does
+                // not only select it.
+                let edited = self
+                    .pending_text_box_editor
+                    .as_ref()
+                    .and_then(|editor| match &editor.target {
+                        PendingTextEditorTarget::NewCloudPlus { id }
+                        | PendingTextEditorTarget::Callout { id }
+                        | PendingTextEditorTarget::NewDimension { id } => {
+                            Some((editor.document_id, id.clone()))
+                        }
+                        _ => None,
+                    });
                 if let Err(error) = self.commit_pending_text_box(cx) {
                     self.text_box_commit_error = Some(error);
                     return true;
+                }
+                if let Some((document_id, id)) = edited {
+                    self.select_annotation(document_id, &id, cx);
                 }
                 self.release_search_query_focus();
             }
@@ -20891,6 +21207,14 @@ impl DocumentWorkspace {
             && !self.editing_content(interaction.document_id, cx)
             && self.begin_text_selection_press(interaction, point, click_count, modifiers, cx)
         {
+            return true;
+        }
+        // A press on empty space of a page that was not current only makes
+        // it current: no box or lasso starts. The next press acts.
+        if self.press_only_picks_page(page_picked, &interaction, point, modifiers, box_armed, cx) {
+            self.claim_canvas_focus(window, cx);
+            self.note_dismissing_press(click_count);
+            cx.notify();
             return true;
         }
         if matches!(tool, AnnotationTool::Polylength | AnnotationTool::Area)
@@ -21144,7 +21468,14 @@ impl DocumentWorkspace {
             }
         }
         if tool == AnnotationTool::TextBox {
-            return self.place_text_box_corner(interaction, point, position, window, cx);
+            return self.place_text_box_corner(
+                interaction,
+                point,
+                position,
+                modifiers.shift,
+                window,
+                cx,
+            );
         }
         if tool == AnnotationTool::Length {
             if session
@@ -21625,11 +21956,14 @@ impl DocumentWorkspace {
         let Some(point) = Self::interaction_point(interaction, position, true) else {
             return self.clear_hover_candidate(cx);
         };
-        if let Some(placement) = self.text_box_placement.as_mut()
+        if let Some(placement) = self.text_box_placement
             && (placement.document_id, placement.page_index)
                 == (interaction.document_id, interaction.page_index)
         {
-            placement.current = point;
+            let point = self.snap_text_box_point(interaction, point, modifiers.shift, cx);
+            if let Some(placement) = self.text_box_placement.as_mut() {
+                placement.current = point;
+            }
             cx.notify();
             return true;
         }
@@ -21695,6 +22029,19 @@ impl DocumentWorkspace {
             && !arc_pending
         {
             let tool = session.read(cx).annotations.tool();
+            // Before the first press, snap as the press will: the indicator
+            // shows at the snapped point and the Image ghost sits on it.
+            let (point, snap_changed) = session.update(cx, |session, _| {
+                session.annotations.update_creation_hover_snap(
+                    interaction.document_id.value(),
+                    interaction.page_index,
+                    point,
+                    modifiers.shift,
+                )
+            });
+            if snap_changed {
+                cx.notify();
+            }
             if tool == AnnotationTool::Image && session.read(cx).annotations.image_asset().is_some()
             {
                 let placement_updated = session
@@ -21733,7 +22080,7 @@ impl DocumentWorkspace {
                 return false;
             }
             if tool != AnnotationTool::Select {
-                return self.clear_hover_candidate(cx);
+                return self.clear_hover_candidate_state(cx) || snap_changed;
             }
             return self.update_hover_candidate(&session, &interaction, point, modifiers, cx);
         }
@@ -21765,6 +22112,7 @@ impl DocumentWorkspace {
                             interaction.document_id.value(),
                             interaction.page_index,
                             point,
+                            modifiers.shift,
                         )
                         .map_err(|error| error.to_string())?;
                 } else if arc_pending {
@@ -21928,6 +22276,20 @@ impl DocumentWorkspace {
     }
 
     fn clear_hover_candidate(&mut self, cx: &mut Context<Self>) -> bool {
+        let snap_cleared = self
+            .active_document_id
+            .and_then(|id| self.session(id, cx).cloned())
+            .is_some_and(|session| {
+                session.update(cx, |session, _| {
+                    session.annotations.clear_creation_hover_snap()
+                })
+            });
+        self.clear_hover_candidate_state(cx) || snap_cleared
+    }
+
+    /// Clears the hover candidates, leaving the snap feedback of a hover
+    /// before the first press (`update_creation_hover_snap`) alone.
+    fn clear_hover_candidate_state(&mut self, cx: &mut Context<Self>) -> bool {
         let markup_text = self.markup_text_hover.take();
         let hovered = self.hovered_annotation.take();
         let hot_handle = self.hot_annotation_handle.take();
@@ -24201,6 +24563,10 @@ thread_local! {
     /// The Snapshot tool's copied box flashing this frame, and how strongly.
     static SNAPSHOT_FLASH: std::cell::RefCell<Option<(DocumentId, u32, PdfRect, f32)>> =
         const { std::cell::RefCell::new(None) };
+    /// The band at a followed link's destination this frame, and how
+    /// strongly it shows.
+    static LINK_FLASH: std::cell::RefCell<Option<(DocumentId, u32, PdfRect, f32)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// A snap guide colour, faded as snap guides are this frame.
@@ -25062,6 +25428,9 @@ fn annotation_layer(
     let stable_id = document_annotation_layer_id(document_id, page_index);
     let selector = stable_id.clone();
     let context_control = interaction_control.clone();
+    // The active pane, where a link was followed, shows its destination's
+    // flash; the other pane does not.
+    let shows_link_flash = interaction_control.is_some();
     let redact_debug_markers = if interaction_control.is_some() {
         selected_redact_debug_markers(&scene, page_size, pdf_page_size, rotation)
     } else {
@@ -26647,6 +27016,30 @@ fn annotation_layer(
                             gpui::Hsla::white().opacity(0.6 * strength),
                         ));
                     }
+                    let link_flash = LINK_FLASH.with(|cell| *cell.borrow());
+                    if let Some((_, _, rect, strength)) = link_flash.filter(|(flash_document, page, _, _)| {
+                        shows_link_flash && *flash_document == document_id && *page == page_index
+                    }) {
+                        let local = transform.rect_to_local_pixels(rect);
+                        let chrome = crate::paper_chrome::chrome();
+                        let colour = gpui::Hsla::from(gpui::rgb(chrome.link_target));
+                        let fill = f32::from(chrome.link_target_percent) / 100.;
+                        window.paint_quad(
+                            gpui::fill(
+                                Bounds::new(
+                                    point(
+                                        page_bounds.origin.x + px(local.x as f32),
+                                        page_bounds.origin.y + px(local.y as f32),
+                                    ),
+                                    size(px(local.width as f32), px(local.height as f32)),
+                                ),
+                                colour.opacity(fill * strength),
+                            )
+                            .corner_radii(px(3.))
+                            .border_widths(px(1.5))
+                            .border_color(colour.opacity(0.9 * strength)),
+                        );
+                    }
                     interaction_chrome::paint_deferred_chrome(window);
                 },
             )
@@ -26751,7 +27144,7 @@ fn annotation_layer(
         })
         .context_menu(move |menu, _, cx| {
             // Edit PDF as the document is now, as its switch shows it.
-            let (editing_pdf, edit_pdf_available, table_row, edit, block, has_scale) =
+            let (editing_pdf, edit_pdf_available, table_row, edit, block, has_scale, auto_fit) =
                 context_control
                     .as_ref()
                     .and_then(WeakEntity::upgrade)
@@ -26763,6 +27156,7 @@ fn annotation_layer(
                             DocumentEditCapabilities::default(),
                             false,
                             false,
+                            None,
                         ),
                         |workspace| {
                             let workspace = workspace.read(cx);
@@ -26773,10 +27167,12 @@ fn annotation_layer(
                                 workspace.document_edit_capabilities(cx),
                                 workspace.selected_block(cx).is_some(),
                                 workspace.page_scale(document_id, page_index, cx).is_some(),
+                                workspace.text_box_auto_fit_menu_state(document_id, cx),
                             )
                         },
                     );
             let remove_scale = context_control.clone();
+            let auto_fit_target = context_control.clone();
             // A table row right-clicked in Edit PDF: its row items first.
             let menu = match table_row {
                 Some(blocked) => {
@@ -26820,6 +27216,37 @@ fn annotation_layer(
                         }))
                 })
                 .menu_with_disabled("Delete", Box::new(Delete), !edit.can_delete)
+                // Selected Text Boxes: ticked when every one fits its text;
+                // choosing it turns it on for all of them, or off when all
+                // have it.
+                .when_some(auto_fit, |menu, (all_on, enabled)| {
+                    menu.separator().item(
+                        PopupMenuItem::new(TEXT_BOX_AUTO_FIT_MENU_LABEL)
+                            .checked(all_on)
+                            .disabled(!enabled)
+                            .on_click(move |_, _, cx| {
+                                if let Some(workspace) =
+                                    auto_fit_target.as_ref().and_then(WeakEntity::upgrade)
+                                {
+                                    workspace.update(cx, |workspace, cx| {
+                                        if let Err(error) = workspace
+                                            .set_selected_text_boxes_auto_fit(
+                                                document_id,
+                                                !all_on,
+                                                cx,
+                                            )
+                                        {
+                                            workspace.set_status(
+                                                document_id,
+                                                error,
+                                                StatusSeverity::Error,
+                                            );
+                                        }
+                                    });
+                                }
+                            }),
+                    )
+                })
                 // A block selected in Edit PDF breaks into its parts.
                 .when(block, |menu| {
                     menu.separator()
@@ -28926,6 +29353,7 @@ impl Render for DocumentWorkspace {
         // A match the view went to, brought into view now that its page is
         // laid out, and the search of a document that changed under it.
         self.retry_find_reveal(cx);
+        self.retry_pending_place(cx);
         self.poll_find_stale(cx);
         self.poll_search_stale(cx);
         self.page_interactions.clear();
@@ -29663,6 +30091,8 @@ impl Render for DocumentWorkspace {
         SNAP_GUIDE_FADE.with(|fade| fade.set(self.snap_guide_fade));
         let flash = self.step_snapshot_flash(window, cx);
         SNAPSHOT_FLASH.with(|cell| *cell.borrow_mut() = flash);
+        let link_flash = self.step_link_flash(window, cx);
+        LINK_FLASH.with(|cell| *cell.borrow_mut() = link_flash);
         // The selected markup's text first: a press there edits it.
         let markup_text_cursor =
             self.markup_text_hover
@@ -30021,6 +30451,7 @@ impl Render for DocumentWorkspace {
                 expected_revision: annotation_scene.revision,
                 style: text_box.style().clone(),
                 locked: text_box.locked,
+                auto_fit: text_box.auto_fit(),
                 mutation_disabled: ink_mutation_disabled,
             };
             let needs_sync = text_box_property_inspector
@@ -30615,7 +31046,14 @@ impl Render for DocumentWorkspace {
             ))
             .child(
                 h_flex()
-                    .h(crate::layout_metrics::scaled(crate::layout_metrics::BAR))
+                    // As high as the viewer toolbar beside it, its buttons
+                    // in line with the toolbar's.
+                    .h(crate::layout_metrics::scaled(
+                        crate::toolbar_labels::toolbar_row_height(cx),
+                    ))
+                    .pb(crate::layout_metrics::scaled(
+                        crate::toolbar_labels::toolbar_row_extra(cx),
+                    ))
                     .flex_none()
                     .w_full()
                     .relative()

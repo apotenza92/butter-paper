@@ -10,7 +10,7 @@ use gpui_component::{
     button::{Button, ButtonGroup, ButtonVariants as _},
     h_flex,
     input::{Redo, Undo},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 
 use crate::accessible_button::accessible_icon_button;
@@ -110,8 +110,57 @@ const HALF_GAPS_SAVING_REMS: f32 = 1.75;
 
 /// The merged View menu button of the narrower forms.
 pub const VIEWER_PAGE_VIEW_MENU_ID: &str = "viewer-page-view-menu";
+/// The label of each view's indented "Mouse wheel" submenu in the narrow
+/// View menu. The spaces give the indent of the sub-options above it.
+pub const MOUSE_WHEEL_SUB_OPTION_LABEL: &str = "     Mouse wheel";
 /// The Split View toggle, after the page views.
 pub const VIEWER_SPLIT_VIEW_ID: &str = "viewer-split-view";
+
+/// The labelled slots: each control (or joined group) with its label line
+/// under it. Each label shortens the control's tooltip name.
+pub const HISTORY_SLOT_ID: &str = "viewer-history-slot";
+pub const PAGES_SLOT_ID: &str = "viewer-pages-slot";
+pub const ZOOM_SLOT_ID: &str = "viewer-zoom-slot";
+pub const FIT_SLOT_ID: &str = "viewer-fit-slot";
+pub const CONTINUOUS_SLOT_ID: &str = "viewer-continuous-slot";
+pub const SINGLE_PAGE_SLOT_ID: &str = "viewer-single-page-slot";
+pub const TWO_PAGES_SLOT_ID: &str = "viewer-two-pages-slot";
+pub const SPLIT_VIEW_SLOT_ID: &str = "viewer-split-view-slot";
+pub const PAGE_VIEW_MENU_SLOT_ID: &str = "viewer-page-view-menu-slot";
+pub const EDIT_PDF_SLOT_ID: &str = "viewer-edit-pdf-slot";
+pub const SCALE_SLOT_ID: &str = "viewer-scale-slot";
+pub const SIGNATURES_SLOT_ID: &str = "viewer-signatures-slot";
+
+/// Each slot's label, in title case as the commands' names are.
+pub const HISTORY_LABEL: &str = "Undo/Redo";
+pub const PAGES_LABEL: &str = "Page";
+pub const ZOOM_LABEL: &str = "Zoom";
+pub const CONTINUOUS_LABEL: &str = "Continuous";
+pub const SINGLE_PAGE_LABEL: &str = "Single Page";
+pub const TWO_PAGES_LABEL: &str = "Two Pages";
+pub const FIT_LABEL: &str = "Fit";
+pub const SPLIT_VIEW_LABEL: &str = "Split View";
+pub const PAGE_VIEW_MENU_LABEL: &str = "View";
+pub const EDIT_PDF_LABEL: &str = "Edit PDF";
+pub const SCALE_LABEL: &str = "Scale";
+pub const SIGNATURES_LABEL: &str = "Signatures";
+
+/// The widths of the labelled controls, in rems, for the room a wider
+/// label adds: Undo and Redo; the narrowest page field (two digits);
+/// the zoom with and without its steps; Fit Width and Fit Page; a
+/// page-view split button; the Split View toggle; the View menu button;
+/// Edit PDF; the Scale with and without the scale shown beside it (at its
+/// greatest width); and the signatures button.
+const HISTORY_CONTROL_REMS: f32 = 4.;
+const PAGES_CONTROL_REMS: f32 = 4.;
+const ZOOM_CONTROL_REMS: f32 = 10.25;
+const ZOOM_MENU_CONTROL_REMS: f32 = 5.625;
+const FIT_CONTROL_REMS: f32 = FIT_GROUP_REMS - 0.5;
+const PAGE_VIEW_CONTROL_REMS: f32 = TWO_PAGES_SPLIT_REMS - 0.5;
+const SPLIT_TOGGLE_CONTROL_REMS: f32 = SPLIT_TOGGLE_REMS - 0.5;
+const PAGE_VIEW_MENU_CONTROL_REMS: f32 = 3.875;
+const ICON_CONTROL_REMS: f32 = 2.;
+const SCALE_CONTROL_REMS: f32 = 4.;
 
 /// What a toolbar of a given width has room for. The whole toolbar changes
 /// form at once, from the widest to the narrowest. Each step gives up the
@@ -132,6 +181,9 @@ pub const VIEWER_SPLIT_VIEW_ID: &str = "viewer-split-view";
 ///   field the page in view alone, and the gaps are halved. Side panels
 ///   give way before the toolbar gets narrower than this form for the
 ///   widest document (signed, four digits).
+///
+/// While toolbar labels show, each form also needs the room its labels add
+/// ([`ViewerToolbarStrip::form_width`]); the narrowest form shows none.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 pub enum ViewerToolbarFit {
     Full,
@@ -360,6 +412,11 @@ pub struct ViewerToolbarStrip {
     scale_handler: Option<ScaleHandler>,
     /// The toolbar's width as last laid out.
     width: Rc<Cell<Pixels>>,
+    /// The room the labels add to each form, from the widest to the
+    /// narrowest, as last measured.
+    label_rooms: Rc<Cell<[Pixels; 7]>>,
+    /// The window's rem as last laid out.
+    rem: Rc<Cell<Pixels>>,
 }
 
 impl ViewerToolbarStrip {
@@ -386,6 +443,8 @@ impl ViewerToolbarStrip {
             scale_bounds: Rc::new(Cell::new(None)),
             scale_handler: None,
             width: Rc::new(Cell::new(Pixels::MAX)),
+            label_rooms: Rc::new(Cell::new([Pixels::ZERO; 7])),
+            rem: Rc::new(Cell::new(gpui::px(16.))),
         }
     }
 
@@ -469,6 +528,8 @@ impl ViewerToolbarStrip {
             scale_bounds: Rc::new(Cell::new(None)),
             scale_handler: None,
             width: Rc::new(Cell::new(Pixels::MAX)),
+            label_rooms: Rc::new(Cell::new([Pixels::ZERO; 7])),
+            rem: Rc::new(Cell::new(gpui::px(16.))),
         }
     }
 
@@ -618,18 +679,20 @@ impl ViewerToolbarStrip {
         self.split_view
     }
 
-    /// Synchronizes Two Pages view's wheel and cover settings from the
-    /// document without reporting them back.
+    /// Synchronizes Two Pages view's wheel, cover and Continuous scroll
+    /// settings from the document without reporting them back.
     pub fn sync_two_pages(
         &mut self,
         wheel: WheelBehavior,
         cover_alone: bool,
+        continuous_scroll: bool,
         cx: &mut Context<Self>,
     ) {
         if let Some(control) = &self.two_pages_control {
             control.update(cx, |control, cx| {
                 control.sync_wheel_behavior(wheel, cx);
                 control.sync_cover_alone(cover_alone, cx);
+                control.sync_continuous_scroll(continuous_scroll, cx);
             });
         }
     }
@@ -1076,9 +1139,15 @@ impl ViewerToolbarStrip {
     }
 
     /// The narrow forms' one View button: the view in use, and a menu of
-    /// the three page views, Cover page alone, Split View and each view's
-    /// mouse-wheel behaviour.
-    fn render_page_view_menu(&self, disabled: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// the three page views, each with its options indented under it (Two
+    /// Pages' Cover page alone and Continuous scroll, and each view's Mouse
+    /// wheel), then Split View.
+    fn render_page_view_menu(
+        &self,
+        disabled: bool,
+        fit: ViewerToolbarFit,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let continuous = self.continuous_control.clone();
         let Some(single_page) = self.single_page_control.clone() else {
             return div().into_any_element();
@@ -1110,6 +1179,9 @@ impl ViewerToolbarStrip {
         let cover_alone = two_pages
             .as_ref()
             .is_some_and(|control| control.read(cx).cover_alone());
+        let continuous_scroll = two_pages
+            .as_ref()
+            .is_none_or(|control| control.read(cx).continuous_scroll());
         let split_view = self.split_view;
         let tooltip: SharedString = match split_view {
             Some(true) => format!("View: {label}, Split View on"),
@@ -1127,18 +1199,36 @@ impl ViewerToolbarStrip {
             (PageViewMode::SinglePage, Some(single_page)),
             (PageViewMode::TwoPages, two_pages),
         ];
-        accessible_icon_button(
-            Button::new(VIEWER_PAGE_VIEW_MENU_ID)
-                .debug_selector(|| VIEWER_PAGE_VIEW_MENU_ID.into())
-                .accessibility_id(VIEWER_PAGE_VIEW_MENU_ID)
-                .outline()
-                .child(icon)
-                .dropdown_caret(true)
-                .tooltip(tooltip)
-                .disabled(disabled),
-            accessible,
-        )
-        .dropdown_menu(move |menu, window, cx| {
+        // The whole slot, the button and its label, opens the menu.
+        let line = Self::label_line(
+            PAGE_VIEW_MENU_SLOT_ID,
+            PAGE_VIEW_MENU_LABEL,
+            fit,
+            !disabled,
+            Vec::new(),
+            cx,
+        );
+        let slot = crate::toolbar_labels::MenuSlot::new(
+            PAGE_VIEW_MENU_SLOT_ID,
+            accessible_icon_button(
+                Button::new(VIEWER_PAGE_VIEW_MENU_ID)
+                    .debug_selector(|| VIEWER_PAGE_VIEW_MENU_ID.into())
+                    .accessibility_id(VIEWER_PAGE_VIEW_MENU_ID)
+                    .outline()
+                    .child(icon)
+                    .dropdown_caret(true)
+                    .tooltip(tooltip)
+                    .disabled(disabled),
+                accessible,
+            ),
+            line,
+        );
+        // Disabled, a press on the label opens nothing, as one on the
+        // button does not.
+        if disabled {
+            return slot.into_any_element();
+        }
+        slot.dropdown_menu(move |menu, window, cx| {
             let view = |control: Entity<PageViewControl>| {
                 move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     control.update(cx, |control, cx| control.activate(cx));
@@ -1152,16 +1242,30 @@ impl ViewerToolbarStrip {
                             .checked(selected && mode == *view_mode)
                             .on_click(view(control.clone())),
                     );
-                    // Two Pages view's option, under it, disabled in the
-                    // other views.
+                    // The view's options, indented under it, disabled in
+                    // the other views.
+                    let current = selected && mode == *view_mode;
                     if *view_mode == PageViewMode::TwoPages {
-                        menu = menu.item(crate::page_view_control::cover_alone_menu_item(
-                            control.clone(),
-                            cover_alone,
-                            selected && mode == PageViewMode::TwoPages,
-                            true,
-                        ));
+                        menu = menu
+                            .item(crate::page_view_control::cover_alone_menu_item(
+                                control.clone(),
+                                cover_alone,
+                                current,
+                                true,
+                            ))
+                            .item(crate::page_view_control::continuous_scroll_menu_item(
+                                control.clone(),
+                                continuous_scroll,
+                                current,
+                                true,
+                            ));
                     }
+                    menu = menu.item(Self::mouse_wheel_submenu(
+                        control.clone(),
+                        current,
+                        window,
+                        cx,
+                    ));
                 }
             }
             menu = menu.separator();
@@ -1175,37 +1279,43 @@ impl ViewerToolbarStrip {
                     },
                 ));
             }
-            menu = menu.separator();
-            for (view_mode, control) in controls.iter() {
-                let Some(control) = control.clone() else {
-                    continue;
-                };
-                let behavior = control.read(cx).wheel_behavior();
-                let label = format!("Mouse wheel in {}", view_mode.label());
-                menu = menu.submenu(label, window, cx, move |submenu, _, _| {
-                    let wheel = |control: Entity<PageViewControl>, behavior| {
-                        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                            control
-                                .update(cx, |control, cx| control.set_wheel_behavior(behavior, cx));
-                        }
-                    };
-                    submenu
-                        .check_side(gpui_component::Side::Right)
-                        .item(
-                            PopupMenuItem::new("Zoom")
-                                .checked(behavior == WheelBehavior::Zoom)
-                                .on_click(wheel(control.clone(), WheelBehavior::Zoom)),
-                        )
-                        .item(
-                            PopupMenuItem::new("Scroll")
-                                .checked(behavior == WheelBehavior::Scroll)
-                                .on_click(wheel(control.clone(), WheelBehavior::Scroll)),
-                        )
-                });
-            }
             menu
         })
         .into_any_element()
+    }
+
+    /// A view's "Mouse wheel" submenu (Zoom or Scroll) in the narrow View
+    /// menu, indented under the view's item. It is disabled, and does not
+    /// open, unless that view is the current view (`enabled`). A stock
+    /// submenu item has only a text label, so spaces before it give the
+    /// indent of the element sub-options above it.
+    fn mouse_wheel_submenu(
+        control: Entity<PageViewControl>,
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> PopupMenuItem {
+        let behavior = control.read(cx).wheel_behavior();
+        let submenu = PopupMenu::build(window, cx, move |submenu, _, _| {
+            let wheel = |control: Entity<PageViewControl>, behavior| {
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    control.update(cx, |control, cx| control.set_wheel_behavior(behavior, cx));
+                }
+            };
+            submenu
+                .check_side(gpui_component::Side::Right)
+                .item(
+                    PopupMenuItem::new("Zoom")
+                        .checked(behavior == WheelBehavior::Zoom)
+                        .on_click(wheel(control.clone(), WheelBehavior::Zoom)),
+                )
+                .item(
+                    PopupMenuItem::new("Scroll")
+                        .checked(behavior == WheelBehavior::Scroll)
+                        .on_click(wheel(control.clone(), WheelBehavior::Scroll)),
+                )
+        });
+        PopupMenuItem::submenu(MOUSE_WHEEL_SUB_OPTION_LABEL, submenu).disabled(!enabled)
     }
 
     /// The Split View toggle: an icon button, selected while the document
@@ -1240,6 +1350,130 @@ impl ViewerToolbarStrip {
                 "Split View, off"
             },
         )
+    }
+
+    /// The room the labels add to each form, from the widest to the
+    /// narrowest: for each labelled slot the form shows, what its label
+    /// with its side space needs beyond its control's width. The narrowest
+    /// form shows no labels.
+    fn measure_label_rooms(&self, window: &Window, cx: &App) -> [Pixels; 7] {
+        use crate::toolbar_labels::{ToolbarLabels, label_room, label_width};
+        if !ToolbarLabels::shown(cx) {
+            return [Pixels::ZERO; 7];
+        }
+        let rem = window.rem_size();
+        let room = |label: &str, control_rems: f32| {
+            label_room(label_width(label, window, cx), rem * control_rems, rem)
+        };
+        let history = room(HISTORY_LABEL, HISTORY_CONTROL_REMS);
+        let pages = if self.page_navigator.is_some() {
+            room(PAGES_LABEL, PAGES_CONTROL_REMS)
+        } else {
+            Pixels::ZERO
+        };
+        let zoom_present = self.zoom_control.is_some();
+        let zoom = room(ZOOM_LABEL, ZOOM_CONTROL_REMS);
+        let zoom_menu = room(ZOOM_LABEL, ZOOM_MENU_CONTROL_REMS);
+        let fit_group = room(FIT_LABEL, FIT_CONTROL_REMS);
+        let has_single = self.single_page_control.is_some();
+        let mut page_views = room(CONTINUOUS_LABEL, PAGE_VIEW_CONTROL_REMS);
+        if has_single {
+            page_views += room(SINGLE_PAGE_LABEL, PAGE_VIEW_CONTROL_REMS);
+        }
+        if self.two_pages_control.is_some() {
+            page_views += room(TWO_PAGES_LABEL, PAGE_VIEW_CONTROL_REMS);
+        }
+        if self.split_view.is_some() {
+            page_views += room(SPLIT_VIEW_LABEL, SPLIT_TOGGLE_CONTROL_REMS);
+        }
+        let view_menu = room(PAGE_VIEW_MENU_LABEL, PAGE_VIEW_MENU_CONTROL_REMS);
+        let edit_pdf = if self.edit_pdf.is_some() {
+            room(EDIT_PDF_LABEL, ICON_CONTROL_REMS)
+        } else {
+            Pixels::ZERO
+        };
+        let signatures = if self.signatures.is_some() {
+            room(SIGNATURES_LABEL, ICON_CONTROL_REMS)
+        } else {
+            Pixels::ZERO
+        };
+        let scale_present = self.scale.is_some();
+        ViewerToolbarFit::ALL.map(|fit| {
+            if fit.narrowest() {
+                return Pixels::ZERO;
+            }
+            let mut total = history + pages + edit_pdf + signatures;
+            if zoom_present {
+                total += if fit.steps_in_menu() { zoom_menu } else { zoom };
+            }
+            if !fit.fit_in_menu() {
+                total += fit_group;
+            }
+            if fit.view_menu() {
+                if has_single {
+                    total += view_menu;
+                }
+            } else {
+                total += page_views;
+            }
+            if scale_present {
+                let control = if fit.scale_shown() {
+                    SCALE_CONTROL_REMS + SCALE_LABEL_REMS
+                } else {
+                    SCALE_CONTROL_REMS
+                };
+                total += room(SCALE_LABEL, control);
+            }
+            total
+        })
+    }
+
+    /// The least toolbar width that shows `fit`, with the labels as last
+    /// laid out.
+    pub fn form_width(&self, fit: ViewerToolbarFit) -> Pixels {
+        let index = ViewerToolbarFit::ALL
+            .iter()
+            .position(|form| *form == fit)
+            .unwrap_or(0);
+        viewer_toolbar_form_width(
+            fit,
+            self.rem.get(),
+            self.signatures.is_some(),
+            self.page_digits,
+            self.edit_pdf.is_some(),
+        ) + self.label_rooms.get()[index]
+    }
+
+    /// The label line under a slot while labels show, or `None` while they
+    /// do not. The narrowest form keeps the line empty, so the controls
+    /// stay where they are.
+    fn label_line(
+        slot: &'static str,
+        label: &str,
+        fit: ViewerToolbarFit,
+        enabled: bool,
+        zones: Vec<crate::toolbar_labels::LabelZone>,
+        cx: &App,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        if !crate::toolbar_labels::ToolbarLabels::shown(cx) {
+            return None;
+        }
+        if fit.narrowest() {
+            return Some(crate::toolbar_labels::label_line(
+                slot,
+                None,
+                false,
+                Vec::new(),
+                cx,
+            ));
+        }
+        Some(crate::toolbar_labels::label_line(
+            slot,
+            Some(SharedString::from(label.to_owned())),
+            enabled,
+            zones,
+            cx,
+        ))
     }
 
     fn select_fit_preset(&mut self, preset: FitPreset, cx: &mut Context<Self>) {
@@ -1280,7 +1514,7 @@ impl ViewerToolbarStrip {
 
 /// What a toolbar `width` wide has room for; `edit_and_scale` when it
 /// shows the Edit PDF toggle and the Scale (a toolbar without them needs
-/// less).
+/// less). Without labels.
 pub fn viewer_toolbar_fit(
     width: Pixels,
     rem: Pixels,
@@ -1288,17 +1522,50 @@ pub fn viewer_toolbar_fit(
     digits: u32,
     edit_and_scale: bool,
 ) -> ViewerToolbarFit {
+    viewer_toolbar_fit_with_labels(
+        width,
+        rem,
+        signed,
+        digits,
+        edit_and_scale,
+        [Pixels::ZERO; 7],
+    )
+}
+
+/// As [`viewer_toolbar_fit`], with the room the labels add to each form
+/// (from the widest to the narrowest): a form shows only where its
+/// controls and their labels fit.
+pub fn viewer_toolbar_fit_with_labels(
+    width: Pixels,
+    rem: Pixels,
+    signed: bool,
+    digits: u32,
+    edit_and_scale: bool,
+    label_rooms: [Pixels; 7],
+) -> ViewerToolbarFit {
     ViewerToolbarFit::ALL
         .into_iter()
-        .find(|fit| {
-            let slot = if edit_and_scale {
-                0.
-            } else {
-                edit_scale_slot_rems(*fit)
-            };
-            width >= rem * (viewer_toolbar_rems(*fit, signed, digits) - slot)
+        .zip(label_rooms)
+        .find(|(fit, room)| {
+            width >= viewer_toolbar_form_width(*fit, rem, signed, digits, edit_and_scale) + *room
         })
-        .unwrap_or(ViewerToolbarFit::Narrowest)
+        .map_or(ViewerToolbarFit::Narrowest, |(fit, _)| fit)
+}
+
+/// The least toolbar width that shows `fit`, without labels.
+fn viewer_toolbar_form_width(
+    fit: ViewerToolbarFit,
+    rem: Pixels,
+    signed: bool,
+    digits: u32,
+    edit_and_scale: bool,
+) -> Pixels {
+    let slot = if edit_and_scale {
+        0.
+    } else {
+        edit_scale_slot_rems(fit)
+    };
+    rem * (viewer_toolbar_rems(fit, signed, digits) - slot)
 }
 
 impl EventEmitter<ViewerToolbarStripEvent> for ViewerToolbarStrip {}
@@ -1352,13 +1619,18 @@ impl Render for ViewerToolbarStrip {
         let signed = self.signatures.is_some();
         let edit_and_scale = self.edit_pdf.is_some();
 
-        let fit = viewer_toolbar_fit(
+        let label_rooms = self.measure_label_rooms(window, cx);
+        self.label_rooms.set(label_rooms);
+        self.rem.set(window.rem_size());
+        let fit = viewer_toolbar_fit_with_labels(
             self.width.get(),
             window.rem_size(),
             signed,
             self.page_digits,
             edit_and_scale,
+            label_rooms,
         );
+        let row_height = crate::toolbar_labels::toolbar_row_height(cx);
         // The narrowest form halves the gaps between groups and the edge
         // insets.
         let half = fit.narrowest();
@@ -1384,7 +1656,7 @@ impl Render for ViewerToolbarStrip {
             zoom.update(cx, |zoom, cx| zoom.set_menu_extras(extras, cx));
         }
         let page_view_menu = (fit.view_menu() && self.single_page_control.is_some())
-            .then(|| self.render_page_view_menu(disabled || cad_active, cx));
+            .then(|| self.render_page_view_menu(disabled || cad_active, fit, cx));
         let split_toggle = self
             .split_view
             .filter(|_| page_view_menu.is_none())
@@ -1395,11 +1667,44 @@ impl Render for ViewerToolbarStrip {
         // spaces either side keep the page navigator, zoom and layout
         // centred.
         let edit_pdf = self.edit_pdf.map(|on| {
-            let control = self.render_edit_pdf(on, disabled, cx);
-            let scale = self
-                .scale
-                .clone()
-                .map(|scale| self.render_scale_control(scale, fit, disabled, cx));
+            use crate::toolbar_labels::{LabelZone, labelled_slot};
+            let control = labelled_slot(
+                EDIT_PDF_SLOT_ID,
+                self.render_edit_pdf(on, disabled, cx),
+                Self::label_line(
+                    EDIT_PDF_SLOT_ID,
+                    EDIT_PDF_LABEL,
+                    fit,
+                    !disabled,
+                    vec![LabelZone::new(
+                        !disabled,
+                        cx.listener(|_, _: &ClickEvent, _, cx| {
+                            cx.emit(ViewerToolbarStripEvent::EditPdfToggled);
+                        }),
+                    )],
+                    cx,
+                ),
+            );
+            let scale = self.scale.clone().map(|scale| {
+                labelled_slot(
+                    SCALE_SLOT_ID,
+                    self.render_scale_control(scale, fit, disabled, cx),
+                    // The label acts as the ruler, the Scale's main half.
+                    Self::label_line(
+                        SCALE_SLOT_ID,
+                        SCALE_LABEL,
+                        fit,
+                        !disabled,
+                        vec![LabelZone::new(
+                            !disabled,
+                            cx.listener(|toolbar, _: &ClickEvent, window, cx| {
+                                toolbar.request_scale(ScaleRequest::Toggle, window, cx);
+                            }),
+                        )],
+                        cx,
+                    ),
+                )
+            });
             h_flex()
                 .map(|slot| {
                     if fit.narrowest() {
@@ -1416,6 +1721,28 @@ impl Render for ViewerToolbarStrip {
         });
         let has_right_controls = edit_pdf.is_some() || self.signatures.is_some();
         let history = self.render_history(fit);
+        let history_line = {
+            use crate::toolbar_labels::LabelZone;
+            let state = self.history;
+            let undo_focus = self.focus_handle.clone();
+            let redo_focus = self.focus_handle.clone();
+            // Each half of the label acts as the button above it.
+            Self::label_line(
+                HISTORY_SLOT_ID,
+                HISTORY_LABEL,
+                fit,
+                state.can_undo || state.can_redo,
+                vec![
+                    LabelZone::new(state.can_undo, move |_, window, cx| {
+                        undo_focus.dispatch_action(&UndoDocument, window, cx);
+                    }),
+                    LabelZone::new(state.can_redo, move |_, window, cx| {
+                        redo_focus.dispatch_action(&RedoDocument, window, cx);
+                    }),
+                ],
+                cx,
+            )
+        };
 
         // The shield alone, coloured by the verdict; its tooltip says what
         // it means, and a click lists the signatures.
@@ -1443,35 +1770,205 @@ impl Render for ViewerToolbarStrip {
                     "Signature invalid: the PDF changed after signing. Click for details.",
                 ),
             };
-            h_flex().flex_shrink_0().child(accessible_icon_button(
-                Button::new(VIEWER_SIGNATURES_ID)
-                    .debug_selector(|| VIEWER_SIGNATURES_ID.into())
-                    .accessibility_id(VIEWER_SIGNATURES_ID)
-                    .ghost()
-                    .icon(Icon::default().path(icon).text_color(color))
-                    .tooltip(label)
-                    .disabled(disabled)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+            let line = Self::label_line(
+                SIGNATURES_SLOT_ID,
+                SIGNATURES_LABEL,
+                fit,
+                !disabled,
+                vec![crate::toolbar_labels::LabelZone::new(
+                    !disabled,
+                    cx.listener(|_, _: &ClickEvent, _, cx| {
                         cx.emit(ViewerToolbarStripEvent::SignaturesRequested);
-                    })),
-                label,
-            ))
+                    }),
+                )],
+                cx,
+            );
+            crate::toolbar_labels::labelled_slot(
+                SIGNATURES_SLOT_ID,
+                accessible_icon_button(
+                    Button::new(VIEWER_SIGNATURES_ID)
+                        .debug_selector(|| VIEWER_SIGNATURES_ID.into())
+                        .accessibility_id(VIEWER_SIGNATURES_ID)
+                        .ghost()
+                        .icon(Icon::default().path(icon).text_color(color))
+                        .tooltip(label)
+                        .disabled(disabled)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                            cx.emit(ViewerToolbarStripEvent::SignaturesRequested);
+                        })),
+                    label,
+                ),
+                line,
+            )
         });
         let width = self.width.clone();
         let page_digits = self.page_digits;
         let toolbar = cx.entity().downgrade();
+        let rooms = self.label_rooms.clone();
+
+        use crate::toolbar_labels::{LabelZone, labelled_slot};
+        let history_slot = labelled_slot(
+            HISTORY_SLOT_ID,
+            h_flex()
+                .id(VIEWER_HISTORY_GROUP_ID)
+                .debug_selector(|| VIEWER_HISTORY_GROUP_ID.into())
+                .flex_shrink_0()
+                .child(history),
+            history_line,
+        );
+        // The label acts as the page field: it opens the field for typing.
+        let pages_slot = self.page_navigator.clone().map(|navigator| {
+            let enabled = {
+                let navigator = navigator.read(cx);
+                !navigator.is_disabled() && navigator.page_count() > 0
+            };
+            let field = navigator.clone();
+            let line = Self::label_line(
+                PAGES_SLOT_ID,
+                PAGES_LABEL,
+                fit,
+                enabled,
+                vec![LabelZone::new(enabled, move |_, window, cx| {
+                    field.update(cx, |navigator, cx| navigator.begin_entry(window, cx));
+                })],
+                cx,
+            );
+            labelled_slot(
+                PAGES_SLOT_ID,
+                crate::toolbar_group::toolbar_group(cx)
+                    .id(VIEWER_PAGES_GROUP_ID)
+                    .debug_selector(|| VIEWER_PAGES_GROUP_ID.into())
+                    .flex_shrink_0()
+                    .child(navigator),
+                line,
+            )
+        });
+        // The label acts as the zoom menu: it opens the menu.
+        let zoom_slot = self.zoom_control.clone().map(|control| {
+            let enabled = !control.read(cx).is_disabled();
+            let menu = control.clone();
+            let line = Self::label_line(
+                ZOOM_SLOT_ID,
+                ZOOM_LABEL,
+                fit,
+                enabled,
+                vec![LabelZone::new(enabled, move |_, _, cx| {
+                    menu.update(cx, |zoom, cx| zoom.open_menu(cx));
+                })],
+                cx,
+            );
+            labelled_slot(
+                ZOOM_SLOT_ID,
+                crate::toolbar_group::toolbar_group(cx)
+                    .id(VIEWER_ZOOM_GROUP_ID)
+                    .debug_selector(|| VIEWER_ZOOM_GROUP_ID.into())
+                    .flex_shrink_0()
+                    .child(control),
+                line,
+            )
+        });
+        // Each half of the label acts as the fit button above it.
+        let fit_slot = (!fit.fit_in_menu()).then(|| {
+            let zone = |preset: FitPreset, cx: &mut Context<Self>| {
+                LabelZone::new(
+                    !fit_disabled,
+                    cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        this.handle_fit_click(preset, event, cx);
+                    }),
+                )
+            };
+            let zones = vec![zone(FitPreset::Width, cx), zone(FitPreset::Page, cx)];
+            labelled_slot(
+                FIT_SLOT_ID,
+                h_flex().flex_shrink_0().child(fit_controls),
+                Self::label_line(FIT_SLOT_ID, FIT_LABEL, fit, !fit_disabled, zones, cx),
+            )
+        });
+        // A page view's label acts as its main half: a click shows the
+        // view, a double-click fits it too.
+        let page_view_slot = |slot: &'static str,
+                              label: &'static str,
+                              control: Entity<PageViewControl>,
+                              cx: &mut Context<Self>| {
+            let enabled = !control.read(cx).is_disabled();
+            let view = control.clone();
+            let line = Self::label_line(
+                slot,
+                label,
+                fit,
+                enabled,
+                vec![LabelZone::new(enabled, move |event, _, cx| {
+                    view.update(cx, |control, cx| {
+                        if event.click_count() == 2 {
+                            control.activate_fit(cx);
+                        } else {
+                            control.activate(cx);
+                        }
+                    });
+                })],
+                cx,
+            );
+            labelled_slot(slot, h_flex().flex_shrink_0().child(control), line)
+        };
+        let page_views = page_view_menu.is_none().then(|| {
+            let mut slots = vec![page_view_slot(
+                CONTINUOUS_SLOT_ID,
+                CONTINUOUS_LABEL,
+                self.continuous_control.clone(),
+                cx,
+            )];
+            if let Some(control) = self.single_page_control.clone() {
+                slots.push(page_view_slot(
+                    SINGLE_PAGE_SLOT_ID,
+                    SINGLE_PAGE_LABEL,
+                    control,
+                    cx,
+                ));
+            }
+            if let Some(control) = self.two_pages_control.clone() {
+                slots.push(page_view_slot(
+                    TWO_PAGES_SLOT_ID,
+                    TWO_PAGES_LABEL,
+                    control,
+                    cx,
+                ));
+            }
+            if let Some(toggle) = split_toggle {
+                let line = Self::label_line(
+                    SPLIT_VIEW_SLOT_ID,
+                    SPLIT_VIEW_LABEL,
+                    fit,
+                    !disabled,
+                    vec![LabelZone::new(
+                        !disabled,
+                        cx.listener(|_, _: &ClickEvent, _, cx| {
+                            cx.emit(ViewerToolbarStripEvent::SplitViewToggled);
+                        }),
+                    )],
+                    cx,
+                );
+                slots.push(labelled_slot(
+                    SPLIT_VIEW_SLOT_ID,
+                    h_flex().flex_shrink_0().child(toggle),
+                    line,
+                ));
+            }
+            slots
+        });
 
         h_flex()
             .on_prepaint(move |bounds, window, cx| {
                 // Whether the toolbar is compact follows the width laid
                 // out.
+                let rooms = rooms.get();
                 let band = |width: Pixels| {
-                    viewer_toolbar_fit(
+                    viewer_toolbar_fit_with_labels(
                         width,
                         window.rem_size(),
                         signed,
                         page_digits,
                         edit_and_scale,
+                        rooms,
                     )
                 };
                 let previous = band(width.replace(bounds.size.width));
@@ -1486,8 +1983,9 @@ impl Render for ViewerToolbarStrip {
             .debug_selector(|| VIEWER_TOOLBAR_ID.into())
             .tab_group()
             .w_full()
-            // A bar: 8 + 32 + 8, its line drawn inside.
-            .h(crate::layout_metrics::scaled(crate::layout_metrics::BAR))
+            // A bar: 8 + 32 + 8, its line drawn inside, and the label line
+            // under the controls while labels show.
+            .h(crate::layout_metrics::scaled(row_height))
             .flex_shrink_0()
             .min_w_0()
             .bg(cx.theme().background)
@@ -1533,13 +2031,7 @@ impl Render for ViewerToolbarStrip {
                                     .flex_1()
                                     .items_center()
                                     .map(|slot| if half { slot.pl_1() } else { slot.pl_2() })
-                                    .child(
-                                        h_flex()
-                                            .id(VIEWER_HISTORY_GROUP_ID)
-                                            .debug_selector(|| VIEWER_HISTORY_GROUP_ID.into())
-                                            .flex_shrink_0()
-                                            .child(history),
-                                    ),
+                                    .child(history_slot),
                             )
                             .child(
                                 h_flex()
@@ -1559,24 +2051,8 @@ impl Render for ViewerToolbarStrip {
                                         }
                                     })
                                     .py_1()
-                                    .when_some(self.page_navigator.clone(), |toolbar, navigator| {
-                                        toolbar.child(
-                                            crate::toolbar_group::toolbar_group(cx)
-                                                .id(VIEWER_PAGES_GROUP_ID)
-                                                .debug_selector(|| VIEWER_PAGES_GROUP_ID.into())
-                                                .flex_shrink_0()
-                                                .child(navigator),
-                                        )
-                                    })
-                                    .when_some(self.zoom_control.clone(), |toolbar, control| {
-                                        toolbar.child(
-                                            crate::toolbar_group::toolbar_group(cx)
-                                                .id(VIEWER_ZOOM_GROUP_ID)
-                                                .debug_selector(|| VIEWER_ZOOM_GROUP_ID.into())
-                                                .flex_shrink_0()
-                                                .child(control),
-                                        )
-                                    })
+                                    .children(pages_slot)
+                                    .children(zoom_slot)
                                     .child(
                                         h_flex()
                                             .id(VIEWER_PAGE_LAYOUT_ID)
@@ -1594,48 +2070,11 @@ impl Render for ViewerToolbarStrip {
                                             )
                                             // Narrow, the fit presets are in the
                                             // zoom menu.
-                                            .when(!fit.fit_in_menu(), |layout| {
-                                                layout.child(
-                                                    h_flex().flex_shrink_0().child(fit_controls),
-                                                )
-                                            })
-                                            .map(|layout| match page_view_menu {
-                                                // Narrower still, one menu button
-                                                // holds both page views.
-                                                Some(menu) => layout
-                                                    .child(h_flex().flex_shrink_0().child(menu)),
-                                                None => layout
-                                                    .child(
-                                                        h_flex()
-                                                            .flex_shrink_0()
-                                                            .child(self.continuous_control.clone()),
-                                                    )
-                                                    .when_some(
-                                                        self.single_page_control.clone(),
-                                                        |toolbar, control| {
-                                                            toolbar.child(
-                                                                h_flex()
-                                                                    .flex_shrink_0()
-                                                                    .child(control),
-                                                            )
-                                                        },
-                                                    )
-                                                    .when_some(
-                                                        self.two_pages_control.clone(),
-                                                        |toolbar, control| {
-                                                            toolbar.child(
-                                                                h_flex()
-                                                                    .flex_shrink_0()
-                                                                    .child(control),
-                                                            )
-                                                        },
-                                                    )
-                                                    .when_some(split_toggle, |toolbar, toggle| {
-                                                        toolbar.child(
-                                                            h_flex().flex_shrink_0().child(toggle),
-                                                        )
-                                                    }),
-                                            })
+                                            .children(fit_slot)
+                                            // Narrower still, one menu button holds
+                                            // the page views.
+                                            .children(page_view_menu)
+                                            .children(page_views.into_iter().flatten())
                                             .when_some(
                                                 self.cad_view_control.clone(),
                                                 |toolbar, control| {

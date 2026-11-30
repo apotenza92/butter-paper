@@ -167,15 +167,33 @@ impl DocumentWorkspace {
                 .is_none()
                 .then(|| list.base_handle.offset())
         };
-        let (returning, current_page) = session.update(cx, |session, cx| {
+        // Each pane keeps the thumbnails selected in it.
+        let leaving_selection = self
+            .page_selection
+            .take_if(|selection| selection.document_id == document_id)
+            .map(|selection| (selection.pages, selection.anchor));
+        let (returning, returning_selection, current_page) = session.update(cx, |session, cx| {
             session.swap_panes();
-            let returning = session
+            let (returning, returning_selection) = session
                 .split
                 .as_mut()
-                .and_then(|split| std::mem::replace(&mut split.other_thumbnail_scroll, leaving));
+                .map(|split| {
+                    (
+                        std::mem::replace(&mut split.other_thumbnail_scroll, leaving),
+                        std::mem::replace(&mut split.other_page_selection, leaving_selection),
+                    )
+                })
+                .unwrap_or_default();
             cx.notify();
-            (returning, session.current_page)
+            (returning, returning_selection, session.current_page)
         });
+        if let Some((pages, anchor)) = returning_selection {
+            self.page_selection = Some(pages::PageSelection {
+                document_id,
+                pages,
+                anchor,
+            });
+        }
         match returning {
             Some(offset) => {
                 let mut list = self.thumbnail_scroll.0.borrow_mut();
@@ -186,11 +204,6 @@ impl DocumentWorkspace {
                 .thumbnail_scroll
                 .scroll_to_item(current_page as usize, ScrollStrategy::Nearest),
         }
-        // The thumbnails selected were picked in the other pane.
-        self.page_selection = self
-            .page_selection
-            .take()
-            .filter(|selection| selection.document_id != document_id);
         // What was painted belongs to the pane that was active; the next
         // frame records the newly active pane's.
         self.viewport_bounds.remove(&document_id);
@@ -379,6 +392,9 @@ impl DocumentWorkspace {
             let view = &other.view_state;
             other.viewer.configure(view.mode(), view.zoom_percent());
             other.viewer.configure_cover_alone(view.cover_alone());
+            other
+                .viewer
+                .configure_two_pages_continuous(view.two_pages_continuous());
             other.viewer.configure_cad(view.cad_view_active().then(|| {
                 (
                     match view.cad_organisation() {
@@ -482,7 +498,7 @@ impl DocumentWorkspace {
             } else if other.picked_page_scroll != Some(other.viewer.logical_scroll()) {
                 other.picked_page_scroll = None;
             }
-            if other.view_state.mode().scrolls()
+            if other.view_state.scrolls()
                 && other.picked_page_scroll.is_none()
                 && let Some(visible) = plan.current_page
                 && !(same_row(visible, other.current_page)

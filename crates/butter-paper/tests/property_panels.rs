@@ -26,6 +26,7 @@ fn text_box_snapshot() -> TextBoxPropertySnapshot {
         expected_revision: 3,
         style: TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap(),
         locked: false,
+        auto_fit: true,
         mutation_disabled: false,
     }
 }

@@ -436,6 +436,8 @@ pub struct NativeDocumentSession {
     /// A page to frame once the new layout is planned: centred for Fit
     /// Page, centred across for Fit Width.
     pub(crate) pending_page_frame: Option<(u32, crate::document_viewer::ViewerFitPreset)>,
+    /// Back and Forward for the active pane's view.
+    pub(crate) view_history: crate::view_history::ViewHistory,
     pub(crate) generation: u64,
     pub(crate) save_generation: u64,
     pub(crate) image_prepare_generation: u64,
@@ -539,6 +541,7 @@ pub(crate) struct PaneView {
     pub(crate) pending_page_view_scroll: Option<(u32, (f32, f32))>,
     pub(crate) pending_zoom_anchor: Option<crate::zoom_anchor::ZoomAnchor>,
     pub(crate) pending_page_frame: Option<(u32, crate::document_viewer::ViewerFitPreset)>,
+    pub(crate) view_history: crate::view_history::ViewHistory,
     pub(crate) viewport_size: Option<(f32, f32)>,
     pub(crate) adaptive_performance: AdaptiveViewerPerformance,
     pub(crate) adaptive_last_evaluated_at: Option<Instant>,
@@ -554,6 +557,9 @@ pub(crate) struct SplitView {
     /// Where the other pane left the Page Thumbnails list, if it was
     /// ever active: it goes back there when that pane is active again.
     pub(crate) other_thumbnail_scroll: Option<gpui::Point<gpui::Pixels>>,
+    /// The thumbnails selected in the other pane, and where a Shift-click
+    /// range starts: they are selected again when that pane is active.
+    pub(crate) other_page_selection: Option<(std::collections::BTreeSet<u32>, u32)>,
 }
 
 /// The left pane's width for a `ratio` of a canvas `width` wide with a
@@ -653,6 +659,7 @@ impl NativeDocumentSession {
             pending_page_view_scroll: None,
             pending_zoom_anchor: None,
             pending_page_frame: None,
+            view_history: Default::default(),
             generation,
             save_generation: 0,
             image_prepare_generation: 0,
@@ -840,6 +847,7 @@ impl NativeDocumentSession {
         viewer.set_paper(self.paper);
         viewer.configure(self.view_state.mode(), self.view_state.zoom_percent());
         viewer.configure_cover_alone(self.view_state.cover_alone());
+        viewer.configure_two_pages_continuous(self.view_state.two_pages_continuous());
         let (scroll_x, scroll_y) = self.viewer.logical_scroll();
         let mut view_state = self.view_state.clone();
         view_state.set_scroll(scroll_x, scroll_y);
@@ -868,6 +876,8 @@ impl NativeDocumentSession {
                 )),
                 crate::native_document_view_state::ViewerZoomPreset::Manual => None,
             },
+            // The new pane starts with the history of the view it copies.
+            view_history: self.view_history.clone(),
             viewport_size: None,
             adaptive_performance: AdaptiveViewerPerformance::default(),
             adaptive_last_evaluated_at: None,
@@ -877,6 +887,7 @@ impl NativeDocumentSession {
             active: PaneSide::Left,
             ratio: 0.5,
             other_thumbnail_scroll: None,
+            other_page_selection: None,
         });
     }
 
@@ -919,6 +930,7 @@ impl NativeDocumentSession {
             &mut other.pending_zoom_anchor,
         );
         std::mem::swap(&mut self.pending_page_frame, &mut other.pending_page_frame);
+        std::mem::swap(&mut self.view_history, &mut other.view_history);
         std::mem::swap(&mut self.viewport_size, &mut other.viewport_size);
         std::mem::swap(
             &mut self.adaptive_performance,

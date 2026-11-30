@@ -17056,7 +17056,14 @@ fn unselected_line_arrow_and_length_hover_controls_start_endpoint_drag_on_first_
     let line_start = project(100., 550.);
     cx.simulate_mouse_move(line_start, None, Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(feedback_handles_at(cx, line_start).is_empty());
+    // A snapping creation tool shows its snap indicator (an outline) at a
+    // snappable point; only a filled hot handle would be select feedback.
+    assert!(
+        feedback_handles_at(cx, line_start)
+            .iter()
+            .all(|quad| quad.background != quad.border_color.into()),
+        "a creation tool shows no hot handle",
+    );
     workspace
         .update(cx, |workspace, cx| {
             workspace.set_annotation_tool(request.document_id, AnnotationTool::Select, cx)
@@ -17343,7 +17350,14 @@ fn unselected_cloud_hover_controls_start_vertex_drag_on_first_press_on_native_st
         .unwrap();
     cx.simulate_mouse_move(hot, None, Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(feedback_handles_at(cx, hot).is_empty());
+    // A snapping creation tool shows its snap indicator (an outline) at a
+    // snappable point; only a filled hot handle would be select feedback.
+    assert!(
+        feedback_handles_at(cx, hot)
+            .iter()
+            .all(|quad| quad.background != quad.border_color.into()),
+        "a creation tool shows no hot handle",
+    );
     workspace
         .update(cx, |workspace, cx| {
             workspace.set_annotation_tool(request.document_id, AnnotationTool::Select, cx)
@@ -17557,7 +17571,14 @@ fn unselected_arc_hover_controls_start_control_drag_on_first_press_on_native_sta
         .unwrap();
     cx.simulate_mouse_move(hot, None, Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(feedback_handles_at(cx, hot).is_empty());
+    // A snapping creation tool shows its snap indicator (an outline) at a
+    // snappable point; only a filled hot handle would be select feedback.
+    assert!(
+        feedback_handles_at(cx, hot)
+            .iter()
+            .all(|quad| quad.background != quad.border_color.into()),
+        "a creation tool shows no hot handle",
+    );
     workspace
         .update(cx, |workspace, cx| {
             workspace.set_annotation_tool(request.document_id, AnnotationTool::Select, cx)
@@ -17770,7 +17791,14 @@ fn unselected_vertex_path_hover_controls_start_drag_on_first_press_on_native_sta
         .unwrap();
     cx.simulate_mouse_move(hot, None, Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(feedback_handles_at(cx, hot).is_empty());
+    // A snapping creation tool shows its snap indicator (an outline) at a
+    // snappable point; only a filled hot handle would be select feedback.
+    assert!(
+        feedback_handles_at(cx, hot)
+            .iter()
+            .all(|quad| quad.background != quad.border_color.into()),
+        "a creation tool shows no hot handle",
+    );
     workspace
         .update(cx, |workspace, cx| {
             workspace.set_annotation_tool(request.document_id, AnnotationTool::Select, cx)
@@ -17997,7 +18025,14 @@ fn unselected_measurement_path_hover_controls_start_drag_on_first_press_on_nativ
         .unwrap();
     cx.simulate_mouse_move(hot, None, Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(feedback_handles_at(cx, hot).is_empty());
+    // A snapping creation tool shows its snap indicator (an outline) at a
+    // snappable point; only a filled hot handle would be select feedback.
+    assert!(
+        feedback_handles_at(cx, hot)
+            .iter()
+            .all(|quad| quad.background != quad.border_color.into()),
+        "a creation tool shows no hot handle",
+    );
     workspace
         .update(cx, |workspace, cx| {
             workspace.set_annotation_tool(request.document_id, AnnotationTool::Select, cx)
@@ -34366,6 +34401,30 @@ fn real_semantic_snapping_line_and_length_save_close_and_fresh_workspace_reopen(
         .debug_bounds(DOCUMENT_LINE_TOOL_ID)
         .expect("the real GPUI Component Line button must render");
     cx.simulate_click(line_button.center(), Modifiers::default());
+    // Hovering before the first press already snaps: the indicator shows at
+    // the rectangle's corner, and nothing is placed.
+    cx.simulate_mouse_move(to_view(102., 100.), None, Modifiers::default());
+    let hover_decision = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.semantic_snap_decision(document_id, cx)
+        })
+        .expect("the real Line tool must snap on hover before the first press");
+    assert!(
+        (hover_decision.point.x - 100.).abs() <= 0.001
+            && (hover_decision.point.y - 100.).abs() <= 0.001,
+        "{:?} is the rectangle corner",
+        hover_decision.point
+    );
+    assert_eq!(hover_decision.owner_id.as_ref(), Some(&reference_id));
+    cx.simulate_mouse_move(to_view(400., 600.), None, Modifiers::default());
+    assert!(
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.semantic_snap_decision(document_id, cx)
+            })
+            .is_none(),
+        "the hover indicator follows the pointer away from the target",
+    );
     cx.simulate_mouse_down(to_view(102., 100.), MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_move(
         to_view(150., 198.),
@@ -53574,6 +53633,332 @@ fn dragging_a_callout_knee_or_leader_during_text_edit_commits_the_text_and_drags
     assert!(moved.text_box.x > after.text_box.x + 10.);
 }
 
+/// Draws a new Cloud+ from `from` to `to` (page points) and types " new"
+/// into the caption editor that its creation opens. Returns the new Cloud+.
+fn new_cloud_plus_with_typed_text(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    document_id: DocumentId,
+    from: (f32, f32),
+    to: (f32, f32),
+    cx: &mut gpui::VisualTestContext,
+) -> CloudPlusAnnotation {
+    let before = snapshot_of(workspace, document_id, cx).cloud_pluses;
+    cx.simulate_keystrokes("k");
+    let project = page_projection(cx, document_id);
+    cx.simulate_click(project(from.0, from.1), Modifiers::default());
+    cx.simulate_click(project(to.0, to.1), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let input = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+        .expect("a new Cloud+ opens its caption editor");
+    assert!(
+        cx.update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window)),
+        "the new Cloud+'s caption editor has the keyboard"
+    );
+    cx.simulate_keystrokes("end");
+    cx.simulate_keystrokes("n e w");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let snapshot = snapshot_of(workspace, document_id, cx);
+    assert_eq!(snapshot.cloud_pluses.len(), before.len() + 1);
+    snapshot
+        .cloud_pluses
+        .into_iter()
+        .find(|candidate| before.iter().all(|old| old.id != candidate.id))
+        .unwrap()
+}
+
+/// Right after a new Cloud+ is placed, its caption editor has the keyboard.
+/// A drag on its cloud then keeps the typed text and moves the Cloud+ in
+/// the same press; a drag on its caption box edge moves the caption.
+#[gpui::test]
+fn a_new_cloud_plus_moves_by_its_cloud_and_caption_while_its_text_is_typed(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let cloud_plus =
+        new_cloud_plus_with_typed_text(&workspace, document_id, (120., 420.), (260., 520.), cx);
+    let project = page_projection(cx, document_id);
+    // A point on the scallops a quarter along one edge, clear of the
+    // cloud's resize handles.
+    let rect = cloud_plus.cloud_rectangle().unwrap();
+    let quarter = PdfPoint {
+        x: rect.x + rect.width * 0.25,
+        y: rect.y,
+    };
+    let outline = workspace.read_with(cx, |workspace, cx| {
+        workspace.annotation_scene(document_id, 0, cx).cloud_pluses[0]
+            .scallop_path
+            .iter()
+            .copied()
+            .min_by(|a, b| {
+                let da = (a.x - quarter.x).hypot(a.y - quarter.y);
+                let db = (b.x - quarter.x).hypot(b.y - quarter.y);
+                da.total_cmp(&db)
+            })
+            .unwrap()
+    });
+    let from = project(outline.x as f32, outline.y as f32);
+    press_drag_release(cx, from, point(from.x + px(40.), from.y + px(25.)));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+        None,
+        "the press on the cloud ended the typing"
+    );
+    let moved = snapshot_of(&workspace, document_id, cx).cloud_pluses[0].clone();
+    assert!(moved.content().ends_with("new"), "{:?}", moved.content());
+    assert!(
+        moved.cloud_points()[0].x > cloud_plus.cloud_points()[0].x + 10.,
+        "the same press moved the cloud: {:?} -> {:?}",
+        cloud_plus.cloud_points(),
+        moved.cloud_points()
+    );
+    assert!(
+        moved.text_box.x > cloud_plus.text_box.x + 10.,
+        "the caption moved with the cloud"
+    );
+    assert!(
+        (moved.cloud_rectangle().unwrap().width - rect.width).abs() < 1e-6,
+        "the cloud moved and kept its size"
+    );
+
+    // A second new Cloud+, with its caption typed: its caption box moves
+    // from its edge, and the cloud stays.
+    let second =
+        new_cloud_plus_with_typed_text(&workspace, document_id, (300., 150.), (420., 230.), cx);
+    let project = page_projection(cx, document_id);
+    let text_box = second.text_box;
+    // Just outside the caption box's west edge, a quarter up and clear of
+    // its resize handles: the editor does not reach there, and the press is
+    // still on the box.
+    let edge = project(
+        text_box.x as f32,
+        (text_box.y + text_box.height / 4.) as f32,
+    );
+    let from = point(edge.x - px(2.), edge.y);
+    press_drag_release(cx, from, point(from.x + px(30.), from.y + px(40.)));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+        None,
+        "the press on the caption edge ended the typing"
+    );
+    let after = snapshot_of(&workspace, document_id, cx);
+    let caption_moved = after
+        .cloud_pluses
+        .iter()
+        .find(|candidate| candidate.id == second.id)
+        .unwrap();
+    assert!(
+        caption_moved.content().ends_with("new"),
+        "{:?}",
+        caption_moved.content()
+    );
+    assert!(
+        (caption_moved.text_box.y - text_box.y).abs() > 10.,
+        "the same press moved the caption: {text_box:?} -> {:?}",
+        caption_moved.text_box
+    );
+    assert_eq!(caption_moved.cloud_points(), second.cloud_points());
+
+    // A third new Cloud+: its leader's knee drags while its text is typed.
+    let third =
+        new_cloud_plus_with_typed_text(&workspace, document_id, (120., 150.), (220., 230.), cx);
+    let project = page_projection(cx, document_id);
+    let knee = third.leader_points()[1];
+    let from = project(knee.x as f32, knee.y as f32);
+    press_drag_release(cx, from, point(from.x + px(5.), from.y + px(30.)));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+        None,
+        "the press on the knee ended the typing"
+    );
+    let after = snapshot_of(&workspace, document_id, cx);
+    let knee_moved = after
+        .cloud_pluses
+        .iter()
+        .find(|candidate| candidate.id == third.id)
+        .unwrap();
+    assert!(
+        knee_moved.content().ends_with("new"),
+        "{:?}",
+        knee_moved.content()
+    );
+    assert_ne!(
+        knee_moved.leader_points(),
+        third.leader_points(),
+        "the same press dragged the knee"
+    );
+}
+
+/// Drags a Cloud+'s caption box by the band just outside its west edge, a
+/// quarter up, by `delta` page points in eight steps. Returns the leader that
+/// the page draws after each step, while the drag goes on.
+fn drag_cloud_plus_caption(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    document_id: DocumentId,
+    id: &MarkupId,
+    delta: (f64, f64),
+    cx: &mut gpui::VisualTestContext,
+) -> Vec<Vec<PdfPoint>> {
+    let text_box = snapshot_of(workspace, document_id, cx)
+        .cloud_pluses
+        .into_iter()
+        .find(|candidate| &candidate.id == id)
+        .unwrap()
+        .text_box;
+    let project = page_projection(cx, document_id);
+    let grab = (text_box.x, text_box.y + text_box.height / 4.);
+    let edge = project(grab.0 as f32, grab.1 as f32);
+    let target = project((grab.0 + delta.0) as f32, (grab.1 + delta.1) as f32);
+    let from = point(edge.x - px(2.), edge.y);
+    let to = point(target.x - px(2.), target.y);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let mut frames = Vec::new();
+    let steps = 8;
+    for step in 1..=steps {
+        let t = step as f32 / steps as f32;
+        let at = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let scene = workspace.read_with(cx, |workspace, cx| {
+            workspace.annotation_scene(document_id, 0, cx)
+        });
+        let drawn = scene
+            .cloud_pluses
+            .iter()
+            .find(|candidate| &candidate.id == id)
+            .unwrap();
+        frames.push(drawn.leader_points.clone());
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    frames
+}
+
+/// Moves `points` by minus `origin`, so two Cloud+ markups drawn at other
+/// places compare.
+fn relative_to(points: &[PdfPoint], origin: PdfPoint) -> Vec<(f64, f64)> {
+    points
+        .iter()
+        .map(|point| (point.x - origin.x, point.y - origin.y))
+        .collect()
+}
+
+fn box_origin(rect: PdfRect) -> PdfPoint {
+    PdfPoint {
+        x: rect.x,
+        y: rect.y,
+    }
+}
+
+fn assert_same_leader(left: &[(f64, f64)], right: &[(f64, f64)], what: &str) {
+    assert_eq!(left.len(), right.len(), "{what}: {left:?} {right:?}");
+    for (a, b) in left.iter().zip(right) {
+        assert!(
+            (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5,
+            "{what}: {left:?} {right:?}"
+        );
+    }
+}
+
+/// A caption moved while a new Cloud+'s first text is typed routes the
+/// leader as the same move on an accepted Cloud+ does, while the drag goes
+/// on and at its end, and the typed text is kept.
+#[gpui::test]
+fn a_new_cloud_plus_caption_move_while_typing_routes_the_leader_as_an_accepted_one(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    // The accepted Cloud+: typed, then Enter.
+    let accepted =
+        new_cloud_plus_with_typed_text(&workspace, document_id, (120., 420.), (260., 520.), cx);
+    cx.simulate_keystrokes("enter");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+        None
+    );
+    let accepted = snapshot_of(&workspace, document_id, cx)
+        .cloud_pluses
+        .into_iter()
+        .find(|candidate| candidate.id == accepted.id)
+        .unwrap();
+    assert!(
+        workspace.update(cx, |workspace, cx| workspace.select_annotation(
+            document_id,
+            &accepted.id,
+            cx
+        ))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // The new Cloud+, the same size, with its text still typed.
+    let typing =
+        new_cloud_plus_with_typed_text(&workspace, document_id, (320., 120.), (460., 220.), cx);
+    let accepted_origin = accepted.cloud_points()[0];
+    let typing_origin = typing.cloud_points()[0];
+    assert_same_leader(
+        &relative_to(&[box_origin(accepted.text_box)], accepted_origin),
+        &relative_to(&[box_origin(typing.text_box)], typing_origin),
+        "both captions start at the same place beside their clouds",
+    );
+
+    // Each caption goes across to the far side of its cloud.
+    let delta = (-300., -10.);
+    let typing_frames = drag_cloud_plus_caption(&workspace, document_id, &typing.id, delta, cx);
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+        None,
+        "the press on the caption band ended the typing"
+    );
+    assert!(
+        workspace.update(cx, |workspace, cx| workspace.select_annotation(
+            document_id,
+            &accepted.id,
+            cx
+        ))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let accepted_frames = drag_cloud_plus_caption(&workspace, document_id, &accepted.id, delta, cx);
+
+    for (index, (left, right)) in accepted_frames.iter().zip(&typing_frames).enumerate() {
+        assert_same_leader(
+            &relative_to(left, accepted_origin),
+            &relative_to(right, typing_origin),
+            &format!("the leader drawn at drag step {index}"),
+        );
+    }
+    let after = snapshot_of(&workspace, document_id, cx);
+    let find = |id: &MarkupId| {
+        after
+            .cloud_pluses
+            .iter()
+            .find(|candidate| &candidate.id == id)
+            .unwrap()
+            .clone()
+    };
+    let (moved_accepted, moved_typing) = (find(&accepted.id), find(&typing.id));
+    assert!(
+        moved_typing.content().ends_with("new"),
+        "{:?}",
+        moved_typing.content()
+    );
+    assert!(
+        moved_typing.text_box.x < typing.text_box.x - 200.,
+        "the caption moved across: {:?}",
+        moved_typing.text_box
+    );
+    assert_same_leader(
+        &relative_to(moved_accepted.leader_points(), accepted_origin),
+        &relative_to(moved_typing.leader_points(), typing_origin),
+        "the leader after the move",
+    );
+    assert_same_leader(
+        &relative_to(&[box_origin(moved_accepted.text_box)], accepted_origin),
+        &relative_to(&[box_origin(moved_typing.text_box)], typing_origin),
+        "the caption after the move",
+    );
+}
+
 /// A Text Box edited in place resizes from its edge handle in the press that
 /// commits its text; a press in the text keeps the caret.
 #[gpui::test]
@@ -53789,4 +54174,941 @@ fn a_press_on_empty_page_only_finishes_the_typing_in_a_properties_field(cx: &mut
         Some(butter_paper::document_workspace::CLICK_OUT_TYPING_STATUS),
         "the typing ended"
     );
+}
+
+/// A Text Box tool ready on a fitted page, with the page projection.
+fn text_box_tool_workspace(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<DocumentWorkspace>,
+    DocumentId,
+    &mut gpui::VisualTestContext,
+    impl Fn(f32, f32) -> Point<Pixels> + use<>,
+) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::TextBox, cx)
+        })
+        .unwrap();
+    let project = page_projection(cx, document_id);
+    (workspace, document_id, cx, project)
+}
+
+fn only_text_box(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    document_id: DocumentId,
+    cx: &mut gpui::VisualTestContext,
+) -> TextBoxAnnotation {
+    let snapshot = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert_eq!(snapshot.text_boxes.len(), 1, "{:?}", snapshot.text_boxes);
+    snapshot.text_boxes[0].clone()
+}
+
+/// A one-line box opens at the press, 12 pt Helvetica in a 3 pt margin:
+/// four ems wide and one 13.8 pt line tall, its caret ready.
+fn assert_quick_box_is_open(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    cx: &mut gpui::VisualTestContext,
+) {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    let rect = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_rect())
+        .expect("a click in place opens a Text Box editor");
+    assert!((rect.x - 200.).abs() < 0.5, "{rect:?}");
+    assert!((rect.y + rect.height - 500.).abs() < 0.5, "{rect:?}");
+    assert!((rect.height - 19.8).abs() < 0.001, "{rect:?}");
+    assert!((rect.width - (12. * 4. + 6.)).abs() < 0.001, "{rect:?}");
+    let focus = workspace
+        .read_with(cx, |workspace, cx| workspace.pending_text_box_focus(cx))
+        .unwrap();
+    assert!(
+        cx.update(|window, _| focus.is_focused(window)),
+        "the caret is in it"
+    );
+    assert!(cx.debug_bounds(DOCUMENT_TEXT_BOX_EDITOR_ID).is_some());
+}
+
+#[gpui::test]
+fn a_double_click_with_the_text_box_tool_opens_a_one_line_box_ready_to_type(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, document_id, cx, project) = text_box_tool_workspace(cx);
+    let at = project(200., 500.);
+    cx.simulate_click(at, Modifiers::default());
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+    });
+    assert_quick_box_is_open(&workspace, cx);
+    cx.simulate_keystrokes("H e l l o");
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let text_box = only_text_box(&workspace, document_id, cx);
+    assert_eq!(text_box.content(), "Hello");
+    assert!(text_box.auto_fit(), "a new box fits its text");
+    // Committed, it hugs its text from the press point.
+    assert_eq!(text_box.layout_rect, text_box.fitted_rect());
+    assert!(text_box.layout_rect.width < 12. * 4. + 6.);
+    assert!((text_box.layout_rect.x - 200.).abs() < 0.5);
+    assert!((text_box.layout_rect.y + text_box.layout_rect.height - 500.).abs() < 0.5);
+}
+
+#[gpui::test]
+fn a_click_then_a_click_in_place_opens_a_one_line_box_and_an_empty_one_is_discarded(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, document_id, cx, project) = text_box_tool_workspace(cx);
+    let at = project(200., 500.);
+    cx.simulate_click(at, Modifiers::default());
+    assert!(
+        workspace
+            .read_with(cx, |workspace, _| workspace.pending_text_box_rect())
+            .is_none(),
+        "one click only places the first corner"
+    );
+    cx.simulate_click(at + point(px(1.), px(1.)), Modifiers::default());
+    assert_quick_box_is_open(&workspace, cx);
+    // Left empty, it goes as any empty new Text Box goes.
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let snapshot = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert!(snapshot.text_boxes.is_empty());
+    assert_eq!(snapshot.undo_depth, 0);
+}
+
+#[gpui::test]
+fn a_dragged_text_box_keeps_its_dragged_size(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx, project) = text_box_tool_workspace(cx);
+    draw_text_box(cx, project(100., 500.), project(260., 440.));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let rect = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_rect())
+        .unwrap();
+    assert!((rect.width - 160.).abs() < 0.5 && (rect.height - 60.).abs() < 0.5);
+    cx.simulate_keystrokes("x");
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let text_box = only_text_box(&workspace, document_id, cx);
+    assert!((text_box.layout_rect.width - 160.).abs() < 0.5);
+    assert!((text_box.layout_rect.height - 60.).abs() < 0.5);
+    assert!(text_box.auto_fit());
+    assert!(
+        (text_box.fit_min_width_pt() - 160.).abs() < 0.5,
+        "its drawn width is its narrowest"
+    );
+}
+
+/// Types `content` over the whole text of the selected Text Box, in place on
+/// the page, and commits it with Escape.
+fn retype_text_box(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    document_id: DocumentId,
+    cx: &mut gpui::VisualTestContext,
+    project: &impl Fn(f32, f32) -> Point<Pixels>,
+    content: &str,
+) {
+    let id = only_text_box(workspace, document_id, cx).id;
+    assert!(
+        workspace.update(cx, |workspace, cx| workspace.select_annotation(
+            document_id,
+            &id,
+            cx
+        ))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_click(project(205., 493.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let input = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+        .expect("the selected box edits in place");
+    let content = content.to_owned();
+    cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            let end = input.value().len();
+            input.replace_text_in_range(Some(0..end), &content, window, cx)
+        })
+    });
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// A quick box committed with the text `keys` types, then selected.
+fn committed_quick_box(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    document_id: DocumentId,
+    cx: &mut gpui::VisualTestContext,
+    project: &impl Fn(f32, f32) -> Point<Pixels>,
+    keys: &str,
+) -> TextBoxAnnotation {
+    let at = project(200., 500.);
+    cx.simulate_click(at, Modifiers::default());
+    cx.simulate_click(at, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let text_box = only_text_box(workspace, document_id, cx);
+    assert!(workspace.update(cx, |workspace, cx| {
+        workspace
+            .set_annotation_tool(document_id, AnnotationTool::Select, cx)
+            .unwrap();
+        workspace.select_annotation(document_id, &text_box.id, cx)
+    }));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    text_box
+}
+
+#[gpui::test]
+fn an_auto_fit_text_box_grows_and_shrinks_as_it_is_typed_in_and_restyled(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx, project) = text_box_tool_workspace(cx);
+    let first = committed_quick_box(&workspace, document_id, cx, &project, "H i");
+    let start = first.layout_rect;
+    // Edit it in place: a press in its selected text puts the caret there.
+    cx.simulate_click(project(205., 493.), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let input = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+        .expect("the selected box edits in place");
+    let editor_width = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.debug_bounds(DOCUMENT_TEXT_BOX_EDITOR_ID).unwrap().size
+    };
+    let before = editor_width(cx);
+    cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            input.replace_text_in_range(Some(0..2), "A much longer line of text", window, cx)
+        })
+    });
+    let long = editor_width(cx);
+    assert!(
+        long.width > before.width + px(40.),
+        "{before:?} -> {long:?}"
+    );
+    assert!((f32::from(long.height) - f32::from(before.height)).abs() < 1.);
+    // Enter adds a line: the box grows downwards.
+    cx.simulate_keystrokes("end enter m o r e");
+    let two_lines = editor_width(cx);
+    assert!(
+        two_lines.height > long.height + px(5.),
+        "{long:?} -> {two_lines:?}"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let typed = only_text_box(&workspace, document_id, cx);
+    assert!(typed.content().ends_with("\nmore"), "{:?}", typed.content());
+    assert_eq!(typed.layout_rect, typed.fitted_rect());
+    assert!((typed.layout_rect.height - (2. * 13.8 + 6.)).abs() < 1e-6);
+    assert!((typed.layout_rect.y + typed.layout_rect.height - 500.).abs() < 0.5);
+
+    // Less text shrinks it, with no blank space below.
+    retype_text_box(&workspace, document_id, cx, &project, "Hi");
+    let shrunk = only_text_box(&workspace, document_id, cx);
+    assert!((shrunk.layout_rect.width - start.width).abs() < 1e-6);
+    assert!((shrunk.layout_rect.height - 19.8).abs() < 1e-6);
+
+    // A larger font refits it.
+    assert!(workspace.update(cx, |workspace, cx| {
+        workspace.select_annotation(document_id, &typed.id, cx)
+    }));
+    let style = TextBoxStyle::new("Helvetica", 24., "#ff0000", 1.)
+        .unwrap()
+        .with_layout_metrics(24. * 1.15, 3.)
+        .unwrap();
+    let revision = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap()
+        .revision;
+    assert!(
+        workspace
+            .update(cx, |workspace, cx| workspace.apply_text_box_property_event(
+                &TextBoxPropertyEvent {
+                    document_id,
+                    annotation_id: typed.id.clone(),
+                    expected_revision: revision,
+                    patch: TextBoxPropertyPatch::Style(style),
+                },
+                cx,
+            ))
+            .unwrap()
+    );
+    let larger = only_text_box(&workspace, document_id, cx);
+    assert!((larger.layout_rect.height - (24. * 1.15 + 6.)).abs() < 1e-6);
+    assert!(larger.layout_rect.width > shrunk.layout_rect.width * 1.5);
+    assert!((larger.layout_rect.y + larger.layout_rect.height - 500.).abs() < 0.5);
+}
+
+#[gpui::test]
+fn the_properties_checkbox_turns_auto_fit_off_and_on_as_one_undo_step_each(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, document_id, cx, project) = text_box_tool_workspace(cx);
+    let created = committed_quick_box(&workspace, document_id, cx, &project, "N o t e");
+    let actions = cx
+        .debug_bounds("document-workspace-rail-actions")
+        .expect("the right-rail properties action must render");
+    cx.simulate_click(actions.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds(TEXT_BOX_PROPERTY_INSPECTOR_ID).is_some());
+    let checkbox_id = butter_paper::text_box_property_inspector::TEXT_BOX_INSPECTOR_AUTO_FIT_ID;
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+    let depth = snapshot(cx).undo_depth;
+
+    let checkbox = cx
+        .debug_bounds(checkbox_id)
+        .expect("the Auto fit to text checkbox renders");
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let off = snapshot(cx);
+    assert!(!off.text_boxes[0].auto_fit());
+    assert_eq!(
+        off.text_boxes[0].layout_rect, created.layout_rect,
+        "off keeps the size"
+    );
+    assert_eq!(off.undo_depth, depth + 1);
+
+    // Off, a longer text keeps the size.
+    retype_text_box(
+        &workspace,
+        document_id,
+        cx,
+        &project,
+        "Note\nwith a much longer second line",
+    );
+    let kept = snapshot(cx);
+    assert_eq!(kept.text_boxes[0].layout_rect, created.layout_rect);
+
+    // On again: the box fits its text at once, in the same step.
+    assert!(workspace.update(cx, |workspace, cx| {
+        workspace.select_annotation(document_id, &created.id, cx)
+    }));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    if cx.debug_bounds(checkbox_id).is_none() {
+        let actions = cx.debug_bounds("document-workspace-rail-actions").unwrap();
+        cx.simulate_click(actions.center(), Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    let checkbox = cx.debug_bounds(checkbox_id).unwrap();
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let on = snapshot(cx);
+    assert!(on.text_boxes[0].auto_fit());
+    assert_eq!(on.text_boxes[0].layout_rect, on.text_boxes[0].fitted_rect());
+    assert!(on.text_boxes[0].layout_rect.height > created.layout_rect.height + 10.);
+    assert_eq!(on.undo_depth, kept.undo_depth + 1);
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.undo_annotations(document_id, cx)
+        })
+        .unwrap();
+    let undone = snapshot(cx);
+    assert!(!undone.text_boxes[0].auto_fit());
+    assert_eq!(undone.text_boxes[0].layout_rect, created.layout_rect);
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.redo_annotations(document_id, cx)
+        })
+        .unwrap();
+    assert_eq!(snapshot(cx).text_boxes[0], on.text_boxes[0]);
+}
+
+#[gpui::test]
+fn the_canvas_menu_item_sets_auto_fit_for_every_selected_text_box_in_one_step(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let style = TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap();
+    let boxes = [("menu:on", 600., true), ("menu:off", 400., false)].map(|(name, y, on)| {
+        TextBoxAnnotation::new(
+            MarkupId::new(name).unwrap(),
+            0,
+            PdfRect::new(100., y, 200., 80.).unwrap(),
+            "Two\nlines",
+            style.clone(),
+        )
+        .unwrap()
+        .with_auto_fit(on, 0.)
+    });
+    for text_box in boxes.clone() {
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.create_text_box(document_id, text_box, cx)
+            })
+            .unwrap();
+    }
+    let menu = |cx: &mut gpui::VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.text_box_auto_fit_menu_state(document_id, cx)
+        })
+    };
+    assert_eq!(menu(cx), None, "no item without a selected Text Box");
+    workspace.update(cx, |workspace, cx| {
+        workspace.select_all_annotations_on_page(document_id, 0, cx)
+    });
+    assert_eq!(menu(cx), Some((false, true)), "mixed: not ticked");
+    let depth = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap()
+        .undo_depth;
+    // Chosen while not ticked, it turns it on for both.
+    assert!(
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_selected_text_boxes_auto_fit(document_id, true, cx)
+            })
+            .unwrap()
+    );
+    let on = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert_eq!(on.undo_depth, depth + 1, "one step for all of them");
+    for text_box in &on.text_boxes {
+        assert!(text_box.auto_fit());
+    }
+    // The box that had it off fits its text now; the other one is unchanged.
+    let turned_on = on
+        .text_boxes
+        .iter()
+        .find(|text_box| text_box.id.as_str() == "menu:off")
+        .unwrap();
+    assert_eq!(turned_on.layout_rect, turned_on.fitted_rect());
+    let unchanged = on
+        .text_boxes
+        .iter()
+        .find(|text_box| text_box.id.as_str() == "menu:on")
+        .unwrap();
+    assert_eq!(unchanged.layout_rect, boxes[0].layout_rect);
+    assert_eq!(menu(cx), Some((true, true)), "all on: ticked");
+    assert!(
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_selected_text_boxes_auto_fit(document_id, false, cx)
+            })
+            .unwrap()
+    );
+    assert_eq!(menu(cx), Some((false, true)));
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.undo_annotations(document_id, cx)
+        })
+        .unwrap();
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.undo_annotations(document_id, cx)
+        })
+        .unwrap();
+    let undone = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert_eq!(undone.text_boxes.len(), 2);
+    for (text_box, original) in undone.text_boxes.iter().zip(&boxes) {
+        assert_eq!(text_box.layout_rect, original.layout_rect);
+        assert_eq!(text_box.auto_fit(), original.auto_fit());
+    }
+}
+
+#[gpui::test]
+#[ignore = "requires the checksum-pinned development PDFium library; production redistribution remains blocked"]
+fn real_auto_fit_text_boxes_save_their_fitted_size_and_reopen_with_auto_fit_inferred(
+    cx: &mut TestAppContext,
+) {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let test_executable = std::env::current_exe().expect("the test executable path must exist");
+    let worker = test_executable
+        .parent()
+        .and_then(|deps| deps.parent())
+        .expect("the Cargo target layout must have a debug directory")
+        .join(if cfg!(windows) {
+            "butter-paper-pdf-worker.exe"
+        } else {
+            "butter-paper-pdf-worker"
+        });
+    let library = std::env::var_os("BP_PDFIUM_LIBRARY")
+        .map(PathBuf::from)
+        .expect("BP_PDFIUM_LIBRARY names libpdfium (cargo xtask pdfium prints its path)");
+    let fixture = manifest_dir
+        .join("tests/fixtures/bp-multi-page-v1.pdf")
+        .canonicalize()
+        .unwrap();
+    assert!(worker.is_file() && library.is_file());
+    let surface_root = manifest_dir
+        .join("target/test-scratch/real-text-box-auto-fit-surfaces")
+        .join(std::process::id().to_string());
+    let _scratch_directories = ScratchDirectories(vec![surface_root.clone()]);
+    let saved_path = manifest_dir.join(format!(
+        "target/test-scratch/real-text-box-auto-fit-{}.pdf",
+        std::process::id()
+    ));
+    let _scratch_files = ScratchFiles(vec![saved_path.clone()]);
+    let backend = Arc::new(PdfiumWorkerBackend::new(
+        worker,
+        library,
+        surface_root.clone(),
+    ));
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_reduce_motion(true);
+        init_document_workspace_actions(cx);
+    });
+    let workspace_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (_, cx) = cx.add_window_view({
+        let workspace_slot = workspace_slot.clone();
+        let backend = backend.clone();
+        move |window, cx| {
+            let workspace = cx.new(|cx| DocumentWorkspace::with_opener(backend, cx));
+            workspace_slot.replace(Some(workspace.clone()));
+            Root::new(workspace, window, cx)
+        }
+    });
+    let workspace = workspace_slot.borrow_mut().take().unwrap();
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    cx.update(|window, _| window.activate_window());
+    let document_id =
+        workspace.update(cx, |workspace, cx| workspace.open_path(fixture.clone(), cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    fit_page_to_window(cx, &workspace, document_id);
+    let project = page_projection(cx, document_id);
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+
+    // A quick box, fitted to two lines of text.
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::TextBox, cx)
+        })
+        .unwrap();
+    let at = project(200., 500.);
+    cx.simulate_click(at, Modifiers::default());
+    cx.simulate_click(at, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("F i t t e d enter t e x t");
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // A drawn box, then set to keep its size.
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::TextBox, cx)
+        })
+        .unwrap();
+    draw_text_box(cx, project(100., 300.), project(300., 200.));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("S e t");
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let created = snapshot(cx);
+    assert_eq!(created.text_boxes.len(), 2);
+    let fitted = created
+        .text_boxes
+        .iter()
+        .find(|text_box| text_box.content() == "Fitted\ntext")
+        .unwrap()
+        .clone();
+    assert!(fitted.auto_fit());
+    assert_eq!(fitted.layout_rect, fitted.fitted_rect());
+    let drawn = created
+        .text_boxes
+        .iter()
+        .find(|text_box| text_box.content() == "Set")
+        .unwrap()
+        .clone();
+    assert!(workspace.update(cx, |workspace, cx| {
+        workspace
+            .set_annotation_tool(document_id, AnnotationTool::Select, cx)
+            .unwrap();
+        workspace.select_annotation(document_id, &drawn.id, cx)
+    }));
+    assert!(
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_selected_text_boxes_auto_fit(document_id, false, cx)
+            })
+            .unwrap()
+    );
+    let edited = snapshot(cx);
+    let drawn = edited
+        .text_boxes
+        .iter()
+        .find(|text_box| text_box.id == drawn.id)
+        .unwrap()
+        .clone();
+    assert!(!drawn.auto_fit());
+    assert!((drawn.layout_rect.height - 100.).abs() < 0.5);
+
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.save_as_path(document_id, saved_path.clone(), cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(!snapshot(cx).dirty);
+
+    // The file: each box's appearance is its own size, and no key stores
+    // the setting.
+    let file = LopdfDocument::load(&saved_path).unwrap();
+    let mut free_texts = 0;
+    for object in file.objects.values() {
+        let Ok(dictionary) = object.as_dict() else {
+            continue;
+        };
+        if dictionary
+            .get(b"Subtype")
+            .and_then(LopdfObject::as_name)
+            .ok()
+            != Some(b"FreeText")
+        {
+            continue;
+        }
+        free_texts += 1;
+        for (key, _) in dictionary.iter() {
+            assert!(
+                !key.starts_with(b"BP") && !key.eq_ignore_ascii_case(b"AutoFit"),
+                "no private key: {}",
+                String::from_utf8_lossy(key)
+            );
+        }
+        let rect = dictionary
+            .get(b"Rect")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_float().unwrap())
+            .collect::<Vec<_>>();
+        let appearance_id = dictionary
+            .get(b"AP")
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"N")
+            .unwrap()
+            .as_reference()
+            .unwrap();
+        let bbox = file
+            .get_object(appearance_id)
+            .unwrap()
+            .as_stream()
+            .unwrap()
+            .dict
+            .get(b"BBox")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_float().unwrap())
+            .collect::<Vec<_>>();
+        assert!(((rect[2] - rect[0]) - (bbox[2] - bbox[0])).abs() < 0.01);
+        assert!(((rect[3] - rect[1]) - (bbox[3] - bbox[1])).abs() < 0.01);
+    }
+    assert_eq!(free_texts, 2);
+
+    let independent = PdfPersistenceSession::open(&saved_path).unwrap();
+    let reopened_fitted = independent
+        .text_boxes()
+        .iter()
+        .find(|text_box| text_box.id == fitted.id)
+        .unwrap();
+    assert!(
+        reopened_fitted
+            .layout_rect
+            .same_pdf_geometry_as(fitted.layout_rect)
+    );
+    assert!(
+        reopened_fitted.auto_fit(),
+        "a box that fits its text reopens with Auto fit on"
+    );
+    let reopened_drawn = independent
+        .text_boxes()
+        .iter()
+        .find(|text_box| text_box.id == drawn.id)
+        .unwrap();
+    assert!(
+        reopened_drawn
+            .layout_rect
+            .same_pdf_geometry_as(drawn.layout_rect)
+    );
+    assert!(
+        !reopened_drawn.auto_fit(),
+        "a box with blank space reopens with it off"
+    );
+
+    // PDFium draws the saved boxes.
+    let pixel_proof = backend
+        .open(&OpenDocumentRequest {
+            document_id: DocumentId::new(9_077),
+            generation: 1,
+            path: saved_path.clone(),
+        })
+        .unwrap();
+    assert_ne!(
+        Sha256::digest(
+            pixel_proof
+                .render_page_with_pdf_annotations(0, 320)
+                .unwrap()
+                .pixels_bgra()
+        ),
+        Sha256::digest(pixel_proof.render_page(0, 320).unwrap().pixels_bgra()),
+    );
+    let pixel_worker_pid = pixel_proof.worker_pid().unwrap();
+    pixel_proof.close().unwrap();
+    assert!(!worker_process_exists(pixel_worker_pid));
+
+    assert_eq!(
+        workspace.update(cx, |workspace, cx| workspace
+            .request_close_document(document_id, cx)),
+        CloseRequestDisposition::Closed,
+    );
+    // A fresh workspace opens the boxes at their saved size, with the same
+    // settings, and nothing to save.
+    let fresh_workspace = cx.new(|cx| DocumentWorkspace::with_opener(backend, cx));
+    let reopened_document = fresh_workspace.update(cx, |workspace, cx| {
+        workspace.open_path(saved_path.clone(), cx)
+    });
+    cx.run_until_parked();
+    let reopened = fresh_workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(reopened_document, cx)
+        })
+        .unwrap();
+    assert!(!reopened.dirty);
+    for text_box in &reopened.text_boxes {
+        let edited_box = edited
+            .text_boxes
+            .iter()
+            .find(|edited_box| edited_box.id == text_box.id)
+            .unwrap();
+        assert!(
+            text_box
+                .layout_rect
+                .same_pdf_geometry_as(edited_box.layout_rect)
+        );
+        assert_eq!(text_box.auto_fit(), edited_box.auto_fit());
+    }
+    let reopened_worker_pid = fresh_workspace
+        .read_with(cx, |workspace, cx| {
+            workspace
+                .session(reopened_document, cx)
+                .and_then(|session| session.read(cx).worker_pid())
+        })
+        .unwrap();
+    assert_eq!(
+        fresh_workspace.update(cx, |workspace, cx| {
+            workspace.request_close_document(reopened_document, cx)
+        }),
+        CloseRequestDisposition::Closed,
+    );
+    assert!(!worker_process_exists(reopened_worker_pid));
+}
+
+#[gpui::test]
+fn the_canvas_menu_shows_auto_fit_for_a_right_clicked_text_box_and_chooses_it(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let text_box = TextBoxAnnotation::new(
+        MarkupId::new("menu:right-click").unwrap(),
+        0,
+        PdfRect::new(100., 400., 200., 80.).unwrap(),
+        "Two\nlines",
+        TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap(),
+    )
+    .unwrap();
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.create_text_box(document_id, text_box.clone(), cx)
+        })
+        .unwrap();
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_annotation_tool(document_id, AnnotationTool::Select, cx)
+        })
+        .unwrap();
+    let project = page_projection(cx, document_id);
+    // A right click on the box selects it for the menu.
+    let on_text = project(110., 470.);
+    cx.simulate_mouse_move(on_text, None, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Right,
+        position: on_text,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Right,
+        position: on_text,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.text_box_auto_fit_menu_state(document_id, cx)
+        }),
+        Some((false, true)),
+        "the right-clicked box is selected and the item is offered, not ticked"
+    );
+    // Cut, Copy and Delete come first (Paste has nothing to paste), then
+    // Auto fit to text.
+    cx.simulate_keystrokes("down down down down enter");
+    cx.run_until_parked();
+    let snapshot = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert_eq!(snapshot.text_boxes.len(), 1, "nothing was cut or deleted");
+    let fitted = &snapshot.text_boxes[0];
+    assert!(fitted.auto_fit());
+    assert_eq!(fitted.layout_rect, fitted.fitted_rect());
+}
+
+/// A Text Box quick box and a Cloud+ start and end at the snap targets of a
+/// Rectangle's corners, as a Rectangle does.
+#[gpui::test]
+fn a_text_box_quick_box_and_a_cloud_plus_snap_to_markup_corners(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_reduce_motion(true);
+        init_document_workspace_actions(cx);
+    });
+    let workspace_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (_, cx) = cx.add_window_view({
+        let workspace_slot = workspace_slot.clone();
+        move |window, cx| {
+            let workspace = cx.new(DocumentWorkspace::new);
+            workspace_slot.replace(Some(workspace.clone()));
+            Root::new(workspace, window, cx)
+        }
+    });
+    let workspace = workspace_slot.borrow_mut().take().unwrap();
+    let request = workspace.update(cx, |workspace, cx| {
+        workspace.begin_open(PathBuf::from("snap-text-tools.pdf"), cx)
+    });
+    workspace.update(cx, |workspace, cx| {
+        workspace.apply_open_result(
+            &request,
+            Ok(opened_document(Arc::new(AtomicBool::new(false)))),
+            cx,
+        )
+    });
+    let document_id = request.document_id;
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    fit_page_to_window(cx, &workspace, document_id);
+    let project = page_projection(cx, document_id);
+    let set_tool = |cx: &mut gpui::VisualTestContext, tool: AnnotationTool| {
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_annotation_tool(document_id, tool, cx)
+            })
+            .unwrap();
+    };
+    set_tool(cx, AnnotationTool::Rectangle);
+    cx.simulate_mouse_down(project(100., 100.), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        project(200., 200.),
+        Some(MouseButton::Left),
+        Modifiers::default(),
+    );
+    cx.simulate_mouse_up(project(200., 200.), MouseButton::Left, Modifiers::default());
+    let rectangles = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap()
+        .rectangles;
+    assert_eq!(rectangles.len(), 1);
+
+    // Text Box: the pointer snaps before the press, and the box opens at it.
+    set_tool(cx, AnnotationTool::TextBox);
+    let near = project(101., 100.5);
+    cx.simulate_mouse_move(near, None, Modifiers::default());
+    let hover = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.semantic_snap_decision(document_id, cx)
+        })
+        .expect("the Text Box tool snaps on hover before the first press");
+    assert!(
+        (hover.point.x - 100.).abs() < 1e-3 && (hover.point.y - 100.).abs() < 1e-3,
+        "{hover:?} {:?}",
+        rectangles[0].rect
+    );
+    cx.simulate_click(near, Modifiers::default());
+    cx.simulate_click(near, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let rect = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_rect())
+        .expect("a second click in place opens a one-line Text Box");
+    assert!(
+        (rect.x - 100.).abs() < 1e-3,
+        "the quick box starts at the snap target: {rect:?}"
+    );
+    assert!(
+        (rect.y + rect.height - 100.).abs() < 1e-3,
+        "the quick box's corner is the snap target: {rect:?}"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // Cloud+: both corners snap to the Rectangle's other corners.
+    set_tool(cx, AnnotationTool::CloudPlus);
+    cx.simulate_click(project(100.9, 199.2), Modifiers::default());
+    cx.simulate_mouse_move(project(200.7, 100.4), None, Modifiers::default());
+    cx.simulate_click(project(200.7, 100.4), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let created = workspace
+        .read_with(cx, |workspace, cx| {
+            workspace.annotation_snapshot(document_id, cx)
+        })
+        .unwrap();
+    assert_eq!(created.cloud_pluses.len(), 1);
+    let points = created.cloud_pluses[0].cloud_points().to_vec();
+    let (min_x, max_x) = points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+        (lo.min(p.x), hi.max(p.x))
+    });
+    let (min_y, max_y) = points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+        (lo.min(p.y), hi.max(p.y))
+    });
+    for (actual, expected) in [(min_x, 100.), (max_x, 200.), (min_y, 100.), (max_y, 200.)] {
+        assert!((actual - expected).abs() < 1e-3, "{points:?}");
+    }
 }

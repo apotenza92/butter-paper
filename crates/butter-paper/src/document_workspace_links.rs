@@ -2,8 +2,8 @@
 //!
 //! Markups and form fields sit above links. A link shows the pointing hand;
 //! a click on it (a press and a release without dragging) opens a web or
-//! mail address with the system, or shows the page it links to. Other
-//! addresses are not opened.
+//! mail address with the system, or shows the place it links to in the
+//! document and flashes it (`view_places`). Other addresses are not opened.
 
 use super::StatusSeverity;
 use super::*;
@@ -147,7 +147,14 @@ impl DocumentWorkspace {
                     );
                 }
             }
-            LinkTarget::Page(file_page) => {
+            LinkTarget::Page(_) | LinkTarget::Place(_) => {
+                let Some(file_page) = target.file_page() else {
+                    return;
+                };
+                let place = match target {
+                    LinkTarget::Place(place) => Some(place),
+                    _ => None,
+                };
                 // The page as arranged now: the file page itself, else a
                 // copy of it. A deleted page cannot be shown.
                 let page = self.session(document_id, cx).and_then(|session| {
@@ -170,7 +177,7 @@ impl DocumentWorkspace {
                 });
                 match page {
                     Some(page) => {
-                        self.activate_thumbnail_page(document_id, page, cx);
+                        self.follow_link_to_place(document_id, page, place, cx);
                     }
                     None => {
                         self.set_status(

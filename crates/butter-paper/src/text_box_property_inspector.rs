@@ -18,6 +18,7 @@ use gpui::{
 use gpui_component::{
     Disableable as _, Selectable as _,
     button::{Button, ButtonGroup},
+    checkbox::Checkbox,
     color_picker::ColorPickerState,
     input::{InputEvent, InputState, TextareaState},
     slider::{SliderEvent, SliderState},
@@ -37,6 +38,7 @@ pub const TEXT_BOX_INSPECTOR_ALIGNMENT_LEFT_ID: &str = "text-box-property-alignm
 pub const TEXT_BOX_INSPECTOR_ALIGNMENT_CENTER_ID: &str = "text-box-property-alignment-center";
 pub const TEXT_BOX_INSPECTOR_ALIGNMENT_RIGHT_ID: &str = "text-box-property-alignment-right";
 pub const TEXT_BOX_INSPECTOR_LOCKED_ID: &str = "text-box-property-locked";
+pub const TEXT_BOX_INSPECTOR_AUTO_FIT_ID: &str = "text-box-property-auto-fit";
 const TEXT_BOX_INSPECTOR_HEADER_ID: &str = "text-box-property-inspector-header";
 const TEXT_BOX_INSPECTOR_SCROLL_ID: &str = "text-box-property-inspector-scroll";
 const TEXT_BOX_INSPECTOR_OPACITY_INPUT_ID: &str = "text-box-property-opacity-input";
@@ -48,6 +50,8 @@ pub struct TextBoxPropertySnapshot {
     pub expected_revision: u64,
     pub style: TextBoxStyle,
     pub locked: bool,
+    /// Auto fit to text.
+    pub auto_fit: bool,
     pub mutation_disabled: bool,
 }
 
@@ -55,6 +59,7 @@ pub struct TextBoxPropertySnapshot {
 pub enum TextBoxPropertyPatch {
     Locked(bool),
     Style(TextBoxStyle),
+    AutoFit(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -385,6 +390,7 @@ impl TextBoxPropertyInspector {
             || (snapshot.locked && !matches!(patch, TextBoxPropertyPatch::Locked(_)))
             || matches!(&patch, TextBoxPropertyPatch::Locked(value) if *value == snapshot.locked)
             || matches!(&patch, TextBoxPropertyPatch::Style(style) if style == &snapshot.style)
+            || matches!(&patch, TextBoxPropertyPatch::AutoFit(value) if *value == snapshot.auto_fit)
         {
             return None;
         }
@@ -474,6 +480,7 @@ impl Render for TextBoxPropertyInspector {
         let disabled = snapshot.mutation_disabled || snapshot.locked;
         let lock = cx.entity().downgrade();
         let alignment = cx.entity().downgrade();
+        let auto_fit_control = cx.entity().downgrade();
         let selected_alignment = match snapshot.style.alignment() {
             TextAlignment::Left => 0,
             TextAlignment::Center => 1,
@@ -560,6 +567,21 @@ impl Render for TextBoxPropertyInspector {
                         }),
                 ),
         );
+        // The box follows its text as it is typed and restyled.
+        let auto_fit = property_row(
+            "Size",
+            Checkbox::new(TEXT_BOX_INSPECTOR_AUTO_FIT_ID)
+                .debug_selector(|| TEXT_BOX_INSPECTOR_AUTO_FIT_ID.into())
+                .label("Auto fit to text")
+                .checked(snapshot.auto_fit)
+                .disabled(disabled)
+                .tooltip("The box grows and shrinks to fit its text")
+                .on_click(move |checked, _, cx| {
+                    let _ = auto_fit_control.update(cx, |this, cx| {
+                        this.emit_patch(TextBoxPropertyPatch::AutoFit(*checked), cx)
+                    });
+                }),
+        );
         let mut rows = PropertyGroup::new();
         if let Some(text) = text {
             rows = rows.row(text);
@@ -580,7 +602,15 @@ impl Render for TextBoxPropertyInspector {
                 });
             },
         ))
-        .child(property_body().child(rows.row(font_colour).row(font_size).row(opacity).row(align)))
+        .child(
+            property_body().child(
+                rows.row(font_colour)
+                    .row(font_size)
+                    .row(opacity)
+                    .row(align)
+                    .row(auto_fit),
+            ),
+        )
         .into_any_element()
     }
 }
@@ -601,6 +631,8 @@ fn rebuild_style(
     .and_then(|next| {
         next.with_weight_and_alignment(style.weight(), alignment.unwrap_or(style.alignment()))
     })
+    // The box's margin and line spacing stay as they are.
+    .map(|next| next.with_layout_of(style))
     .ok()
 }
 fn rgb_hex(color: gpui::Hsla) -> String {
