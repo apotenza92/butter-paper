@@ -993,7 +993,7 @@ const PLACEMENT_DRAG_THRESHOLD_PX: f64 = 3.;
 const QUICK_TEXT_BOX_START_EM: f64 = 4.;
 /// The canvas menu item that turns Auto fit to text on and off for the
 /// selected Text Boxes.
-pub const TEXT_BOX_AUTO_FIT_MENU_LABEL: &str = "Auto fit to text";
+pub const TEXT_BOX_AUTO_FIT_MENU_LABEL: &str = "Auto Fit to Text";
 
 fn middle_click_distance(a: gpui::Point<Pixels>, b: gpui::Point<Pixels>) -> f32 {
     f32::from(a.x - b.x).hypot(f32::from(a.y - b.y))
@@ -13397,7 +13397,7 @@ impl DocumentWorkspace {
         true
     }
 
-    /// Two Pages view's "Cover page alone" for `document_id`: the pairs
+    /// Two Pages view's "Cover Page Alone" for `document_id`: the pairs
     /// shift by one page, keeping the current page in view (refitted when
     /// a fit is in force, as its row changed).
     pub fn set_cover_alone(
@@ -13439,7 +13439,7 @@ impl DocumentWorkspace {
         true
     }
 
-    /// Two Pages view's "Continuous scroll" for `document_id`: on, the view
+    /// Two Pages view's "Continuous Scroll" for `document_id`: on, the view
     /// scrolls through every spread; off, it shows the spread holding the
     /// current page alone, as Single Page view shows one page. The current
     /// page stays in view, refitted when a fit is in force.
@@ -27179,16 +27179,16 @@ fn annotation_layer(
                     let disabled = blocked.is_some();
                     let menu = menu
                         .menu_with_disabled(
-                            "Insert row above",
+                            "Insert Row Above",
                             Box::new(InsertTableRowAbove),
                             disabled,
                         )
                         .menu_with_disabled(
-                            "Insert row below",
+                            "Insert Row Below",
                             Box::new(InsertTableRowBelow),
                             disabled,
                         )
-                        .menu_with_disabled("Delete row", Box::new(DeleteTableRow), disabled);
+                        .menu_with_disabled("Delete Row", Box::new(DeleteTableRow), disabled);
                     match blocked {
                         Some(reason) => menu.label(reason).separator(),
                         None => menu.separator(),
@@ -27250,11 +27250,11 @@ fn annotation_layer(
                 // A block selected in Edit PDF breaks into its parts.
                 .when(block, |menu| {
                     menu.separator()
-                        .menu("Explode block", Box::new(content::ExplodeBlock))
+                        .menu("Explode Block", Box::new(content::ExplodeBlock))
                 })
                 .separator()
-                .menu("Select tool", Box::new(SelectTool))
-                .menu("Hand tool", Box::new(PanTool))
+                .menu("Select Tool", Box::new(SelectTool))
+                .menu("Hand Tool", Box::new(PanTool))
                 .menu_with_check_and_disabled(
                     "Edit PDF",
                     editing_pdf,
@@ -27262,15 +27262,15 @@ fn annotation_layer(
                     !edit_pdf_available,
                 )
                 .separator()
-                .menu("Zoom in", Box::new(ZoomIn))
-                .menu("Zoom out", Box::new(ZoomOut))
-                .menu("Fit width", Box::new(FitWidth))
-                .menu("Fit page", Box::new(FitPage))
+                .menu("Zoom In", Box::new(ZoomIn))
+                .menu("Zoom Out", Box::new(ZoomOut))
+                .menu("Fit Width", Box::new(FitWidth))
+                .menu("Fit Page", Box::new(FitPage))
                 .separator()
                 .label(format!("Page {}", page_index + 1))
-                .menu("Set page scale…", Box::new(SetPageScale))
+                .menu("Set Page Scale…", Box::new(SetPageScale))
                 .when(has_scale, |menu| {
-                    menu.item(PopupMenuItem::new("Remove page scale").on_click(
+                    menu.item(PopupMenuItem::new("Remove Page Scale").on_click(
                         move |_, window, cx| {
                             if let Some(workspace) =
                                 remove_scale.as_ref().and_then(WeakEntity::upgrade)
@@ -27282,8 +27282,8 @@ fn annotation_layer(
                         },
                     ))
                 })
-                .menu("Rotate left", Box::new(RotatePageLeft))
-                .menu("Rotate right", Box::new(RotatePageRight))
+                .menu("Rotate Left", Box::new(RotatePageLeft))
+                .menu("Rotate Right", Box::new(RotatePageRight))
         })
         .into_any_element()
 }

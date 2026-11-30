@@ -12,10 +12,22 @@ depends on another sits indented under it and stays disabled while that setting
 is off. [The property-control guide](property-controls.md#optional-settings)
 has the full rule.
 
-Write in-window labels, menus, buttons and dialog titles in sentence case
-("Delete page", "Merge documents"), with British spelling ("colour"). Native
-menu-bar items, tool names and toolbar tooltips that name those commands keep
-title case ("Fit Width", "Zoom In").
+Follow Apple's Human Interface Guidelines for capitalisation (owner decision,
+[decisions.md](../planning/decisions.md)). Use British spelling ("colour").
+
+- Use title case for every menu item and menu heading: the native menu bar, the
+  in-window menus, the toolbar dropdown menus, the narrow View menu with its
+  submenus, and context menus. Use title case for buttons and toolbar labels.
+- Capitalise every word except articles (a, an, the), coordinating
+  conjunctions (and, but, or, nor, for, so, yet) and prepositions of four
+  letters or fewer (with, from, into, onto, over, upon, as, at, by, in, of,
+  on, to, up, via). Always capitalise the first and the last word, and a word
+  that is part of a phrasal verb. Examples: "Cover Page Alone", "Auto Fit to Text".
+- Use sentence case for checkbox labels, radio labels, field labels, tooltip
+  sentences, status bar hints, dialog titles and other descriptive text.
+- Keep the form of product names and acronyms (PDF, Edit PDF, Cloud+).
+- Give one command one name. A menu bar item and an in-window menu item for
+  the same command use the same text.
 
 `crates/butter-paper/tests/ui_source_policy.rs` runs with `cargo test`. It checks
 stock-tab/close/menu contracts, token usage in inspector/panel/viewer-toolbar/

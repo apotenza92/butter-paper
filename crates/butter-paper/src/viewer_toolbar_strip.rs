@@ -110,9 +110,9 @@ const HALF_GAPS_SAVING_REMS: f32 = 1.75;
 
 /// The merged View menu button of the narrower forms.
 pub const VIEWER_PAGE_VIEW_MENU_ID: &str = "viewer-page-view-menu";
-/// The label of each view's indented "Mouse wheel" submenu in the narrow
+/// The label of each view's indented "Mouse Wheel" submenu in the narrow
 /// View menu. The spaces give the indent of the sub-options above it.
-pub const MOUSE_WHEEL_SUB_OPTION_LABEL: &str = "     Mouse wheel";
+pub const MOUSE_WHEEL_SUB_OPTION_LABEL: &str = "     Mouse Wheel";
 /// The Split View toggle, after the page views.
 pub const VIEWER_SPLIT_VIEW_ID: &str = "viewer-split-view";
 
@@ -1284,7 +1284,7 @@ impl ViewerToolbarStrip {
         .into_any_element()
     }
 
-    /// A view's "Mouse wheel" submenu (Zoom or Scroll) in the narrow View
+    /// A view's "Mouse Wheel" submenu (Zoom or Scroll) in the narrow View
     /// menu, indented under the view's item. It is disabled, and does not
     /// open, unless that view is the current view (`enabled`). A stock
     /// submenu item has only a text label, so spaces before it give the

@@ -259,9 +259,9 @@ pub(crate) struct DocumentViewerState {
     covered_page: Option<(usize, u32)>,
     viewport_key: Option<ViewportKey>,
     cad_layout: Option<(CadOrganisation, usize)>,
-    /// Two Pages view's "Cover page alone".
+    /// Two Pages view's "Cover Page Alone".
     cover_alone: bool,
-    /// Two Pages view's "Continuous scroll". Off, only the spread holding
+    /// Two Pages view's "Continuous Scroll". Off, only the spread holding
     /// the current page is laid out, as Single Page view lays out one page.
     two_pages_continuous: bool,
     /// The painted viewport, which sizes the pan margin.

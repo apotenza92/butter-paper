@@ -780,7 +780,7 @@ impl DocumentWorkspace {
                 menu = menu
                     .separator()
                     .item(
-                        PopupMenuItem::new("Type a value…").on_click(move |_, window, cx| {
+                        PopupMenuItem::new("Type a Value…").on_click(move |_, window, cx| {
                             let _ = owner.update(cx, |workspace, cx| {
                                 workspace.type_form_choice(target, window, cx);
                             });

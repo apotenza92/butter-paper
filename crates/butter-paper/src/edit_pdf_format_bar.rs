@@ -116,14 +116,14 @@ const LISTS: [(ListKind, &str, &str, &str, &str); 2] = [
     (
         ListKind::Bulleted,
         "Bulleted List",
-        "Bulleted list",
+        "Bulleted List",
         EDIT_PDF_FORMAT_BULLETED_LIST_ID,
         FORMAT_BULLETED_LIST_ICON,
     ),
     (
         ListKind::Numbered,
         "Numbered List",
-        "Numbered list",
+        "Numbered List",
         EDIT_PDF_FORMAT_NUMBERED_LIST_ID,
         FORMAT_NUMBERED_LIST_ICON,
     ),

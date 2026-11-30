@@ -94,6 +94,22 @@ changes it; history is in git.
 
 ## Interface
 
+- Capitalisation (decided 2026-11-30 by the owner): follow Apple's Human
+  Interface Guidelines. Every menu item uses title case: the native menu bar,
+  the in-window application menu, the toolbar dropdown menus, the narrow
+  toolbar View menu and its submenus, context menus, and the section labels
+  inside menus. Buttons and toolbar labels use title case. Capitalise every
+  word except articles (a, an, the), coordinating conjunctions (and, but, or,
+  nor, for, so, yet) and prepositions of four letters or fewer (with, from,
+  into, onto, over, upon, as, at, by, in, of, on, to, up, via), unless the
+  word is first or last or part of a phrasal verb. Examples: Cover Page
+  Alone, Continuous Scroll, Mouse Wheel, Auto Fit to Text, Sign with
+  Certificate. Checkbox labels, radio labels, field labels, tooltip
+  sentences, status bar hints and other descriptive text stay in sentence
+  case ("Auto fit to text" in the properties panel). Product names and
+  acronyms keep their form (PDF, Edit PDF, Cloud+). One command has one name:
+  the menu bar and the in-window menus use the same text.
+
 - App Appearance (decided 2026-11-26 by the owner): a setting for the app's
   own theme, apart from Page Appearance. View ▸ App Appearance and Settings ▸
   Appearance ▸ App choose Light, Dark or Match System (default). Light and
@@ -122,7 +138,7 @@ changes it; history is in git.
   (AGENTS.md). Dark pages have a one-pixel grey ring outside the page edge.
 - Two Pages view (decided 2026-11-27 by the owner): a third page view, a
   split button after Continuous and Single Page with its own ▾ menu:
-  "Cover page alone" (a check item) and its mouse-wheel setting (Zoom by
+  "Cover Page Alone" (a check item) and its mouse-wheel setting (Zoom by
   default, as Single Page; decided 2026-11-28 by the owner). Pages
   show side by side in pairs (1–2, 3–4; with the cover alone, 1, then 2–3,
   4–5) and scroll continuously as rows. It works with Fit Width and Fit
@@ -132,7 +148,7 @@ changes it; history is in git.
   pages. Print and export do not change. The mode and the cover setting
   are kept per document in the session, as other view state; Single Page's
   per-page memory does not apply to it. Each row is centred. A page
-  alone in its row (the cover with Cover page alone, an odd last page, a
+  alone in its row (the cover with Cover Page Alone, an odd last page, a
   document of one page) is centred on its own; Alex chose this over a
   book's column layout. Fit Width and Fit Page fit the full two-column row,
   so the zoom stays the same from row to row; a document of one page fits
@@ -141,14 +157,14 @@ changes it; history is in git.
   next or previous row, which becomes current; First and Last go to the
   first and last rows; the page field still goes to any page and shows its
   row. A double-click on its button fits the page (the whole row).
-  Its "Continuous scroll" check item (requested 2026-11-30 by the owner;
+  Its "Continuous Scroll" check item (requested 2026-11-30 by the owner;
   the agent chose the details, for owner review) is on by default, as
   above. Off, Two Pages shows one spread (a pair, or a page alone in its
   row) at a time, as Single Page view shows one page: only that spread is
   laid out; the keys, the wheel and a swipe past its edge turn spreads with
   Single Page's rules; a fit fits the spread shown and fits each spread
   turned to again. Single Page's per-page memory does not apply. It sits
-  below Cover page alone with the same rules (disabled outside Two Pages,
+  below Cover Page Alone with the same rules (disabled outside Two Pages,
   View ▸ Continuous Scroll in the menu bar), is kept per Split View pane,
   and is kept in the session and the file's memory, written only when off.
 - Split View (decided 2026-11-27 by the owner): an icon toggle after the
@@ -177,7 +193,7 @@ changes it; history is in git.
   mouse's Back and Forward buttons work anywhere in the window. See
   [interactions.md](interactions.md#following-links).
 - A file's memory after its tab closes (decided 2026-11-27 by the owner)
-  keeps the page view, Cover page alone, Continuous scroll and Split View with the pages
+  keeps the page view, Cover Page Alone, Continuous Scroll and Split View with the pages
   remembered, so the file opens again as it was left, not only through a
   restored session. The memory is written in the session manifest's form:
   a 0.6.3 memory (Continuous, no flags) still loads. A 0.6.3 build cannot
@@ -303,8 +319,8 @@ changes it; history is in git.
     menus and the Split View toggle merge into one View menu button
     showing the view in use: the three views as checked items, each with
     its options indented under it, then Split View as a check item. Two
-    Pages has Cover page alone and Continuous scroll; each view has its
-    "Mouse wheel" submenu (Zoom or Scroll), enabled only while that view
+    Pages has Cover Page Alone and Continuous Scroll; each view has its
+    "Mouse Wheel" submenu (Zoom or Scroll), enabled only while that view
     is in use (decided 2026-11-27 by the owner; the submenus moved under
     their views on 2026-11-30 at the owner's request). This step comes before the
     fit buttons go, as those are used more than a change of page view
@@ -508,7 +524,7 @@ changes it; history is in git.
   panel too. Another app's copy
   never enters Open Recent, which would reopen a stale copy rather than the
   person's file; once saved, the saved PDF is the document and its entry.
-- Select default template and Manage templates split list and preview 50/50.
+- Select default template and Manage Templates split list and preview 50/50.
 - Transient panels and dialogs close with an icon-only top-right X inside the
   content; the word Cancel is reserved for a decision prompt beside a commit or
   destructive action.
@@ -714,8 +730,8 @@ changes it; history is in git.
   the template control instead, separated by a full-height vertical rule and
   matching the adjacent control height and neutral outline style.
   Checking and downloading open Updates in Settings. An available or ready
-  update opens a popup: Download update or Restart to update, and View
-  release notes. Failed downloads can be retried there or in Settings.
+  update opens a popup: Download Update or Restart to Update, and View
+  Release Notes. Failed downloads can be retried there or in Settings.
   Default automatic checks run at startup for
   beta builds and weekly for stable builds, preserving saved user choices.
   Restart uses the normal unsaved-work quit flow.
@@ -798,6 +814,15 @@ changes it; history is in git.
   2026-11-25 by the owner), with no scroll, even when the click only
   dismisses. A scroll makes the page level with the view centre current
   again.
+- Callout and Cloud+ leader side (decided 2026-11-30 by the owner; this
+  replaces the 2026-11-27 rule that later moves never change the side). When
+  the text box or the cloud moves or changes size, the leader takes the
+  side of the text box that faces the cloud (a Callout's knee, or its tip
+  with no knee) again, and keeps its landing length. This includes the drag
+  preview, arrow keys, a refit to the text and a style change, and a new
+  Cloud+ whose text is still typed. A knee dragged across the text box's
+  centre line sets the other side by hand. That side holds until the next
+  move or resize ([interactions.md](interactions.md)).
 
 ## Release
 

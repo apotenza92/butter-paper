@@ -2409,8 +2409,8 @@ fn every_form_reaches_the_page_views_and_split_view(cx: &mut TestAppContext) {
     }
 }
 
-/// The View menu holds the three views, Two Pages' Cover page alone and
-/// Continuous scroll, each view's Mouse wheel, and Split View, and its
+/// The View menu holds the three views, Two Pages' Cover Page Alone and
+/// Continuous Scroll, each view's Mouse Wheel, and Split View, and its
 /// items act.
 #[gpui::test]
 fn the_view_menu_holds_every_view_cover_and_split_view(cx: &mut TestAppContext) {
@@ -2440,15 +2440,15 @@ fn the_view_menu_holds_every_view_cover_and_split_view(cx: &mut TestAppContext) 
             "Continuous View",
             "Single Page View",
             "Two Pages View",
-            "Cover page alone",
-            "Continuous scroll",
-            "Mouse wheel",
+            "Cover Page Alone",
+            "Continuous Scroll",
+            "Mouse Wheel",
             "Split View",
         ] {
             assert!(tree.contains(label), "{label} missing from the View menu");
         }
         assert!(
-            !tree.contains("Mouse wheel in"),
+            !tree.contains("Mouse Wheel in"),
             "no separate Mouse wheel items at the end"
         );
     }
@@ -2489,7 +2489,7 @@ fn the_view_menu_holds_every_view_cover_and_split_view(cx: &mut TestAppContext) 
     );
 }
 
-/// Two Pages view's "Cover page alone" is disabled in Two Pages View's ▾
+/// Two Pages view's "Cover Page Alone" is disabled in Two Pages View's ▾
 /// menu, where it is then indented, and in the narrow View menu, where it
 /// sits indented under Two Pages View, until Two Pages is the view. It keeps its value while disabled, and
 /// the keyboard reaches it when it is enabled.
@@ -2540,7 +2540,7 @@ fn cover_page_alone_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCont
     );
     cx.simulate_keystrokes("down enter");
     settle(cx);
-    assert!(cover(cx), "Down and Enter choose Cover page alone");
+    assert!(cover(cx), "Down and Enter choose Cover Page Alone");
 
     // Back in Continuous view it keeps its value and is disabled again.
     entities
@@ -2578,7 +2578,7 @@ fn cover_page_alone_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCont
         .update(|window, _| window.debug_a11y_tree_json())
         .unwrap_or_default();
     if !tree.is_empty() {
-        assert!(tree.contains("Cover page alone"), "the sub-option is named");
+        assert!(tree.contains("Cover Page Alone"), "the sub-option is named");
     }
     cx.simulate_keystrokes("down down down down enter");
     settle(cx);
@@ -2958,7 +2958,7 @@ fn a_click_on_a_label_acts_as_a_click_on_its_control(cx: &mut TestAppContext) {
     assert!(!entities.zoom.read_with(cx, |zoom, _| zoom.is_menu_open()));
 }
 
-/// Two Pages view's "Continuous scroll" sits below "Cover page alone" in
+/// Two Pages view's "Continuous Scroll" sits below "Cover Page Alone" in
 /// Two Pages View's ▾ menu and in the narrow View menu, with the same
 /// rules: disabled (and indented in the ▾ menu) until Two Pages is the
 /// view, on by default, keeping its value while disabled, and reached by
@@ -2988,14 +2988,14 @@ fn continuous_scroll_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCon
     };
     assert!(continuous(cx), "on by default");
 
-    // Continuous is the view: the item is indented below Cover page alone
+    // Continuous is the view: the item is indented below Cover Page Alone
     // and a click on it does nothing.
     open_two_pages_menu(cx);
     let cover = bounds(cx, COVER_ALONE_SUB_OPTION_ID);
     let item = bounds(cx, CONTINUOUS_SCROLL_SUB_OPTION_ID);
     assert!(
         item.top() >= cover.bottom() - px(1.),
-        "below Cover page alone"
+        "below Cover Page Alone"
     );
     assert!(
         (f32::from(item.left()) - f32::from(cover.left())).abs() <= 1.,
@@ -3024,7 +3024,7 @@ fn continuous_scroll_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCon
     settle(cx);
     assert!(
         !continuous(cx),
-        "Down, Down and Enter choose Continuous scroll"
+        "Down, Down and Enter choose Continuous Scroll"
     );
 
     // Back in Continuous view it keeps its value and is disabled again.
@@ -3033,7 +3033,7 @@ fn continuous_scroll_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCon
         .update(cx, |control, cx| control.activate(cx));
     settle(cx);
 
-    // The narrow View menu: under Two Pages View, after Cover page alone,
+    // The narrow View menu: under Two Pages View, after Cover Page Alone,
     // disabled in Continuous.
     let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
     lay_out_at(cx, &entities, narrowest);
@@ -3043,7 +3043,7 @@ fn continuous_scroll_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCon
     let item = bounds(cx, CONTINUOUS_SCROLL_SUB_OPTION_ID);
     assert!(
         item.top() >= cover.bottom() - px(1.),
-        "below Cover page alone"
+        "below Cover Page Alone"
     );
     cx.simulate_click(item.center(), Modifiers::default());
     settle(cx);
@@ -3055,8 +3055,8 @@ fn continuous_scroll_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCon
     settle(cx);
 
     // In Two Pages view the clickable items are the three views, each
-    // view's own Mouse wheel only when it is the view, and Two Pages'
-    // options: Continuous scroll is the sixth.
+    // view's own Mouse Wheel only when it is the view, and Two Pages'
+    // options: Continuous Scroll is the sixth.
     entities
         .two_pages
         .update(cx, |control, cx| control.activate(cx));
@@ -3078,7 +3078,7 @@ fn continuous_scroll_is_disabled_until_two_pages_is_the_view(cx: &mut TestAppCon
     );
 }
 
-/// The narrow View menu has a Mouse wheel submenu indented under each view
+/// The narrow View menu has a Mouse Wheel submenu indented under each view
 /// (after Two Pages' options), enabled only for the current view. Its
 /// Zoom and Scroll choices set that view's wheel; a disabled one is skipped
 /// by the keyboard and does not open.
@@ -3115,7 +3115,7 @@ fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut Te
         ]
     );
     assert!(
-        MOUSE_WHEEL_SUB_OPTION_LABEL.trim() == "Mouse wheel"
+        MOUSE_WHEEL_SUB_OPTION_LABEL.trim() == "Mouse Wheel"
             && MOUSE_WHEEL_SUB_OPTION_LABEL.starts_with(' '),
         "the submenu is named and indented"
     );
@@ -3126,8 +3126,8 @@ fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut Te
         settle(cx);
     };
 
-    // Continuous is the view: Continuous View, its Mouse wheel (opened
-    // with Right, Zoom chosen), and the others' Mouse wheel are skipped.
+    // Continuous is the view: Continuous View, its Mouse Wheel (opened
+    // with Right, Zoom chosen), and the others' Mouse Wheel are skipped.
     open(cx);
     let tree = cx
         .update(|window, _| window.debug_a11y_tree_json())
@@ -3140,16 +3140,16 @@ fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut Te
                 .unwrap_or_else(|| panic!("{label} after {from} in the View menu"))
         };
         let continuous = at("Continuous View", 0);
-        let wheel = at("Mouse wheel", continuous);
+        let wheel = at("Mouse Wheel", continuous);
         let single = at("Single Page View", wheel);
-        let wheel = at("Mouse wheel", single);
+        let wheel = at("Mouse Wheel", single);
         let two = at("Two Pages View", wheel);
-        let cover = at("Cover page alone", two);
-        let scroll = at("Continuous scroll", cover);
-        let wheel = at("Mouse wheel", scroll);
+        let cover = at("Cover Page Alone", two);
+        let scroll = at("Continuous Scroll", cover);
+        let wheel = at("Mouse Wheel", scroll);
         at("Split View", wheel);
     }
-    // The first item below Two Pages' options is its Mouse wheel.
+    // The first item below Two Pages' options is its Mouse Wheel.
     let cover = bounds(cx, COVER_ALONE_SUB_OPTION_ID);
     assert!(cover.size.height > px(0.));
     cx.simulate_keystrokes("down down right enter");
@@ -3161,7 +3161,7 @@ fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut Te
             WheelBehavior::Zoom,
             WheelBehavior::Zoom
         ],
-        "Continuous's Mouse wheel, Zoom"
+        "Continuous's Mouse Wheel, Zoom"
     );
     // Down past Single Page View and Two Pages View wraps to the first
     // item: the disabled items between are skipped.
@@ -3176,13 +3176,13 @@ fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut Te
         "the fifth Down wraps to Continuous View"
     );
 
-    // In Single Page view its own Mouse wheel is enabled, Continuous's not.
+    // In Single Page view its own Mouse Wheel is enabled, Continuous's not.
     entities
         .single_page
         .update(cx, |control, cx| control.activate(cx));
     settle(cx);
     open(cx);
-    // Continuous View, Single Page View, its Mouse wheel.
+    // Continuous View, Single Page View, its Mouse Wheel.
     cx.simulate_keystrokes("down down down right down enter");
     settle(cx);
     assert_eq!(
@@ -3192,10 +3192,10 @@ fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut Te
             WheelBehavior::Scroll,
             WheelBehavior::Zoom
         ],
-        "Single Page's Mouse wheel, Scroll"
+        "Single Page's Mouse Wheel, Scroll"
     );
 
-    // In Two Pages view: its Mouse wheel follows Continuous scroll.
+    // In Two Pages view: its Mouse Wheel follows Continuous Scroll.
     entities
         .two_pages
         .update(cx, |control, cx| control.activate(cx));
@@ -3210,6 +3210,6 @@ fn each_view_has_its_own_mouse_wheel_submenu_in_the_narrow_view_menu(cx: &mut Te
             WheelBehavior::Scroll,
             WheelBehavior::Scroll
         ],
-        "Two Pages' Mouse wheel, Scroll"
+        "Two Pages' Mouse Wheel, Scroll"
     );
 }

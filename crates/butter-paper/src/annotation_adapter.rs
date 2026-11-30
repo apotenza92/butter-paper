@@ -14853,9 +14853,9 @@ impl AnnotationAdapter {
                 CalloutPointerEditKind::TextBox => {
                     text_box.x += delta_x;
                     text_box.y += delta_y;
-                    if let Some(connection) = leader_points.last_mut() {
-                        connection.x += delta_x;
-                        connection.y += delta_y;
+                    // The same side choice as the move's commit.
+                    if let Ok(moved) = original.resized_text_box(text_box) {
+                        leader_points = moved.leader_points().to_vec();
                     }
                 }
                 CalloutPointerEditKind::Body => {
@@ -20344,7 +20344,7 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_cloud_plus_knee_across_its_text_moves_the_leader_side_and_it_stays() {
+    fn a_cloud_plus_knee_sets_the_leader_side_until_a_move_chooses_it_again() {
         let mut adapter = AnnotationAdapter::default();
         let id = seed_cloud_plus(&mut adapter);
         let before = adapter.snapshot(7).unwrap().cloud_pluses[0].clone();
@@ -20370,10 +20370,29 @@ mod tests {
         assert!(knee.x > connection.x, "and runs out from the right side");
         assert_eq!(adapter.history_depths(7), (history.0 + 1, 0));
 
-        // Moving the text box to the left of the cloud, resizing the cloud,
-        // refitting the text and restyling never flip the side.
+        // With nothing moved, the side set by the knee holds: the knee
+        // dragged out farther on that side keeps it.
+        let knee = flipped.leader_points()[1];
+        drag_with(&mut adapter, 3, knee, point(knee.x + 10., knee.y));
+        let held = adapter.snapshot(7).unwrap().cloud_pluses[0].clone();
+        assert_eq!(held.leader_points()[2], point(140., 30.));
+
+        // A move of the text box chooses the side again: the left side faces
+        // the cloud, and the landing keeps its length.
+        let landing = cloud_plus_landing_pt(held.leader_points()).unwrap();
         adapter
-            .translate_selected_cloud_plus_text_box(7, -150., 0.)
+            .translate_selected_cloud_plus_text_box(7, 5., 0.)
+            .unwrap();
+        let nudged = adapter.snapshot(7).unwrap().cloud_pluses[0].clone();
+        assert_eq!(nudged.leader_points()[2].x, nudged.text_box.x);
+        assert!(nudged.leader_points()[1].x < nudged.leader_points()[2].x);
+        assert!(cloud_plus_landing_pt(nudged.leader_points()).unwrap() <= landing);
+
+        // Moved to the left of the cloud, the text meets the leader on its
+        // right, the side that faces the cloud; resizing the cloud, refitting
+        // the text and restyling keep that facing side.
+        adapter
+            .translate_selected_cloud_plus_text_box(7, -155., 0.)
             .unwrap();
         let moved = adapter.snapshot(7).unwrap().cloud_pluses[0].clone();
         assert_eq!(moved.text_box.x, before.text_box.x - 150.);
@@ -20441,7 +20460,7 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_callout_knee_across_its_text_moves_the_leader_side_and_it_stays() {
+    fn a_callout_knee_sets_the_leader_side_until_a_move_chooses_it_again() {
         let mut adapter = AnnotationAdapter::default();
         let id = seed_callout(&mut adapter);
         adapter
@@ -20481,8 +20500,9 @@ mod tests {
             point(180., 40.)
         );
 
-        // Moving the text box, resizing it and refitting its text keep the
-        // side.
+        // A move or a refit chooses the side again: the side that faces the
+        // knee. The knee (at x = 170) lies right of the moved box, so the
+        // right side.
         adapter
             .translate_selected_callout_text_box(7, -150., 10.)
             .unwrap();
@@ -20496,7 +20516,16 @@ mod tests {
             (refitted.leader_points()[2].x - (refitted.text_box.x + refitted.text_box.width)).abs()
                 < 1e-4
         );
+        // Moved right past the knee, the box meets the leader on its left,
+        // the side that now faces the knee.
+        adapter
+            .translate_selected_callout_text_box(7, 300., 0.)
+            .unwrap();
+        let past = adapter.snapshot(7).unwrap().callouts[0].clone();
+        assert!(past.leader_points()[1].x < past.text_box.x);
+        assert!((past.leader_points()[2].x - past.text_box.x).abs() < 1e-4);
         // Undo restores each step.
+        adapter.undo(7).unwrap();
         adapter.undo(7).unwrap();
         adapter.undo(7).unwrap();
         adapter.undo(7).unwrap();

@@ -390,12 +390,15 @@ tooltip expands the instructions when the window truncates them.
 - A Callout or Cloud+ caption box fits its text and stays against its
   leader; a new Callout's box sits beyond the drag end, away from the arrow
   tip.
-- A Callout's leader meets its text box on the side where it was placed, at
-  the box's vertical middle, and moving, resizing or refitting the text box
-  never changes the side. Dragging the knee from the leader's side of the
-  box across the text box's vertical centre line moves the connection to the
-  other side, at its middle; the knee stays where it is put and the tip
-  stays. The side is not stored on its own: it is the side of the text box
+- A Callout's leader meets its text box at the middle of its left or right
+  side. When the text box moves or changes size (a drag, its preview, an
+  arrow key, a refit to the text or a style change), the leader meets the
+  side that faces its knee (its tip, when it has no knee). A tip moved on a
+  leader with no knee does the same. Dragging the knee from the leader's
+  side of the box across the text box's vertical centre line moves the
+  connection to the other side, at its middle; the knee stays where it is
+  put and the tip stays. That side holds until the text box moves or changes
+  size. The side is not stored on its own: it is the side of the text box
   that `/CL`'s connection lies on, so other apps read it and it reopens from
   there.
 - A Cloud+ leader runs from the cloud to a level landing. The landing meets
@@ -404,14 +407,15 @@ tooltip expands the instructions when the window truncates them.
   other markups and the page edge, with the landing length of the Cloud+
   tool's Landing property (19.8 pt by default, as Revu draws it).
 - When the text box or the cloud moves or changes size, or the text is
-  refitted or the style changes, the leader is routed again. It keeps its
-  landing length and the side of the text box it meets: the side is the
-  user's choice (below) and routing never changes it. Only a new Cloud+
-  chooses its side itself, as the one whose landing points at the cloud
-  without crossing the cloud or the text box, turning back over the landing,
-  or crossing other markups. Its tip is the cloud point nearest the knee.
-  Where the text box then lies so that the leader must cross it, the leader
-  crosses it; dragging the knee to the other side (below) clears it. When the cloud lies level with the landing and too near for its
+  refitted or the style changes, the leader is routed again (changed
+  2026-11-30). This applies to a drag and its preview, an arrow key, and a
+  new Cloud+ whose text is still typed. The leader keeps its landing length
+  and takes again the side whose landing points at the cloud without
+  crossing the cloud or the text box, turning back over the landing, or
+  crossing other markups. Where both sides are almost equal, it keeps the
+  side it met. Its tip is the cloud point nearest the knee. A side set by
+  dragging the knee (below) holds only until the leader is routed again.
+  When the cloud lies level with the landing and too near for its
   length, the landing stops 6 pt short of the cloud (halfway, when the gap is
   less than 12 pt).
 - A selected Cloud+ has handles on its leader's tip and knee, with the point
@@ -422,7 +426,9 @@ tooltip expands the instructions when the window truncates them.
   at the side or inside the box). Dragging the knee across the text box's
   vertical centre line moves the landing to the other side of the text,
   level from the middle of that side with its length kept (a pointer farther
-  out sets the length again); the leader keeps that side from then on. The
+  out sets the length again). That side holds until the text box or the
+  cloud moves or changes size, the text is refitted or the style changes:
+  then routing chooses the side again (above). The
   tip stays, unless the leader would then cross the cloud or the text or turn
   back. The Landing field in the
   Cloud+'s properties sets the same length (0 to 720 pt); 0 gives no landing.
@@ -447,7 +453,7 @@ tooltip expands the instructions when the window truncates them.
   snap, so this corner does not snap either.
 - Auto fit to text (decided 2026-11-30 by the owner) is a Text Box setting,
   on for every new box. It is a checkbox in the Text Box properties (Size
-  row) and a ticked item in the canvas menu while Text Boxes are selected.
+  row) and a ticked item "Auto Fit to Text" in the canvas menu while Text Boxes are selected.
   The menu item is ticked when every selected box has it on; choosing it
   turns it on for all of them, or off when all have it. Each change is one
   undo step with the resize it makes. While it is on:
@@ -661,8 +667,8 @@ query language.
   "Subject · Author", its text and its replies ("↳ Author: text").
 - The chevron on a document or page row (or a click on the row) collapses
   it. Collapse results shows only document and page rows. The Sort menu
-  orders documents: Document order, Name A to Z, Name Z to A, Most results
-  first, Markups newest first and Markups oldest first.
+  orders documents: Document Order, Name A to Z, Name Z to A, Most Results
+  First, Markups Newest First and Markups Oldest First.
 - A click on a result, or Enter or Space on it, brings its window and tab
   to the front, goes to the match and marks the document's matches on the
   page as the find bar does, the opened one stronger. A markup in the model
@@ -927,7 +933,7 @@ Every page converts to one page of the same size.
   or image, follow as their picture. Nothing it frames or crosses comes
   with it.
 - A block (a Form XObject: a CAD block, a flattened markup, a placed
-  drawing) is picked whole, as an image is. Explode block, in the page's
+  drawing) is picked whole, as an image is. Explode Block, in the page's
   right-click menu and the Edit menu while one block is selected (right-
   clicking one selects it), writes it into the page where it is shown (as
   moved, resized or turned), so its lines, fills, text and the blocks it
@@ -1325,7 +1331,7 @@ size (1 in = 1 in).
   back 1:100.`).
 - On, for a page never scaled, drops down the Page Scale panel, the ruler
   showing on until it closes; closed without Apply, it is off again.
-- The caret, the page's context menu (Set page scale…, and Remove page scale
+- The caret, the page's context menu (Set Page Scale…, and Remove Page Scale
   when it has one), the status bar's scale, a selected measurement's Change
   button and a Measure switch drop down the same panel, under the toolbar's
   Scale; the caret shows pressed while it is open. The caret closes it
@@ -1541,7 +1547,7 @@ with it.
   Ctrl+wheel reverses their Scroll/Zoom choice. CAD View always zooms with a
   discrete mouse wheel. Scrolling up zooms in; Reverse Scroll Zoom flips it.
   Each page-view button's ▾ menu holds its view's mouse-wheel setting. In
-  the narrow toolbar's View menu, each view has a "Mouse wheel" submenu
+  the narrow toolbar's View menu, each view has a "Mouse Wheel" submenu
   indented under it (after Two Pages' options), enabled only while that
   view is in use; a disabled one does not open.
 - In Single Page, the mouse wheel (set to Scroll), the arrow keys and Page
@@ -1572,9 +1578,9 @@ with it.
   and scroll for the document, and switching views keeps the memory. The
   memory is saved with the session, for the last 100 pages seen. Closing a
   file's tab keeps its memory (the page left too, and the page view, Cover
-  page alone, Continuous scroll and Split View), for the last 50 files in the app's data; the
+  page alone, Continuous Scroll and Split View), for the last 50 files in the app's data; the
   file's next tab opens on the page left, in Single Page view with that
-  page's view, or in Two Pages view with its cover and Continuous scroll
+  page's view, or in Two Pages view with its cover and Continuous Scroll
   settings, in one or two
   panes as left, unless a restored session view brings its own. A file left
   in Continuous view in one pane opens as usual, with its pages remembered. Quitting keeps the memory of every open tab the same way.
@@ -1743,14 +1749,14 @@ with it.
   end. A command during a motion goes on from where the view is. The same
   command again lets the motion go on. A view switch or a window resize
   during a motion changes where it ends. A page turn, a thumbnail, a
-  scroll key, Cover page alone, Continuous scroll or a Split View pane
+  scroll key, Cover Page Alone, Continuous Scroll or a Split View pane
   change first puts the
   view at the motion's end. The wheel or a pinch stops the motion where it
   is.
 - Two Pages view (the third page-view button, View ▸ Two Pages View) shows
   the pages side by side in pairs, pages 1–2, 3–4 and so on, and scrolls
   through the rows as Continuous does. Its ▾ menu (and View ▸ Cover Page
-  Alone) has "Cover page alone": page 1 alone, then 2–3, 4–5. The narrow
+  Alone) has "Cover Page Alone": page 1 alone, then 2–3, 4–5. The narrow
   toolbar's View menu shows it indented under Two Pages View. In every
   menu it is disabled while the view is not Two Pages (decided
   2026-11-29): it keeps its value and applies again when Two Pages turns
@@ -1771,17 +1777,17 @@ with it.
   shows; a page gone to brings its row to the top and stays current until
   the view scrolls. Every tool draws on either page. Two Pages keeps one
   zoom and scroll for the document, as Continuous does; the session
-  restores the view, the cover setting and Continuous scroll, and so does
+  restores the view, the cover setting and Continuous Scroll, and so does
   the file's memory when the file opens again after its tab closed. Its
   mouse-wheel setting is its own, Zoom by default (decided 2026-11-28 by
   the owner).
-- Two Pages view's "Continuous scroll" (its ▾ menu below Cover page alone,
+- Two Pages view's "Continuous Scroll" (its ▾ menu below Cover Page Alone,
   View ▸ Continuous Scroll, and indented under Two Pages View after Cover
   page alone in the narrow View menu) is on by default: the view scrolls
-  through every row, as above. It has Cover page alone's menu rules. Off,
+  through every row, as above. It has Cover Page Alone's menu rules. Off,
   Two Pages shows one spread at a time, as Single Page view shows one
   page: the pair holding the current page, or a page alone in its row
-  (the cover with Cover page alone, an odd last page) centred. Only that
+  (the cover with Cover Page Alone, an odd last page) centred. Only that
   spread is laid out. Next and Previous page, First and Last page, Home
   and End, the page field, thumbnails, links and Back and Forward show the
   spread holding their page, and the page field shows that page. The

@@ -1,6 +1,7 @@
-//! The side of its text box that a Cloud+ or Callout leader meets is the
-//! user's choice: a knee dragged across the text box's centre line moves it,
-//! and it is kept through a save and reopen, derived from `/CL`.
+//! A knee dragged across the text box's centre line sets the side of its
+//! text box that a Cloud+ or Callout leader meets. That side is kept through
+//! a save and reopen, derived from `/CL`, until the text box moves: then the
+//! leader takes the side that faces the cloud (or the Callout's knee) again.
 
 use std::path::{Path, PathBuf};
 
@@ -117,7 +118,8 @@ fn a_cloud_plus_leader_side_chosen_by_a_knee_drag_survives_save_and_reopen() {
     assert!((saved_connection.x - (saved.text_box.x + saved.text_box.width)).abs() < 0.01);
     assert!(saved_knee.x > saved_connection.x);
 
-    // Reopened, moving the text box to the left of the cloud keeps the side.
+    // Reopened, a move of the text box farther right chooses the side again:
+    // the left side faces the cloud.
     adapter
         .load_imported_annotations(DOCUMENT, vec![Annotation::CloudPlus(saved.clone())])
         .unwrap();
@@ -127,13 +129,13 @@ fn a_cloud_plus_leader_side_chosen_by_a_knee_drag_survives_save_and_reopen() {
     adapter.pointer_down(DOCUMENT, 0, 3, inside, 4.).unwrap();
     adapter.pointer_up(3, inside).unwrap();
     adapter
-        .translate_selected_cloud_plus_text_box(DOCUMENT, -400., 0.)
+        .translate_selected_cloud_plus_text_box(DOCUMENT, 150., 0.)
         .unwrap();
     let moved = adapter.snapshot(DOCUMENT).unwrap().cloud_pluses[0].clone();
-    assert!(moved.text_box.x < created.text_box.x - 300.);
+    assert!(moved.text_box.x > created.text_box.x + 100.);
     assert!(
-        (moved.leader_points()[2].x - (moved.text_box.x + moved.text_box.width)).abs() < 0.01,
-        "the leader still meets the text's right side"
+        (moved.leader_points()[2].x - moved.text_box.x).abs() < 0.01,
+        "the leader meets the side that faces the cloud again"
     );
 }
 
@@ -183,8 +185,11 @@ fn a_callout_leader_side_chosen_by_a_knee_drag_survives_save_and_reopen() {
     adapter.pointer_down(DOCUMENT, 0, 3, inside, 4.).unwrap();
     adapter.pointer_up(3, inside).unwrap();
     adapter
-        .translate_selected_callout_text_box(DOCUMENT, -400., 0.)
+        .translate_selected_callout_text_box(DOCUMENT, 150., 0.)
         .unwrap();
+    // The move chooses the side again: the knee now lies left of the text,
+    // so the leader meets its left side.
     let moved = adapter.snapshot(DOCUMENT).unwrap().callouts[0].clone();
-    assert!((moved.leader_points()[2].x - (moved.text_box.x + moved.text_box.width)).abs() < 0.01);
+    assert!(moved.leader_points()[1].x < centre_x(moved.text_box));
+    assert!((moved.leader_points()[2].x - moved.text_box.x).abs() < 0.01);
 }

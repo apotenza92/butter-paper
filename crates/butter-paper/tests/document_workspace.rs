@@ -53861,9 +53861,10 @@ fn assert_same_leader(left: &[(f64, f64)], right: &[(f64, f64)], what: &str) {
     }
 }
 
-/// A caption moved while a new Cloud+'s first text is typed routes the
-/// leader as the same move on an accepted Cloud+ does, while the drag goes
-/// on and at its end, and the typed text is kept.
+/// A caption moved across to the far side of the cloud while a new Cloud+'s
+/// first text is typed takes the leader to the side of the text that faces
+/// the cloud, while the drag goes on and at its end. The same move on an
+/// accepted Cloud+ gives the same leader, and the typed text is kept.
 #[gpui::test]
 fn a_new_cloud_plus_caption_move_while_typing_routes_the_leader_as_an_accepted_one(
     cx: &mut TestAppContext,
@@ -53957,6 +53958,32 @@ fn a_new_cloud_plus_caption_move_while_typing_routes_the_leader_as_an_accepted_o
         &relative_to(&[box_origin(moved_typing.text_box)], typing_origin),
         "the caption after the move",
     );
+    // The leader met the caption's left side, beside the cloud's right. Now
+    // the caption lies left of the cloud, and the leader meets its right
+    // side, with the landing running out towards the cloud.
+    for (before, after) in [(&accepted, &moved_accepted), (&typing, &moved_typing)] {
+        let [_, knee, connection] = *before.leader_points() else {
+            panic!("a Cloud+ leader");
+        };
+        assert!((connection.x - before.text_box.x).abs() < 1e-6);
+        assert!(knee.x < connection.x);
+        let [_, knee, connection] = *after.leader_points() else {
+            panic!("a Cloud+ leader");
+        };
+        assert!(
+            (connection.x - (after.text_box.x + after.text_box.width)).abs() < 1e-6,
+            "the leader meets the caption's right side: {:?} {:?}",
+            after.text_box,
+            after.leader_points()
+        );
+        assert!(knee.x > connection.x);
+        assert!(after.text_box.x + after.text_box.width < after.cloud_points()[0].x);
+    }
+    // The drawn leader changed side during the drag, not only at its end.
+    let last = typing_frames.last().unwrap();
+    let first = &typing_frames[0];
+    assert!(first[1].x < first[2].x, "early in the drag: {first:?}");
+    assert!(last[1].x > last[2].x, "late in the drag: {last:?}");
 }
 
 /// A Text Box edited in place resizes from its edge handle in the press that

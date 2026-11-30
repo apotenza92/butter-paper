@@ -18,9 +18,9 @@ pub const SINGLE_PAGE_SPLIT_ID: &str = "single-page-view-split";
 pub const SINGLE_PAGE_PRIMARY_ID: &str = "single-page-view-primary";
 pub const TWO_PAGES_SPLIT_ID: &str = "two-pages-view-split";
 pub const TWO_PAGES_PRIMARY_ID: &str = "two-pages-view-primary";
-/// The label of the indented "Cover page alone" item in a View menu.
+/// The label of the indented "Cover Page Alone" item in a View menu.
 pub const COVER_ALONE_SUB_OPTION_ID: &str = "cover-page-alone-sub-option";
-/// The label of the indented "Continuous scroll" item in a View menu.
+/// The label of the indented "Continuous Scroll" item in a View menu.
 pub const CONTINUOUS_SCROLL_SUB_OPTION_ID: &str = "continuous-scroll-sub-option";
 
 /// The indent of a View menu's sub-option: the width of a menu's icon column.
@@ -59,7 +59,7 @@ fn sub_option_menu_item(
         .on_click(move |_, _, cx| on_click(cx))
 }
 
-/// "Cover page alone", Two Pages view's option, as a menu item that turns it
+/// "Cover Page Alone", Two Pages view's option, as a menu item that turns it
 /// on or off on `control` (see [`sub_option_menu_item`]).
 pub(crate) fn cover_alone_menu_item(
     control: Entity<PageViewControl>,
@@ -69,7 +69,7 @@ pub(crate) fn cover_alone_menu_item(
 ) -> PopupMenuItem {
     sub_option_menu_item(
         COVER_ALONE_SUB_OPTION_ID,
-        "Cover page alone",
+        "Cover Page Alone",
         cover_alone,
         enabled,
         indented,
@@ -81,7 +81,7 @@ pub(crate) fn cover_alone_menu_item(
     )
 }
 
-/// "Continuous scroll", Two Pages view's option, as a menu item that turns
+/// "Continuous Scroll", Two Pages view's option, as a menu item that turns
 /// it on or off on `control` (see [`sub_option_menu_item`]). Off, Two Pages
 /// shows one spread at a time.
 pub(crate) fn continuous_scroll_menu_item(
@@ -92,7 +92,7 @@ pub(crate) fn continuous_scroll_menu_item(
 ) -> PopupMenuItem {
     sub_option_menu_item(
         CONTINUOUS_SCROLL_SUB_OPTION_ID,
-        "Continuous scroll",
+        "Continuous Scroll",
         continuous,
         enabled,
         indented,
@@ -143,9 +143,9 @@ pub enum PageViewControlEvent {
     Activated(PageViewMode),
     FitActivated(PageViewMode),
     WheelBehaviorChanged(PageViewMode, WheelBehavior),
-    /// Two Pages view's "Cover page alone" was turned on or off.
+    /// Two Pages view's "Cover Page Alone" was turned on or off.
     CoverAloneChanged(bool),
-    /// Two Pages view's "Continuous scroll" was turned on or off.
+    /// Two Pages view's "Continuous Scroll" was turned on or off.
     ContinuousScrollChanged(bool),
 }
 
@@ -222,7 +222,7 @@ impl PageViewControl {
         }
     }
 
-    /// "Cover page alone" chosen in the menu.
+    /// "Cover Page Alone" chosen in the menu.
     pub fn set_cover_alone(&mut self, cover_alone: bool, cx: &mut Context<Self>) {
         if self.disabled || self.cover_alone == cover_alone {
             return;
@@ -245,7 +245,7 @@ impl PageViewControl {
         }
     }
 
-    /// "Continuous scroll" chosen in the menu.
+    /// "Continuous Scroll" chosen in the menu.
     pub fn set_continuous_scroll(&mut self, continuous: bool, cx: &mut Context<Self>) {
         if self.disabled || self.continuous_scroll == continuous {
             return;
@@ -480,7 +480,7 @@ impl Render for PageViewControl {
                                 ))
                                 .separator()
                             })
-                            .label("Mouse wheel")
+                            .label("Mouse Wheel")
                             .item(
                                 PopupMenuItem::new("Zoom")
                                     .icon(IconName::Search)

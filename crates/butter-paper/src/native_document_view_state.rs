@@ -103,7 +103,7 @@ pub struct RestartView {
     page_views: Vec<(u32, RememberedPageView)>,
     /// Two Pages view shows the first page alone.
     cover_alone: bool,
-    /// Two Pages view scrolls through every spread ("Continuous scroll"),
+    /// Two Pages view scrolls through every spread ("Continuous Scroll"),
     /// rather than showing one spread at a time.
     two_pages_continuous: bool,
     /// The document shows in two panes side by side.
@@ -163,13 +163,13 @@ impl RestartView {
         }
     }
 
-    /// Two Pages view's "Cover page alone".
+    /// Two Pages view's "Cover Page Alone".
     pub const fn with_cover_alone(mut self, cover_alone: bool) -> Self {
         self.cover_alone = cover_alone;
         self
     }
 
-    /// Two Pages view's "Continuous scroll": off shows one spread at a time.
+    /// Two Pages view's "Continuous Scroll": off shows one spread at a time.
     pub const fn with_two_pages_continuous(mut self, continuous: bool) -> Self {
         self.two_pages_continuous = continuous;
         self
@@ -659,7 +659,7 @@ impl NativeDocumentViewState {
         self.cover_alone = cover_alone;
     }
 
-    /// Two Pages view's "Continuous scroll".
+    /// Two Pages view's "Continuous Scroll".
     pub const fn two_pages_continuous(&self) -> bool {
         self.two_pages_continuous
     }

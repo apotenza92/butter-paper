@@ -1009,7 +1009,7 @@ impl Render for TemplateSplitControl {
                                             .accessibility_id(TEMPLATE_MANAGE_ID)
                                             .outline()
                                             .icon(IconName::Settings2)
-                                            .label("Manage templates…")
+                                            .label("Manage Templates…")
                                             .on_click(move |_: &ClickEvent, _, cx| {
                                                 let _ = manage_control.update(cx, |control, cx| {
                                                     control.picker_open = false;
@@ -1024,7 +1024,7 @@ impl Render for TemplateSplitControl {
                                             .debug_selector(|| TEMPLATE_SAVE_DOCUMENT_ID.into())
                                             .accessibility_id(TEMPLATE_SAVE_DOCUMENT_ID)
                                             .ghost()
-                                            .label("Save document as template…")
+                                            .label("Save Document as Template…")
                                             .disabled(creating || !save_document_enabled)
                                             .on_click(move |_: &ClickEvent, _, cx| {
                                                 let _ = save_document_control.update(cx, |control, cx| {

@@ -89,7 +89,7 @@ fn update_status_button(
     };
     Some(match presentation.state.status {
         UpdateMenuStatus::Checking => button
-            .label("Checking for updates…")
+            .label("Checking for Updates…")
             .loading(true)
             .on_click(open_settings)
             .into_any_element(),
@@ -97,40 +97,40 @@ fn update_status_button(
             .label(match presentation.progress {
                 Some(progress) if progress.preparing() => "Preparing update…".to_owned(),
                 Some(progress) => format!(
-                    "Downloading update {}%",
+                    "Downloading Update {}%",
                     (progress.fraction() * 100.).floor() as u32
                 ),
-                None => "Downloading update…".to_owned(),
+                None => "Downloading Update…".to_owned(),
             })
             .loading(true)
             .on_click(open_settings)
             .into_any_element(),
         UpdateMenuStatus::Available(version) => button
-            .label("Update available")
+            .label("Update Available")
             .icon(Icon::default().path(crate::application_assets::DOWNLOAD_ICON))
             .dropdown_menu(move |menu, _, _| {
                 menu.label(format!("Butter Paper {version} is available"))
                     .item(
-                        PopupMenuItem::new("Download update").on_click(|_, window, cx| {
+                        PopupMenuItem::new("Download Update").on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(DownloadUpdate), cx);
                         }),
                     )
                     .separator()
-                    .menu("View release notes", Box::new(OpenUpdateSettings))
+                    .menu("View Release Notes", Box::new(OpenUpdateSettings))
             })
             .into_any_element(),
         UpdateMenuStatus::Ready(version) => button
-            .label("Update ready")
+            .label("Update Ready")
             .icon(Icon::default().path(crate::application_assets::DOWNLOAD_ICON))
             .dropdown_menu(move |menu, _, _| {
                 menu.label(format!("Butter Paper {version} is ready"))
                     .item(
-                        PopupMenuItem::new("Restart to update").on_click(|_, window, cx| {
+                        PopupMenuItem::new("Restart to Update").on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(RestartToUpdate), cx);
                         }),
                     )
                     .separator()
-                    .menu("View release notes", Box::new(OpenUpdateSettings))
+                    .menu("View Release Notes", Box::new(OpenUpdateSettings))
             })
             .into_any_element(),
         UpdateMenuStatus::Unavailable | UpdateMenuStatus::Store | UpdateMenuStatus::Idle => {
@@ -847,7 +847,7 @@ impl SettingsView {
                 UpdateMenuStatus::Unavailable => "Automatic updates are available in installed release builds. Download a release to update this copy.".into(),
                 UpdateMenuStatus::Store => "The Microsoft Store keeps Butter Paper up to date.".into(),
                 UpdateMenuStatus::Idle => "Check for a newer version of Butter Paper.".into(),
-                UpdateMenuStatus::Checking => "Checking for updates…".into(),
+                UpdateMenuStatus::Checking => "Checking for Updates…".into(),
                 UpdateMenuStatus::Available(version) => format!("Butter Paper {version} is available."),
                 UpdateMenuStatus::Downloading => "Downloading and preparing the update… You can keep working.".into(),
                 UpdateMenuStatus::Ready(version) => format!("Butter Paper {version} is ready. Restart to install, or it installs when you quit. You’ll be asked to save any unsaved work."),
@@ -862,8 +862,8 @@ impl SettingsView {
             .label(match state.status {
                 UpdateMenuStatus::Checking => "Checking…",
                 UpdateMenuStatus::Downloading => "Downloading…",
-                UpdateMenuStatus::Ready(_) => "Restart to update",
-                UpdateMenuStatus::Available(_) => "Download update",
+                UpdateMenuStatus::Ready(_) => "Restart to Update",
+                UpdateMenuStatus::Available(_) => "Download Update",
                 _ => "Check for updates",
             })
             .disabled(busy || state.status == UpdateMenuStatus::Unavailable)
@@ -1075,15 +1075,15 @@ fn frequency_options() -> [(&'static str, UpdateFrequency, Box<dyn gpui::Action>
     use UpdateFrequency::*;
     [
         ("Never", Never, Box::new(SetUpdateFrequencyNever)),
-        ("At startup", Startup, Box::new(SetUpdateFrequencyAtStartup)),
+        ("At Startup", Startup, Box::new(SetUpdateFrequencyAtStartup)),
         ("Hourly", Hourly, Box::new(SetUpdateFrequencyHourly)),
         (
-            "Every 6 hours",
+            "Every 6 Hours",
             SixHours,
             Box::new(SetUpdateFrequencyEverySixHours),
         ),
         (
-            "Every 12 hours",
+            "Every 12 Hours",
             TwelveHours,
             Box::new(SetUpdateFrequencyEveryTwelveHours),
         ),

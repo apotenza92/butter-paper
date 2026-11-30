@@ -3212,12 +3212,34 @@ impl CalloutAnnotation {
         &self.content
     }
 
+    /// Where a leader that comes from `from` meets `text_box`: the middle of
+    /// the left or right side, the one that faces `from`.
+    fn facing_connection(text_box: PdfRect, from: PdfPoint) -> PdfPoint {
+        let centre_x = text_box.x + text_box.width * 0.5;
+        PdfPoint {
+            x: if from.x < centre_x {
+                text_box.x
+            } else {
+                text_box.x + text_box.width
+            },
+            y: text_box.y + text_box.height * 0.5,
+        }
+    }
+
+    /// The leader point the connection's segment comes from: the knee, or
+    /// the tip when the leader has no knee.
+    fn connection_source(leader_points: &[PdfPoint]) -> PdfPoint {
+        leader_points[leader_points.len() - 2]
+    }
+
     /// This Callout with leader point `index` moved to `point`. Dragging the
     /// knee (the point before the connection) across the text box's vertical
     /// centre line, from the side the leader meets, moves the connection to
-    /// the other side of the text box, at its vertical middle; the leader
-    /// then keeps that side (moving, resizing or refitting the text box never
-    /// changes it). The knee itself stays where it is put.
+    /// the other side of the text box, at its vertical middle. That side
+    /// holds until the text box or the tip moves or changes size: then the
+    /// connection goes to the side that faces the knee again (see
+    /// [`Self::resized_text_box`]). The knee itself stays where it is put. A
+    /// tip moved on a leader with no knee takes the side that faces it.
     pub fn with_leader_point(
         &self,
         index: usize,
@@ -3228,7 +3250,9 @@ impl CalloutAnnotation {
             AnnotationError::InvalidGeometry("callout leader point index is out of range".into())
         })? = point;
         let last = self.leader_points.len() - 1;
-        if self.leader_points.len() >= 3 && index == last - 1 {
+        if self.leader_points.len() == 2 && index == 0 {
+            leader_points[last] = Self::facing_connection(self.text_box, point);
+        } else if self.leader_points.len() >= 3 && index == last - 1 {
             let centre_x = self.text_box.x + self.text_box.width * 0.5;
             let connection = self.leader_points[last];
             let side_of_centre = |x: f64| x >= centre_x;
@@ -3260,24 +3284,16 @@ impl CalloutAnnotation {
         Ok(replacement)
     }
 
+    /// This Callout with its text box at `text_box` (moved, resized or
+    /// refitted). The leader meets the middle of the side that faces the
+    /// knee (or the tip, with no knee), so a side set by a knee drag gives
+    /// way to the facing side once the box moves.
     pub fn resized_text_box(&self, text_box: PdfRect) -> Result<Self, AnnotationError> {
-        let connection = *self
-            .leader_points
-            .last()
-            .expect("validated Callout has a connection point");
-        let attached_to_left = (connection.x - self.text_box.x).abs()
-            <= (connection.x - (self.text_box.x + self.text_box.width)).abs();
         let mut leader_points = self.leader_points.clone();
         *leader_points
             .last_mut()
-            .expect("validated Callout has a connection point") = PdfPoint {
-            x: if attached_to_left {
-                text_box.x
-            } else {
-                text_box.x + text_box.width
-            },
-            y: text_box.y + text_box.height * 0.5,
-        };
+            .expect("validated Callout has a connection point") =
+            Self::facing_connection(text_box, Self::connection_source(&self.leader_points));
         let mut replacement = Self::new(
             self.id.clone(),
             self.page_index,
@@ -13374,19 +13390,15 @@ impl AnnotationDocument {
                 if delta_x == 0. && delta_y == 0. {
                     return Ok((AnnotationKind::Callout, false));
                 }
-                let mut replacement = annotation.clone();
-                replacement.text_box = PdfRect::new(
-                    replacement.text_box.x + delta_x,
-                    replacement.text_box.y + delta_y,
-                    replacement.text_box.width,
-                    replacement.text_box.height,
+                let text_box = PdfRect::new(
+                    annotation.text_box.x + delta_x,
+                    annotation.text_box.y + delta_y,
+                    annotation.text_box.width,
+                    annotation.text_box.height,
                 )?;
-                let connection = replacement
-                    .leader_points
-                    .last_mut()
-                    .expect("validated callout has a connection");
-                *connection = PdfPoint::new(connection.x + delta_x, connection.y + delta_y)?;
-                replacement = replacement.canonicalized_for_disk()?;
+                let replacement = annotation
+                    .resized_text_box(text_box)?
+                    .canonicalized_for_disk()?;
                 let id = id.clone();
                 self.commit_state_change(move |state| {
                     *state
@@ -20327,17 +20339,17 @@ mod tests {
     }
 
     #[test]
-    fn callout_text_box_resize_preserves_leader_order_and_attachment_side() {
+    fn callout_text_box_resize_preserves_leader_order_and_faces_the_knee() {
         let appearance = CalloutAppearance::new(
             StraightLineAppearance::new("#ff0000", 1., 1., StrokeStyle::Solid).unwrap(),
             TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap(),
         )
         .unwrap();
-        let make_callout = |connection| {
+        let make_callout = |knee, connection| {
             CalloutAnnotation::new(
                 id("callout:resize-side"),
                 0,
-                vec![point(20., 20.), point(60., 80.), connection],
+                vec![point(20., 20.), knee, connection],
                 PdfRect::new(100., 60., 100., 40.).unwrap(),
                 "Callout",
                 appearance.clone(),
@@ -20346,24 +20358,29 @@ mod tests {
         };
         let next_box = PdfRect::new(120., 70., 140., 60.).unwrap();
 
-        let right = make_callout(point(200., 80.))
+        // The knee lies left of the new box: the left side, whichever side
+        // the leader met before.
+        for connection in [point(200., 80.), point(100., 80.)] {
+            let left = make_callout(point(60., 80.), connection)
+                .resized_text_box(next_box)
+                .unwrap();
+            assert_eq!(
+                left.leader_points(),
+                &[point(20., 20.), point(60., 80.), point(120., 100.),]
+            );
+            assert_eq!(left.text_box, next_box);
+            assert_eq!(left.content(), "Callout");
+            assert_eq!(left.appearance, appearance);
+        }
+
+        // The knee lies right of the new box's centre: the right side.
+        let right = make_callout(point(300., 80.), point(100., 80.))
             .resized_text_box(next_box)
             .unwrap();
         assert_eq!(
             right.leader_points(),
-            &[point(20., 20.), point(60., 80.), point(260., 100.),]
+            &[point(20., 20.), point(300., 80.), point(260., 100.),]
         );
-
-        let tie = make_callout(point(150., 80.))
-            .resized_text_box(next_box)
-            .unwrap();
-        assert_eq!(
-            tie.leader_points(),
-            &[point(20., 20.), point(60., 80.), point(120., 100.),]
-        );
-        assert_eq!(tie.text_box, next_box);
-        assert_eq!(tie.content(), "Callout");
-        assert_eq!(tie.appearance, appearance);
     }
 
     #[test]

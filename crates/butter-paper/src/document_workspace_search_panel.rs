@@ -208,19 +208,19 @@ pub enum LeftPanel {
 
 /// The sort menu's entries, in menu order.
 const SORTS: [(SearchSort, &str); 6] = [
-    (SearchSort::DocumentOrder, "Document order"),
+    (SearchSort::DocumentOrder, "Document Order"),
     (SearchSort::NameAscending, "Name A to Z"),
     (SearchSort::NameDescending, "Name Z to A"),
-    (SearchSort::MostResults, "Most results first"),
-    (SearchSort::MarkupsNewest, "Markups newest first"),
-    (SearchSort::MarkupsOldest, "Markups oldest first"),
+    (SearchSort::MostResults, "Most Results First"),
+    (SearchSort::MarkupsNewest, "Markups Newest First"),
+    (SearchSort::MarkupsOldest, "Markups Oldest First"),
 ];
 
 fn sort_label(sort: SearchSort) -> &'static str {
     SORTS
         .iter()
         .find(|(entry, _)| *entry == sort)
-        .map_or("Document order", |(_, label)| label)
+        .map_or("Document Order", |(_, label)| label)
 }
 
 /// A group the user can collapse.
@@ -2430,10 +2430,10 @@ mod tests {
 
     #[test]
     fn every_sort_has_a_menu_label() {
-        assert_eq!(sort_label(SearchSort::DocumentOrder), "Document order");
+        assert_eq!(sort_label(SearchSort::DocumentOrder), "Document Order");
         assert_eq!(
             sort_label(SearchSort::MarkupsOldest),
-            "Markups oldest first"
+            "Markups Oldest First"
         );
         assert_eq!(SORTS.len(), 6);
     }

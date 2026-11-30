@@ -32,7 +32,7 @@ const LOCATORS_NAME: &str = "page-memory-locators.json";
 pub type PageViews = Vec<(u32, RememberedPageView)>;
 
 /// How a file's last tab showed its pages: the page view, Two Pages view's
-/// "Cover page alone" and "Continuous scroll", and Split View. Continuous,
+/// "Cover Page Alone" and "Continuous Scroll", and Split View. Continuous,
 /// one pane, is the default and is not remembered on its own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileLayout {

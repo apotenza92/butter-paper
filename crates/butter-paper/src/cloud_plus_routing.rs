@@ -92,10 +92,11 @@ pub fn reroute_cloud_plus_leader(
 /// vertical middle, as a Callout's does. The tip is the point of the drawn
 /// cloud nearest the knee. The side is the one that does not cross the
 /// cloud, the text box or other markups, does not turn back over the
-/// landing, and points towards the cloud. The side is chosen only for a
-/// leader that has none yet (a new Cloud+): a leader that is routed again
-/// keeps the side its `previous_leader` meets, which the user chose by
-/// dragging the knee (see [`drag_cloud_plus_knee`]).
+/// landing, and points towards the cloud. The side is chosen again each time
+/// the leader is routed. Where both sides are almost equal, the side that
+/// `previous_leader` meets wins, so the leader does not jump between them.
+/// A side set by a knee drag (see [`drag_cloud_plus_knee`]) holds until the
+/// leader is routed again.
 pub fn route_cloud_plus_leader(
     control_path: &[PdfPoint],
     visible_path: &[PdfPoint],
@@ -117,12 +118,16 @@ pub fn route_cloud_plus_leader(
 
     let cloud_bounds = points_bounds(control_path)?;
     let outline = closed_outline(visible_path);
-    let kept_side = previous_leader_side(previous_leader, text_box);
+    let previous_side = previous_leader_side(previous_leader, text_box);
     [CloudPlusLeaderSide::Left, CloudPlusLeaderSide::Right]
         .into_iter()
-        .filter(|side| kept_side.is_none_or(|kept| kept == *side))
         .map(|side| {
-            build_route_candidate(&outline, text_box, cloud_bounds, side, landing_pt, context)
+            let mut route =
+                build_route_candidate(&outline, text_box, cloud_bounds, side, landing_pt, context);
+            if previous_side.is_some_and(|previous| previous != side) {
+                route.score += SIDE_SWITCH_PENALTY;
+            }
+            route
         })
         .min_by(|left, right| left.score.total_cmp(&right.score))
         .ok_or_else(|| AnnotationError::InvalidGeometry("Cloud+ route has no candidate".into()))
@@ -132,8 +137,9 @@ pub fn route_cloud_plus_leader(
 /// the side of the text it meets, and takes the pointer's distance out from
 /// that side as its length (0 at the side or inside the box). It stops short
 /// of the cloud. A pointer across the text box's vertical centre line moves
-/// the landing to the other side of the text, which then stays (see
-/// [`route_cloud_plus_leader`]); the landing keeps its length until the
+/// the landing to the other side of the text. That side holds until the
+/// text box or the cloud moves or changes size: then routing chooses again
+/// (see [`route_cloud_plus_leader`]). The landing keeps its length until the
 /// pointer is farther out from that side. The tip stays, unless the leader then crosses the cloud or
 /// the text or turns back over the landing: then it moves to the point of
 /// the cloud nearest the knee.
@@ -299,6 +305,9 @@ const EPSILON: f64 = 0.000_001;
 /// The least room a landing leaves between its knee and the cloud when the
 /// cloud is in its way.
 const LANDING_CLEARANCE_PT: f64 = 6.;
+/// What a change of side costs a route, so that of two almost equal sides
+/// the leader keeps the one it meets.
+const SIDE_SWITCH_PENALTY: f64 = 24.;
 const WRONG_FACING_PENALTY: f64 = 20_000.;
 const DOUBLE_BACK_PENALTY: f64 = 500_000.;
 const TEXT_CROSSING_PENALTY: f64 = 1_000_000.;
@@ -1215,9 +1224,9 @@ mod tests {
             &CloudPlusRoutingContext::default(),
         )
         .unwrap();
-        // The text box moved to the other side of the cloud, and the
-        // landing still meets its left side: the side is the user's.
-        assert_eq!(moved.side, Some(CloudPlusLeaderSide::Left));
+        // The text box moved to the other side of the cloud: the leader
+        // meets the side that faces the cloud, its right.
+        assert_eq!(moved.side, Some(CloudPlusLeaderSide::Right));
         assert!((cloud_plus_landing_pt(&moved.points).unwrap() - 37.5).abs() < 1e-9);
         // A Cloud+ with no leader takes the default landing.
         let fresh = reroute_cloud_plus_leader(
@@ -1313,14 +1322,22 @@ mod tests {
             drag_cloud_plus_knee(&visible, text_box, &route.points, point(300., 380.)).unwrap();
         assert_eq!(back[2], route.points[2]);
 
-        // From there the side stays whatever moves: the text box moves to the
-        // left of the cloud, and the leader keeps meeting its right side.
-        let moved_box = rect(60., 120., 60., 30.);
-        for text_box in [
-            moved_box,
-            rect(380., 340., 90., 30.),
-            rect(380., 500., 60., 30.),
-        ] {
+        // The side set by the knee holds only until the leader is routed
+        // again: a moved or resized text box takes the side that faces the
+        // cloud, with the landing length kept.
+        let left_of_cloud = rect(60., 120., 60., 30.);
+        let rerouted = reroute_cloud_plus_leader(
+            &control,
+            &visible,
+            left_of_cloud,
+            &out,
+            &CloudPlusRoutingContext::default(),
+        )
+        .unwrap();
+        assert_eq!(rerouted.side, Some(CloudPlusLeaderSide::Right));
+        assert_eq!(rerouted.points[2].x, left_of_cloud.x + left_of_cloud.width);
+        assert_eq!(rerouted.points[1].x, rerouted.points[2].x + 60.);
+        for text_box in [rect(380., 340., 90., 30.), rect(380., 500., 60., 30.)] {
             let rerouted = reroute_cloud_plus_leader(
                 &control,
                 &visible,
@@ -1329,9 +1346,9 @@ mod tests {
                 &CloudPlusRoutingContext::default(),
             )
             .unwrap();
-            assert_eq!(rerouted.side, Some(CloudPlusLeaderSide::Right));
-            assert_eq!(rerouted.points[2].x, text_box.x + text_box.width);
-            assert_eq!(rerouted.points[1].x, rerouted.points[2].x + 60.);
+            assert_eq!(rerouted.side, Some(CloudPlusLeaderSide::Left));
+            assert_eq!(rerouted.points[2].x, text_box.x);
+            assert!((cloud_plus_landing_pt(&rerouted.points).unwrap() - 60.).abs() < 1e-9);
         }
     }
 
