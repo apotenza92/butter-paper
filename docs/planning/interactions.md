@@ -1760,8 +1760,8 @@ with it.
   item has no outer frame: only its page field has an input box, and "/ 12"
   is plain text. There are no toolbar labels (removed in 0.6.10).
 - Undo and Redo, at the toolbar's left, do what the Edit menu's Undo and
-  Redo do, and are enabled as they are. In the narrowest toolbar Redo is
-  hidden: Shift+click on Undo redoes, and only there does Undo's tooltip
+  Redo do, and are enabled as they are. In the Compact and Narrowest
+  toolbars Redo is hidden: Shift+click on Undo redoes, and only there does Undo's tooltip
   say so (Undo is then enabled while either can act).
 - A press on anything drawn over the page (a menu of the in-window menu
   bar, a popup, a notification, a dialog, the find bar) acts only there or

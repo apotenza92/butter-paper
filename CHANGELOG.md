@@ -23,7 +23,8 @@ All notable Butter Paper changes are recorded here.
   "Scale:" texts go first. When the full toolbar no longer fits, it changes
   to the compact form in one step: the page buttons go, Zoom In, Zoom Out
   and the fits go into the zoom menu, the four views and Split View go into
-  one View menu, and the scale text goes. The narrowest form is only for a
+  one View menu, the scale text goes, and Redo goes (Shift+click on Undo
+  redoes). The narrowest form is only for a
   window with side panels open.
 - In the narrow View menu, each view's Mouse Wheel item and Two Pages'
   options have a real indent. Before, the Mouse Wheel label started with

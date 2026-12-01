@@ -150,7 +150,8 @@ pub const VIEWER_SPLIT_VIEW_ID: &str = "viewer-split-view";
 ///   field and the page keys turn pages), Zoom Out, Zoom In and the fits
 ///   move into the zoom menu, the four page views and Split View merge into
 ///   one View menu button, and the scale shown beside the ruler goes (the
-///   status bar and the Scale's tooltip name it).
+///   status bar and the Scale's tooltip name it). Redo goes too:
+///   Shift+click on Undo redoes.
 /// - Narrowest: only while side panels are open and Compact still does not
 ///   fit. The zoom menu shows a magnifier for the zoom, the page field the
 ///   page in view alone, and the gaps are halved. Side panels give way
@@ -203,7 +204,7 @@ impl ViewerToolbarFit {
 
     /// Whether Redo is hidden, and Shift+click on Undo redoes.
     pub fn redo_in_undo(self) -> bool {
-        self == Self::Narrowest
+        self != Self::Full
     }
 }
 
@@ -244,7 +245,7 @@ pub const fn viewer_toolbar_rems(fit: ViewerToolbarFit, signed: bool, digits: u3
     } else {
         indicator_room_rems(digits)
     };
-    let history = if matches!(fit, ViewerToolbarFit::Narrowest) {
+    let history = if !matches!(fit, ViewerToolbarFit::Full) {
         HISTORY_SLOT_REMS - REDO_REMS
     } else {
         HISTORY_SLOT_REMS
@@ -960,8 +961,8 @@ impl ViewerToolbarStrip {
     /// Undo and Redo of the document: they send [`UndoDocument`] and
     /// [`RedoDocument`] from the toolbar, so a focused text field never
     /// takes them. A toolbar button takes no focus when pressed. In the
-    /// narrowest form Redo goes, and Shift+click on Undo redoes; only then
-    /// does Undo's tooltip say so.
+    /// Compact and Narrowest forms Redo goes, and Shift+click on Undo
+    /// redoes; only then does Undo's tooltip say so.
     fn render_history(&self, fit: ViewerToolbarFit) -> ButtonGroup {
         let history = self.history;
         let focus = self.focus_handle.clone();
