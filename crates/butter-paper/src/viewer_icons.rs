@@ -56,6 +56,9 @@ const TWO_PAGES_RECTANGLES: [(f32, f32, f32, f32, f32); 2] =
 /// bottom edge.
 const TWO_PAGES_CONTINUOUS_RECTANGLES: [(f32, f32, f32, f32, f32); 2] =
     [(2., 2., 9., 12., 2.), (13., 2., 9., 12., 2.)];
+/// One page that continues below: Single Page's column, as tall as Two
+/// Pages Continuous's pages, with the next page's top under it.
+const CONTINUOUS_RECTANGLE: (f32, f32, f32, f32, f32) = (6., 2., 12., 12., 2.);
 /// The top of the next row's pages: where it starts, and its lowest
 /// point, the icon's bottom edge.
 const TWO_PAGES_NEXT_ROW_TOP: f32 = 18.;
@@ -206,13 +209,19 @@ fn paint_icon(
                 rounded_rect(&mut path, rectangle);
             }
         }
-        ViewerIconKind::TwoPagesContinuous => {
-            for rectangle in TWO_PAGES_CONTINUOUS_RECTANGLES {
-                rounded_rect(&mut path, rectangle);
+        ViewerIconKind::Continuous | ViewerIconKind::TwoPagesContinuous => {
+            let pages: &[(f32, f32, f32, f32, f32)] = if matches!(kind, ViewerIconKind::Continuous)
+            {
+                &[CONTINUOUS_RECTANGLE]
+            } else {
+                &TWO_PAGES_CONTINUOUS_RECTANGLES
+            };
+            for rectangle in pages {
+                rounded_rect(&mut path, *rectangle);
             }
             // The next row's tops: each page's rounded top corners and
             // sides, open at the bottom.
-            for (x, _, width, _, radius) in TWO_PAGES_CONTINUOUS_RECTANGLES {
+            for &(x, _, width, _, radius) in pages {
                 let radii = point(px(radius * scale), px(radius * scale));
                 let top = TWO_PAGES_NEXT_ROW_TOP;
                 let bottom = TWO_PAGES_NEXT_ROW_BOTTOM;
@@ -242,7 +251,7 @@ fn paint_icon(
                 path.line_to(at(to.0, to.1));
             }
         }
-        ViewerIconKind::Continuous | ViewerIconKind::SinglePage => {
+        ViewerIconKind::SinglePage => {
             let (x, y, width, height, radius) = RECTANGLE_VERTICAL;
             let radii = point(px(radius * scale), px(radius * scale));
             path.move_to(at(x + radius, y));
@@ -255,10 +264,6 @@ fn paint_icon(
             path.line_to(at(x, y + radius));
             path.arc_to(radii, px(0.), false, true, at(8., 2.));
             path.close();
-            if matches!(kind, ViewerIconKind::Continuous) {
-                path.move_to(at(8., 12.));
-                path.line_to(at(16., 12.));
-            }
         }
         ViewerIconKind::ZoomOut | ViewerIconKind::ZoomIn => {
             // Exact Lucide ZoomIn/ZoomOut 24 px geometry used by the Electron
@@ -339,5 +344,17 @@ mod tests {
             assert!(continuous.1 >= 2. && continuous.1 + continuous.3 < TWO_PAGES_NEXT_ROW_TOP);
         }
         const { assert!(TWO_PAGES_NEXT_ROW_BOTTOM <= 22.) };
+    }
+
+    #[test]
+    fn continuous_icon_is_one_column_of_two_pages_continuous() {
+        // Single Page's column, with Two Pages Continuous's rows: the two
+        // continuous icons read as a pair, as the two paged icons do.
+        let (x, y, width, height, radius) = CONTINUOUS_RECTANGLE;
+        let single = RECTANGLE_VERTICAL;
+        assert_eq!((x, width, radius), (single.0, single.2, single.4));
+        let pair = TWO_PAGES_CONTINUOUS_RECTANGLES[0];
+        assert_eq!((y, height), (pair.1, pair.3));
+        assert!(y + height < TWO_PAGES_NEXT_ROW_TOP);
     }
 }

@@ -43,8 +43,8 @@ pub const EDIT_PDF_ID: &str = "viewer-edit-pdf";
 pub const VIEWER_SCALE_ID: &str = "viewer-scale";
 pub const VIEWER_SCALE_TOGGLE_ID: &str = "viewer-scale-toggle";
 pub const VIEWER_SCALE_MENU_ID: &str = "viewer-scale-menu";
-/// The scale shown beside the ruler while the page has one, in every form
-/// but the two narrowest.
+/// The scale shown beside the ruler while the page has one, in the Full
+/// form.
 pub const VIEWER_SCALE_VALUE_ID: &str = "viewer-scale-value";
 /// Undo and Redo, at the toolbar's leading edge.
 pub const VIEWER_HISTORY_GROUP_ID: &str = "viewer-history";
@@ -129,7 +129,7 @@ pub const fn fit_page_double_click_hint(mode: PageViewMode) -> &'static str {
     }
 }
 
-/// The merged View menu button of the narrower forms.
+/// The merged View menu button of the compact and narrowest forms.
 pub const VIEWER_PAGE_VIEW_MENU_ID: &str = "viewer-page-view-menu";
 /// The label of each view's indented "Mouse Wheel" submenu in the narrow
 /// View menu. The menu item's inset gives the indent, not the label.
@@ -138,73 +138,61 @@ pub const MOUSE_WHEEL_SUB_OPTION_LABEL: &str = "Mouse Wheel";
 pub const VIEWER_SPLIT_VIEW_ID: &str = "viewer-split-view";
 
 /// What a toolbar of a given width has room for. The whole toolbar changes
-/// form at once, from the widest to the narrowest. Each step gives up the
-/// least-used control it can, and the scale shown stays until the view
-/// controls are in menus; every function stays reachable by pointer and
+/// form at once, and every function stays reachable by pointer and
 /// keyboard:
-/// - Full: the whole page navigator and the scale shown beside the ruler.
-/// - Middle: the First, Previous, Next and Last page buttons go (the page
-///   field and page keys turn pages).
-/// - StepsInMenu: Zoom Out and Zoom In move into the zoom menu (their keys
-///   still work).
-/// - ViewMenu: the four page views, their options and mouse-wheel menus
-///   and Split View merge into one View menu button.
-/// - FitInMenu: Fit Width and Fit Page move into the zoom menu too.
-/// - Compact: the scale shown goes (the status bar and the Scale's tooltip
-///   name it).
-/// - Narrowest: the zoom menu shows a magnifier for the zoom, the page
-///   field the page in view alone, and the gaps are halved. Side panels
-///   give way before the toolbar gets narrower than this form for the
-///   widest document (signed, four digits).
+/// - Full: every control. While it fits, only the empty gap between the
+///   left group (Undo, Redo, Edit PDF, the Scale) and the right group
+///   shrinks; the inline "Edit:" and "Scale:" texts go first, when keeping
+///   them would leave less than the normal gap between buttons.
+/// - Compact: when the gap between the two groups would become smaller
+///   than the normal gap between buttons, everything collapses in one
+///   step. The First, Previous, Next and Last page buttons go (the page
+///   field and the page keys turn pages), Zoom Out, Zoom In and the fits
+///   move into the zoom menu, the four page views and Split View merge into
+///   one View menu button, and the scale shown beside the ruler goes (the
+///   status bar and the Scale's tooltip name it).
+/// - Narrowest: only while side panels are open and Compact still does not
+///   fit. The zoom menu shows a magnifier for the zoom, the page field the
+///   page in view alone, and the gaps are halved. Side panels give way
+///   before the toolbar gets narrower than this form for the widest
+///   document (signed, four digits).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 pub enum ViewerToolbarFit {
     Full,
-    Middle,
-    StepsInMenu,
-    ViewMenu,
-    FitInMenu,
     Compact,
     Narrowest,
 }
 
 impl ViewerToolbarFit {
     /// Every form, from the widest to the narrowest.
-    pub const ALL: [Self; 7] = [
-        Self::Full,
-        Self::Middle,
-        Self::StepsInMenu,
-        Self::ViewMenu,
-        Self::FitInMenu,
-        Self::Compact,
-        Self::Narrowest,
-    ];
+    pub const ALL: [Self; 3] = [Self::Full, Self::Compact, Self::Narrowest];
 
     fn navigator(self) -> PageNavigatorFit {
         match self {
             Self::Full => PageNavigatorFit::Full,
             Self::Narrowest => PageNavigatorFit::Current,
-            _ => PageNavigatorFit::Indicator,
+            Self::Compact => PageNavigatorFit::Indicator,
         }
     }
 
     /// Whether the Scale shows the page's scale beside its ruler.
     pub fn scale_shown(self) -> bool {
-        self < Self::Compact
+        self == Self::Full
     }
 
     /// Whether Zoom Out and Zoom In are in the zoom menu.
     pub fn steps_in_menu(self) -> bool {
-        self >= Self::StepsInMenu
+        self != Self::Full
     }
 
     /// Whether Fit Width and Fit Page are in the zoom menu.
     pub fn fit_in_menu(self) -> bool {
-        self >= Self::FitInMenu
+        self != Self::Full
     }
 
     /// Whether the page-view controls are one menu button.
     pub fn view_menu(self) -> bool {
-        self >= Self::ViewMenu
+        self != Self::Full
     }
 
     /// Whether the zoom menu shows a magnifier, the page field the page in
@@ -224,7 +212,7 @@ impl ViewerToolbarFit {
 const fn edit_scale_slot_rems(fit: ViewerToolbarFit) -> f32 {
     match fit {
         ViewerToolbarFit::Compact | ViewerToolbarFit::Narrowest => EDIT_SCALE_SLOT_REMS,
-        _ => EDIT_SCALE_SLOT_REMS + SCALE_LABEL_REMS,
+        ViewerToolbarFit::Full => EDIT_SCALE_SLOT_REMS + SCALE_LABEL_REMS,
     }
 }
 
@@ -235,13 +223,7 @@ pub const fn viewer_toolbar_rems(fit: ViewerToolbarFit, signed: bool, digits: u3
     use crate::page_navigator::{PAGE_NAVIGATOR_BUTTON_PAIR_REMS, indicator_room_rems};
     let (pairs, view_controls) = match fit {
         ViewerToolbarFit::Full => (2., VIEW_CONTROLS_REMS),
-        ViewerToolbarFit::Middle => (0., VIEW_CONTROLS_REMS),
-        ViewerToolbarFit::StepsInMenu => (0., VIEW_CONTROLS_REMS - ZOOM_STEPS_REMS),
-        ViewerToolbarFit::ViewMenu => (
-            0.,
-            VIEW_CONTROLS_REMS - ZOOM_STEPS_REMS - PAGE_VIEW_MERGE_REMS,
-        ),
-        ViewerToolbarFit::FitInMenu | ViewerToolbarFit::Compact => (
+        ViewerToolbarFit::Compact => (
             0.,
             VIEW_CONTROLS_REMS - ZOOM_STEPS_REMS - FIT_GROUP_REMS - PAGE_VIEW_MERGE_REMS,
         ),
@@ -1332,27 +1314,23 @@ impl ViewerToolbarStrip {
             .selected(on)
             .toggled(on)
             .disabled(disabled)
-            .map(|button| {
-                if on {
-                    button.tooltip_with_description(
-                        "Split View: two panes of this document",
-                        "Click for one pane",
-                        None,
-                    )
-                } else {
-                    button.tooltip("Split View: show this document in two panes")
-                }
-            })
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                 cx.emit(ViewerToolbarStripEvent::SplitViewToggled);
             }));
-        accessible_icon_button(
-            button,
+        // The name, and what a click does on a second line.
+        let hint = if on {
+            "Click for one pane"
+        } else {
+            "Click for two panes of this document"
+        };
+        accessible_described_icon_button(
+            button.tooltip_with_description("Split View", hint, None),
             if on {
                 "Split View, on"
             } else {
                 "Split View, off"
             },
+            hint,
         )
     }
 
@@ -1613,22 +1591,33 @@ impl Render for ViewerToolbarStrip {
                 SignatureStatus::Checked(Verdict::Valid) => (
                     crate::application_assets::SIGNATURE_VALID_ICON,
                     theme.success,
-                    "Signed: the signatures are valid",
+                    "Signed",
                 ),
                 SignatureStatus::Checked(Verdict::Unverified) => (
                     crate::application_assets::SIGNATURE_UNVERIFIED_ICON,
                     theme.warning,
-                    "Signer not verified: a signer's identity can't be verified",
+                    "Signer not verified",
                 ),
                 SignatureStatus::Checked(Verdict::Invalid) => (
                     crate::application_assets::SIGNATURE_INVALID_ICON,
                     theme.danger,
-                    "Signature invalid: the PDF changed after signing",
+                    "Signature invalid",
                 ),
             };
-            // A checked document's second line: a click lists the
-            // signatures.
-            let hint = matches!(status, SignatureStatus::Checked(_)).then_some("Click for details");
+            // A checked document's second line: what the verdict means,
+            // and that a click lists the signatures.
+            let hint = match status {
+                SignatureStatus::Checking => None,
+                SignatureStatus::Checked(Verdict::Valid) => {
+                    Some("The signatures are valid. Click for details")
+                }
+                SignatureStatus::Checked(Verdict::Unverified) => {
+                    Some("A signer's identity can't be verified. Click for details")
+                }
+                SignatureStatus::Checked(Verdict::Invalid) => {
+                    Some("The PDF changed after signing. Click for details")
+                }
+            };
             let button = Button::new(VIEWER_SIGNATURES_ID)
                 .debug_selector(|| VIEWER_SIGNATURES_ID.into())
                 .accessibility_id(VIEWER_SIGNATURES_ID)

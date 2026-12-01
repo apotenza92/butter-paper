@@ -625,3 +625,37 @@ fn tooltips_have_no_period_and_one_sentence_a_line() {
         faults.join("\n")
     );
 }
+
+/// A tooltip is a name; what the control does goes on a second line
+/// (`tooltip_with_description`), not after a colon on one line
+/// (ui-policy.md).
+#[test]
+fn tooltips_put_a_description_on_a_second_line_not_after_a_colon() {
+    let one_line =
+        Regex::new(r#"\.tooltip(?:_with_description)?\(\s*(?:format!\(\s*)?"[A-Z][^"]*: [^"]*""#)
+            .unwrap();
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    let mut stack = vec![src.clone()];
+    while let Some(directory) = stack.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                for tooltip in one_line.find_iter(&text) {
+                    found.push(format!(
+                        "{}: {}",
+                        path.strip_prefix(&src).unwrap().display(),
+                        tooltip.as_str()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "one-line \"name: description\" tooltips: {found:#?}"
+    );
+}

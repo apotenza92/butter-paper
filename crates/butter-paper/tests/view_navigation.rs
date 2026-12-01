@@ -2233,10 +2233,9 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
         content.size.width, toolbar.size.width,
         "the toolbar scrolls"
     );
-    // The whole toolbar changes form at once. Just narrower than the
-    // compact form needs, the narrowest; at the middle form's width, the
-    // zoom steps with the page field alone; at the full form's width, every
-    // page button too.
+    // The whole toolbar changes form at once, in one step from the full
+    // form to the compact form: just narrower than the full form needs,
+    // the page buttons, the zoom steps and the fits all go together.
     // Each form's least width.
     let toolbar = h
         .workspace
@@ -2248,7 +2247,6 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
     };
     use butter_paper::viewer_toolbar_strip::ViewerToolbarFit;
     let full = window_at(ViewerToolbarFit::Full);
-    let middle = window_at(ViewerToolbarFit::Middle);
     let compact = window_at(ViewerToolbarFit::Compact);
     let fit_buttons = |h: &mut Harness<'_>| {
         h.cx.debug_bounds(butter_paper::viewer_toolbar_strip::FIT_WIDTH_ID)
@@ -2260,11 +2258,8 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
     };
     let page_field = [false, false, true, false, false];
     for (width, pages, fits, steps) in [
-        (compact - 1., page_field, false, false),
         (compact, page_field, false, false),
-        (middle - 1., page_field, true, false),
-        (middle, page_field, true, true),
-        (full - 1., page_field, true, true),
+        (full - 1., page_field, false, false),
         (full, [true; 5], true, true),
     ] {
         h.cx.simulate_resize(size(px(width), px(800.)));
@@ -2288,7 +2283,7 @@ static PAGES_12: [(f32, f32); 12] = [(612., 792.); 12];
 const HALF_1080P_MAC_WIDTH: f32 = 960.;
 
 #[gpui::test]
-fn a_960_px_window_keeps_the_fit_buttons_and_merges_the_views(cx: &mut TestAppContext) {
+fn a_960_px_window_shows_the_compact_toolbar(cx: &mut TestAppContext) {
     use butter_paper::page_navigator::{
         PAGE_FIRST_ID, PAGE_INDICATOR_ID, PAGE_LAST_ID, PAGE_NEXT_ID, PAGE_PREVIOUS_ID,
     };
@@ -2308,9 +2303,10 @@ fn a_960_px_window_keeps_the_fit_buttons_and_merges_the_views(cx: &mut TestAppCo
         content.size.width, toolbar.size.width,
         "the toolbar scrolls at 960 px"
     );
-    // The page field alone, the zoom menu holding Zoom Out and In, Fit
-    // Width and Fit Page, and one View menu holding the three page views
-    // and Split View, since Two Pages and Split View joined the toolbar.
+    // The full form needs more than a 960 px window gives with the side
+    // panels closed: the compact form, with the page field alone, the zoom
+    // menu holding Zoom Out and In, Fit Width and Fit Page, and one View
+    // menu holding the four page views and Split View.
     let form = butter_paper::viewer_toolbar_strip::viewer_toolbar_fit(
         toolbar.size.width,
         px(16.),
@@ -2320,7 +2316,7 @@ fn a_960_px_window_keeps_the_fit_buttons_and_merges_the_views(cx: &mut TestAppCo
     );
     assert_eq!(
         form,
-        butter_paper::viewer_toolbar_strip::ViewerToolbarFit::ViewMenu
+        butter_paper::viewer_toolbar_strip::ViewerToolbarFit::Compact
     );
     for id in [
         PAGE_FIRST_ID,
@@ -2328,16 +2324,13 @@ fn a_960_px_window_keeps_the_fit_buttons_and_merges_the_views(cx: &mut TestAppCo
         PAGE_NEXT_ID,
         PAGE_LAST_ID,
         butter_paper::zoom_control::ZOOM_OUT_ID,
+        FIT_WIDTH_ID,
         butter_paper::page_view_control::TWO_PAGES_CONTINUOUS_SPLIT_ID,
     ] {
         assert!(h.cx.debug_bounds(id).is_none(), "{id} shows at 960 px");
     }
-    for id in [
-        FIT_WIDTH_ID,
-        butter_paper::viewer_toolbar_strip::VIEWER_PAGE_VIEW_MENU_ID,
-    ] {
-        assert!(h.cx.debug_bounds(id).is_some(), "{id} hidden at 960 px");
-    }
+    let id = butter_paper::viewer_toolbar_strip::VIEWER_PAGE_VIEW_MENU_ID;
+    assert!(h.cx.debug_bounds(id).is_some(), "{id} hidden at 960 px");
     // Every group shows whole, in order, inside the toolbar.
     let order = [
         VIEWER_HISTORY_GROUP_ID,

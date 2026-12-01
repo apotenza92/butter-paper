@@ -559,6 +559,7 @@ impl DocumentWorkspace {
                 page: motion.page,
                 page_fraction: fraction,
                 viewport_point: viewport_point.unwrap_or((width / 2., height / 2.)),
+                within_content_across: false,
             });
             session
                 .viewer

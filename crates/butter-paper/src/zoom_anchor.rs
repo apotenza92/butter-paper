@@ -13,6 +13,10 @@ pub struct ZoomAnchor {
     pub page_fraction: (f32, f32),
     /// Pointer position relative to the viewport's top-left corner.
     pub viewport_point: (f32, f32),
+    /// The view does not pan past the content's left or right edge to hold
+    /// the point across: a change of page view lays the pages out again,
+    /// and a page narrower than the view then shows centred.
+    pub within_content_across: bool,
 }
 
 /// Anchor the zoom at the page under the pointer, or the nearest page.
@@ -65,6 +69,7 @@ pub fn zoom_anchor_preferring(
             (content.1 - rect.y) / rect.height,
         ),
         viewport_point,
+        within_content_across: false,
     })
 }
 
@@ -89,8 +94,13 @@ pub fn anchored_scroll(
         (content_size.0 - viewport_size.0).max(0.),
         (content_size.1 - viewport_size.1).max(0.),
     );
+    let margin_x = if anchor.within_content_across {
+        0.
+    } else {
+        pan_margin.0
+    };
     Some((
-        (point.0 - anchor.viewport_point.0).clamp(-pan_margin.0, max.0 + pan_margin.0),
+        (point.0 - anchor.viewport_point.0).clamp(-margin_x, max.0 + margin_x),
         (point.1 - anchor.viewport_point.1).clamp(-pan_margin.1, max.1 + pan_margin.1),
     ))
 }

@@ -16,8 +16,15 @@ All notable Butter Paper changes are recorded here.
 - The Page item has no outer box. Only the page number field has an input
   box, and "/ 5" is plain text.
 - The toolbar zoom buttons, View ▸ Zoom In and Zoom Out, and their keys step
-  to the next whole 25% (136% goes to 150% or 125%). The mouse wheel keeps
-  its 10% steps.
+  to the next whole 25% (136% goes to 150% or 125%). The mouse wheel zoom
+  does not change.
+- The toolbar has three forms in place of seven. While the full toolbar
+  fits, only the space between its two groups shrinks, and the "Edit:" and
+  "Scale:" texts go first. When the full toolbar no longer fits, it changes
+  to the compact form in one step: the page buttons go, Zoom In, Zoom Out
+  and the fits go into the zoom menu, the four views and Split View go into
+  one View menu, and the scale text goes. The narrowest form is only for a
+  window with side panels open.
 - In the narrow View menu, each view's Mouse Wheel item and Two Pages'
   options have a real indent. Before, the Mouse Wheel label started with
   spaces, and a screen reader read them.
@@ -27,7 +34,8 @@ All notable Butter Paper changes are recorded here.
 - There are four page views, each with its own toolbar button and View menu
   item: Continuous, Single Page, Two Pages Continuous and Two Pages. Two
   Pages Continuous scrolls through the pairs of pages. Two Pages shows one
-  pair at a time. Two Pages Continuous has a new icon.
+  pair at a time. Two Pages Continuous has a new icon, and Continuous has a
+  matching one: one page with the top of the next page below it.
 - Removed the Two Pages "Continuous Scroll" option and View ▸ Continuous
   Scroll. A document or session saved in Two Pages with Continuous Scroll
   on opens in Two Pages Continuous. With it off, it opens in Two Pages.
@@ -47,6 +55,11 @@ All notable Butter Paper changes are recorded here.
 - Tooltips have no period at the end. A tooltip that also tells what a
   click or double-click does shows that on a second line in grey, for
   example "Fit Width" and below it "Double-click to scroll continuously".
+  The Split View, signatures and search Sort tooltips also use this form:
+  a name, and below it what the control does or shows.
+- Continuous and Single Page centre the page after a two-page view with
+  Cover Page Alone. Before, the page kept the place of the right column,
+  partly out of the view, with a horizontal scroll bar.
 
 ### Markups
 
@@ -66,6 +79,18 @@ All notable Butter Paper changes are recorded here.
   takes it.
 - A Callout or Cloud+ opened from a file has Auto fit to text on when its
   caption box already fits its text. Otherwise the box keeps its size.
+- With Auto fit to text off, the text of a Text Box, Callout or Cloud+
+  wraps at the box width, as it does while you type it, and text below the
+  box is clipped. This applies on the page and in the saved PDF. Before,
+  each line ran past the right edge of the box. A Text Box drawn with Auto
+  fit to text off in its tool defaults keeps its drawn size while you type
+  in it. Before, it grew to fit the text.
+- While you type the text of a new Cloud+ or a Text Box on the page, the
+  properties Text field shows the typed text. Before, it showed the old
+  text until you finished typing.
+- A Callout drawn with a drag opens its text for typing, as a Callout
+  placed with two clicks does. Before, it kept the text "Callout", and the
+  letters that you typed went to the tool shortcuts.
 
 ### Page text
 
@@ -75,6 +100,8 @@ All notable Butter Paper changes are recorded here.
   the app: their text is read as it is needed.
 - Edit ▸ Select All Markups (Cmd+Shift+A, or Ctrl+Shift+A) selects the
   current page's markups, which Select All selected before.
+- Select All and Select All Markups end a selection box that a click
+  started. Before, the box stayed and followed the pointer.
 - A text selection drag continues across pages in continuous view and Two
   Pages, and scrolls the view when the pointer is near its edge.
 - A press in blank space beside a short line selects nothing. The selection

@@ -34,22 +34,13 @@ use gpui_component::Root;
 
 // The toolbar keeps the GPUI Component controls at their intrinsic size. It
 // fills ordinary widths without distributing the groups across the strip and
-// scrolls only once that intrinsic content no longer fits.
-const NORMAL_WIDTH: f32 = 720. + NEW_VIEW_CONTROLS_WIDTH;
+// scrolls only once that intrinsic content no longer fits. A harness toolbar
+// (no Edit PDF or Scale) this wide shows the full form.
+const NORMAL_WIDTH: f32 = 800. + NEW_VIEW_CONTROLS_WIDTH;
 /// The two two-page views' split buttons (70 px each) and the Split View
 /// toggle (38 px), each with its 8 px gap, beside the original two page
 /// views.
 const NEW_VIEW_CONTROLS_WIDTH: f32 = 202.;
-/// The centre controls' strip, with Undo and Redo at the leading edge (72
-/// px with the edge inset and gap) and the page field's room for
-/// four-digit page counts.
-const MINIMUM_CENTER_STRIP_WIDTH: f32 = 480.
-    + NEW_VIEW_CONTROLS_WIDTH
-    + 72.
-    + 16.
-        * butter_paper::page_navigator::indicator_room_rems(
-            butter_paper::page_navigator::PAGE_NAVIGATOR_MAX_DIGITS,
-        );
 const CONSTRAINED_OVERFLOW_WIDTH: f32 = 320.;
 const EXPECTED_ZOOM_OUT_ID: &str = "viewer-zoom-out";
 const EXPECTED_ZOOM_IN_ID: &str = "viewer-zoom-in";
@@ -678,7 +669,9 @@ fn cad_toolbar_preserves_non_wrapping_targets_at_fixed_widths(cx: &mut TestAppCo
     }
     assert_cad_target_order(&normal_targets);
 
-    set_width(cx, &entities.harness, MINIMUM_CENTER_STRIP_WIDTH);
+    // The least width of the full form: every control still shows.
+    let minimum_width = planned_full_width(cx, &entities.toolbar);
+    set_width(cx, &entities.harness, minimum_width);
     let minimum_toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
     let minimum_content = bounds(cx, VIEWER_TOOLBAR_CONTENT_ID);
     // The controls fit the minimum strip at their intrinsic width, so it
@@ -732,13 +725,13 @@ fn toolbar_composition_preserves_targets_across_representative_widths(cx: &mut T
     assert!(normal_targets[6].right() <= normal_targets[8].left());
     assert_fully_inside(normal_targets[8], normal_targets[7]);
 
-    let minimum_width = MINIMUM_CENTER_STRIP_WIDTH.ceil();
+    // The least width of the full form: every control still shows.
+    let minimum_width = planned_full_width(cx, &entities.toolbar);
     set_width(cx, &entities.harness, minimum_width);
     let minimum_toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
     assert_eq!(minimum_toolbar.size.width, px(minimum_width));
     let minimum_content = bounds(cx, VIEWER_TOOLBAR_CONTENT_ID);
-    // The controls fit a 480 px strip at their intrinsic width, so it does
-    // not scroll.
+    // The controls fit at their intrinsic width, so it does not scroll.
     assert_eq!(minimum_content.size.width, minimum_toolbar.size.width);
     assert!(bounds(cx, VIEWER_TOOLBAR_CONTROLS_ID).size.width <= minimum_toolbar.size.width);
     let minimum_targets = interactive_bounds(cx);
@@ -755,9 +748,13 @@ fn toolbar_composition_preserves_targets_across_representative_widths(cx: &mut T
         assert_fully_inside(minimum_toolbar, target);
     }
 
-    // Narrow, the toolbar never scrolls: its controls step into tighter
-    // forms instead. Zoom Out and In and the fit presets move into the zoom
-    // menu, and the two page views merge into one menu button.
+    // Just narrower, the toolbar does not scroll: it changes to the compact
+    // form in one step. Zoom Out and In and the fit presets move into the
+    // zoom menu, and the page views merge into one menu button.
+    set_width(cx, &entities.harness, minimum_width - 1.);
+    for id in [ZOOM_OUT_ID, FIT_WIDTH_ID, CONTINUOUS_SPLIT_ID] {
+        assert!(cx.debug_bounds(id).is_none(), "{id} below the full form");
+    }
     set_width(cx, &entities.harness, CONSTRAINED_OVERFLOW_WIDTH);
     let constrained_toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
     assert_eq!(
@@ -1432,16 +1429,17 @@ fn form_shown(cx: &mut gpui::VisualTestContext) -> ViewerToolbarFit {
     use butter_paper::viewer_toolbar_strip::{VIEWER_PAGE_VIEW_MENU_ID, VIEWER_SCALE_VALUE_ID};
     let shown = |cx: &mut gpui::VisualTestContext, id: &'static str| cx.debug_bounds(id).is_some();
     if shown(cx, butter_paper::page_navigator::PAGE_FIRST_ID) {
+        // Every control shows in the Full form, and none of the menus that
+        // hold them in the narrower forms.
+        assert!(shown(cx, ZOOM_OUT_ID) && shown(cx, FIT_WIDTH_ID));
+        assert!(!shown(cx, VIEWER_PAGE_VIEW_MENU_ID));
         ViewerToolbarFit::Full
-    } else if shown(cx, ZOOM_OUT_ID) {
-        ViewerToolbarFit::Middle
-    } else if !shown(cx, VIEWER_PAGE_VIEW_MENU_ID) {
-        ViewerToolbarFit::StepsInMenu
-    } else if shown(cx, FIT_WIDTH_ID) {
-        ViewerToolbarFit::ViewMenu
-    } else if shown(cx, VIEWER_SCALE_VALUE_ID) {
-        ViewerToolbarFit::FitInMenu
     } else if bounds(cx, ZOOM_MENU_ID).size.width >= px(80.) {
+        // Compact: everything collapsed together.
+        for id in [ZOOM_OUT_ID, FIT_WIDTH_ID, VIEWER_SCALE_VALUE_ID] {
+            assert!(!shown(cx, id), "{id} shows in the compact form");
+        }
+        assert!(shown(cx, VIEWER_PAGE_VIEW_MENU_ID));
         ViewerToolbarFit::Compact
     } else {
         ViewerToolbarFit::Narrowest
@@ -1566,6 +1564,19 @@ fn each_toolbar_form_starts_at_its_planned_width(cx: &mut TestAppContext) {
             }
         }
     }
+}
+
+/// The least width of `toolbar`'s full form, in whole pixels.
+fn planned_full_width(
+    cx: &mut gpui::VisualTestContext,
+    toolbar: &Entity<ViewerToolbarStrip>,
+) -> f32 {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    toolbar
+        .read_with(cx, |toolbar, _| {
+            f32::from(toolbar.form_width(ViewerToolbarFit::Full))
+        })
+        .ceil()
 }
 
 /// The least width that shows `fit`.
@@ -1725,9 +1736,9 @@ fn the_page_item_has_no_outer_box(cx: &mut TestAppContext) {
     assert!(bounds(cx, PAGE_NEXT_ID).right() <= last_pair.left());
     assert!(last_pair.right() <= bounds(cx, PAGE_LAST_ID).left());
     // Without the page buttons the field has no frame or divider at all.
-    let at = planned_width(cx, &entities, ViewerToolbarFit::Middle);
+    let at = planned_width(cx, &entities, ViewerToolbarFit::Compact);
     lay_out_at(cx, &entities, at);
-    assert_eq!(form_shown(cx), ViewerToolbarFit::Middle);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Compact);
     assert!(divider(cx, PAGE_NAVIGATOR_ID).is_none());
     assert!(divider(cx, PAGE_NAVIGATOR_END_ID).is_none());
     // The group is as high as the other controls, the field inside it.
@@ -1919,7 +1930,7 @@ fn edit_pdf_is_an_icon_toggle_named_with_its_state(cx: &mut TestAppContext) {
 /// The Scale is one split button: the ruler half turns the page's scale on
 /// and off, the caret asks for the Page Scale panel. The scale shows beside
 /// the ruler while the page has one, cut short when long, and not in the
-/// two narrowest forms.
+/// compact and narrowest forms.
 #[gpui::test]
 fn the_scale_is_one_icon_split_button_with_the_scale_beside_it(cx: &mut TestAppContext) {
     use butter_paper::viewer_toolbar_strip::{
@@ -1983,8 +1994,8 @@ fn the_scale_is_one_icon_split_button_with_the_scale_beside_it(cx: &mut TestAppC
         *requests.borrow(),
         [ScaleRequest::Toggle, ScaleRequest::Menu]
     );
-    // The two narrowest forms show the ruler alone; the tooltip and status
-    // bar name the scale.
+    // The compact and narrowest forms show the ruler alone; the tooltip and
+    // status bar name the scale.
     for fit in [ViewerToolbarFit::Compact, ViewerToolbarFit::Narrowest] {
         lay_out_at(cx, &entities, 16. * viewer_toolbar_rems(fit, false, 4));
         assert!(cx.debug_bounds(VIEWER_SCALE_VALUE_ID).is_none(), "{fit:?}");
@@ -1996,7 +2007,7 @@ fn the_scale_is_one_icon_split_button_with_the_scale_beside_it(cx: &mut TestAppC
     lay_out_at(
         cx,
         &entities,
-        16. * viewer_toolbar_rems(ViewerToolbarFit::ViewMenu, false, 4),
+        16. * viewer_toolbar_rems(ViewerToolbarFit::Full, false, 4),
     );
     assert!(cx.debug_bounds(VIEWER_SCALE_VALUE_ID).is_some());
 }
@@ -2010,10 +2021,10 @@ fn the_page_field_fits_its_digits_and_focus_ring_for_one_to_four_digits(cx: &mut
     use butter_paper::page_navigator::{PAGE_INDICATOR_ID, PAGE_INPUT_FIELD_ID, PAGE_INPUT_ID};
     use butter_paper::viewer_toolbar_strip::VIEWER_PAGES_GROUP_ID;
     for (page_count, fit) in [
-        (2, ViewerToolbarFit::Middle),
+        (2, ViewerToolbarFit::Compact),
         (9, ViewerToolbarFit::Full),
-        (99, ViewerToolbarFit::Middle),
-        (999, ViewerToolbarFit::Middle),
+        (99, ViewerToolbarFit::Compact),
+        (999, ViewerToolbarFit::Compact),
         (999, ViewerToolbarFit::Narrowest),
         (9_999, ViewerToolbarFit::Full),
         (9_999, ViewerToolbarFit::Narrowest),
@@ -2406,7 +2417,7 @@ fn shift_click_on_undo_redoes_in_the_narrowest_form(cx: &mut TestAppContext) {
 }
 
 /// Every form shows every control or the menu that holds it: the four
-/// page views and Split View as buttons in the wider forms, one View menu
+/// page views and Split View as buttons in the full form, one View menu
 /// in the narrower, whole and inside the toolbar.
 #[gpui::test]
 fn every_form_reaches_the_page_views_and_split_view(cx: &mut TestAppContext) {
@@ -2931,4 +2942,39 @@ fn view_and_fit_tooltips_name_the_button_and_say_what_a_double_click_does(cx: &m
         }
         assert!(!tree.contains("Double-click to fit width."), "{tree}");
     }
+}
+
+/// A tooltip goes when its button goes from under the pointer: the toolbar
+/// narrows (a side panel opens) and Split View moves into the View menu,
+/// then the pointer leaves. Tooltips carry their selector only with GPUI
+/// Component's test support (the review driver's feature).
+#[cfg(feature = "review-driver")]
+#[gpui::test]
+fn a_tooltip_goes_when_its_button_goes_from_under_the_pointer(cx: &mut TestAppContext) {
+    use butter_paper::viewer_toolbar_strip::VIEWER_SPLIT_VIEW_ID;
+    let (cx, entities) = worst_case_toolbar(cx, false);
+    let settle = |cx: &mut gpui::VisualTestContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1_500));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    lay_out_at(cx, &entities, 1600.);
+    let at = bounds(cx, VIEWER_SPLIT_VIEW_ID).center();
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    settle(cx);
+    assert!(
+        cx.debug_bounds("tooltip-popup").is_some(),
+        "the tooltip shows"
+    );
+    // Narrower: the View menu holds Split View; the pointer has not moved.
+    lay_out_at(cx, &entities, 700.);
+    assert!(cx.debug_bounds(VIEWER_SPLIT_VIEW_ID).is_none());
+    settle(cx);
+    cx.simulate_mouse_move(gpui::point(px(20.), px(300.)), None, Modifiers::default());
+    settle(cx);
+    assert!(
+        cx.debug_bounds("tooltip-popup").is_none(),
+        "the tooltip stays after its button went and the pointer left"
+    );
 }

@@ -365,7 +365,9 @@ tooltip expands the instructions when the window truncates them.
   freehand selection lasso and a click starts a selection box that a
   second click finishes (Escape cancels it). Either one begun rightwards
   selects what is fully inside (blue), leftwards what it touches (green,
-  dashed). Shift adds, Alt removes. With something selected, a press away
+  dashed). Shift adds, Alt removes. A keyboard Select All or Select All
+  Markups ends a box that a click started: its selection takes the box's
+  place. With something selected, a press away
   from markups only ends the selection, as in Revu: on empty page, page
   text, a form field or a link it starts no box, lasso, text selection or
   fill, and its drag and release do nothing; the next press does. A press
@@ -482,16 +484,20 @@ tooltip expands the instructions when the window truncates them.
     after a move. A Cloud+ cloud does not change. Text being typed in place
     shows the box growing and shrinking.
   - A box keeps the width it was drawn with as its narrowest. A box placed
-    with a click has no narrowest width. A new drawn box keeps its drawn
+    with a click has no narrowest width. A box drawn while the tool has the
+    setting off keeps its drawn size while its first text is typed. A new drawn box keeps its drawn
     height until its text or style next changes.
   - A move keeps it on. A resize that changes only the width keeps it on and
     makes the new width the narrowest. A resize that changes the height
     turns it off: the box then keeps the size it was given.
   - Turned on, the box fits its text alone at once. Turned off, the box
-    keeps its size, and text that grows past it is clipped, as before.
+    keeps its size: its text wraps at the box width, as the in-place
+    editor wraps it, and text below the box is clipped. The canvas and the
+    saved appearance stream wrap and clip the same way.
   - The tool defaults of the Text Box, Callout and Cloud+ tools have the
     same checkbox, on by default. A new markup takes it from its tool. A
-    new Callout or Cloud+ is selected while its text is typed, so its
+    new Callout or Cloud+, placed by two clicks or by a drag, opens its
+    caption for typing and is selected while its text is typed, so its
     properties and the canvas menu show the setting then too. A new Text Box
     is no markup until its text is committed; a press on the tool defaults'
     checkbox while it is typed commits it, keeps the Text Box tool, and
@@ -1387,9 +1393,8 @@ size (1 in = 1 in).
   again; so do its X, Cancel, Escape (after a list open in it) and a press
   outside it, which only closes it.
 - The ruler and the caret always show, as icons. The scale beside the ruler
-  goes in the two narrowest toolbar forms, after the zoom, fit and
-  page-view buttons have stepped into menus; the tooltip and the status bar
-  still name it.
+  shows only in the full toolbar form; in the compact and narrowest forms
+  the tooltip and the status bar name it.
 - More than one page in view, the current page has a 2-point outline just
   outside its edge, in the theme's text colour (35% in light, 60% in dark),
   not the paper's. Over the toolbar's Scale, or with its panel open, the
@@ -1600,6 +1605,11 @@ with it.
   indented under it (after a two-page view's Cover Page Alone), enabled
   only while that
   view is in use; a disabled one does not open.
+- A change to Continuous or Single Page at the same zoom keeps the
+  current page's point at the view centre, but never pans the view past
+  the pages' left or right edge to do so: a page narrower than the view
+  shows centred (for example Continuous after a two-page view with Cover
+  Page Alone).
 - In Single Page, the mouse wheel (set to Scroll), the arrow keys and Page
   Up/Page Down scroll a page larger than the view until its edge is in
   view, then turn the page: down to the next page, up to the previous one.

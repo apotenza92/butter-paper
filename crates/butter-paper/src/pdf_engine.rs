@@ -5442,7 +5442,10 @@ fn add_callout_appearance(
     annotation: &CalloutAnnotation,
 ) -> Result<ObjectId, PdfPersistenceError> {
     let text = annotation.appearance.text();
-    let mut lines = unicode_text_lines(annotation.content(), text.font_family()).map_err(|()| {
+    let display =
+        crate::text_fit::caption_lines(annotation.content(), text, annotation.text_box.width)
+            .join("\n");
+    let mut lines = unicode_text_lines(&display, text.font_family()).map_err(|()| {
         PdfPersistenceError::InvalidDocument(
             "callout appearance cannot encode one or more Unicode characters with the bundled PDF fonts"
                 .into(),
@@ -5505,13 +5508,15 @@ fn add_callout_appearance(
     }
     let line_height = text.font_size_pt() * 1.15;
     let total_height = line_height * lines.len() as f64;
-    let start_y = annotation.text_box.y
-        + ((annotation.text_box.height - total_height) * 0.5).max(0.)
-        + total_height
+    // The lines are centred in the box; lines that do not fit start at its
+    // top, as on the canvas, and the box clips the last ones.
+    let start_y = annotation.text_box.y + annotation.text_box.height
+        - ((annotation.text_box.height - total_height) * 0.5).max(0.)
         - text.font_size_pt();
     if annotation.content().is_empty() {
         // Revu allows a callout without text; it draws no text object.
-    } else if uses_helvetica_winansi_fast_path(annotation.content(), text.font_family()) {
+    } else if uses_helvetica_winansi_fast_path(&display, text.font_family()) {
+        append_caption_clip(&mut content, annotation.text_box, bounds);
         content.extend_from_slice(
             format!(
                 "BT\n/Helv {:.6} Tf\n{text_red:.6} {text_green:.6} {text_blue:.6} rg\n",
@@ -5519,7 +5524,7 @@ fn add_callout_appearance(
             )
             .as_bytes(),
         );
-        for (index, line_text) in annotation.content().split('\n').enumerate() {
+        for (index, line_text) in display.split('\n').enumerate() {
             let encoded = text_appearance_line_bytes(line_text);
             content.extend_from_slice(
                 format!(
@@ -5533,6 +5538,7 @@ fn add_callout_appearance(
             content.extend_from_slice(b") Tj\n");
         }
     } else {
+        append_caption_clip(&mut content, annotation.text_box, bounds);
         content.extend_from_slice(
             format!("BT\n{text_red:.6} {text_green:.6} {text_blue:.6} rg\n").as_bytes(),
         );
@@ -5555,7 +5561,8 @@ fn add_callout_appearance(
         }
     }
     if !annotation.content().is_empty() {
-        content.extend_from_slice(b"ET\n");
+        // The second `Q` ends the caption's clip.
+        content.extend_from_slice(b"ET\nQ\n");
     }
     content.extend_from_slice(b"Q\n");
     Ok(document.add_object(Stream::new(
@@ -5576,6 +5583,21 @@ fn add_callout_appearance(
         },
         content,
     )))
+}
+
+/// Clips the caption text that follows to its text box, so text past the
+/// box does not show (Auto fit to text off). A `Q` after the text ends it.
+fn append_caption_clip(content: &mut Vec<u8>, text_box: PdfRect, bounds: PdfRect) {
+    content.extend_from_slice(
+        format!(
+            "q\n{:.6} {:.6} {:.6} {:.6} re\nW n\n",
+            text_box.x - bounds.x,
+            text_box.y - bounds.y,
+            text_box.width,
+            text_box.height,
+        )
+        .as_bytes(),
+    );
 }
 
 /// Revu strokes the callout text box whenever the border width is not the
@@ -6338,25 +6360,28 @@ pub(crate) fn text_box_text_extent_pt(annotation: &TextBoxAnnotation) -> (f64, f
         return (width, height);
     }
     let content = annotation.content();
-    let font_size = style.font_size_pt();
     let bold = text_is_bold(style);
     let width = content
         .split('\n')
-        .map(|line| {
-            if line.is_empty() {
-                return 0.;
-            }
-            if bold
-                && let Ok(shaped) = unicode_text_line_styled(line, style.font_family(), true, false)
-            {
-                return unicode_text_width_pt(&shaped, font_size);
-            }
-            appearance_text_block_width_pt(line, font_size, style.font_family())
-                .unwrap_or(line.chars().count() as f64 * font_size * 0.6)
-        })
+        .map(|line| appearance_line_width_pt(line, style, bold))
         .fold(0., f64::max);
     let line_count = content.split('\n').count().max(1) as f64;
     (width, line_count * line_height)
+}
+
+/// The width in points of one line of annotation text at `style`, as its
+/// saved appearance draws it, in bold when `bold` is set. Text that no
+/// bundled font can draw counts 0.6 em for each character.
+pub(crate) fn appearance_line_width_pt(line: &str, style: &TextBoxStyle, bold: bool) -> f64 {
+    if line.is_empty() {
+        return 0.;
+    }
+    let font_size = style.font_size_pt();
+    if bold && let Ok(shaped) = unicode_text_line_styled(line, style.font_family(), true, false) {
+        return unicode_text_width_pt(&shaped, font_size);
+    }
+    appearance_text_block_width_pt(line, font_size, style.font_family())
+        .unwrap_or(line.chars().count() as f64 * font_size * 0.6)
 }
 
 /// The width in em of a line of form field text (see [`crate::pdf_forms`]),
@@ -7498,6 +7523,14 @@ fn add_text_appearance(
         - inset
         - line_box_baseline(line_height, ascent * font_size, descent * font_size))
     .max(0.);
+    // Plain text wraps at the box's width, as the in-place editor wraps it;
+    // the BBox clips lines below the box.
+    let display = crate::text_fit::text_box_lines(
+        annotation.content(),
+        annotation.style(),
+        annotation.layout_rect.width,
+    )
+    .join("\n");
     let mut fonts = Dictionary::new();
     let mut content = format!("q\n/GS0 gs\nBT\n{red:.6} {green:.6} {blue:.6} rg\n").into_bytes();
     if !annotation.rich_text_runs().is_empty() {
@@ -7544,16 +7577,13 @@ fn add_text_appearance(
                 x += unicode_text_width_pt(shaped_line, span.font_size_pt);
             }
         }
-    } else if uses_helvetica_winansi_fast_path(
-        annotation.content(),
-        annotation.style().font_family(),
-    ) {
+    } else if uses_helvetica_winansi_fast_path(&display, annotation.style().font_family()) {
         let font = StandardTextFont::for_emphasis(text_is_bold(annotation.style()), false);
         let font_id = add_standard_font_variant(document, font);
         fonts.set(font.resource_name(), font_id);
         content
             .extend_from_slice(format!("/{} {font_size:.6} Tf\n", font.resource_name()).as_bytes());
-        for (index, line) in annotation.content().split('\n').enumerate() {
+        for (index, line) in display.split('\n').enumerate() {
             let encoded = text_appearance_line_bytes(line);
             let width = encoded
                 .iter()
@@ -7574,7 +7604,7 @@ fn add_text_appearance(
             content.extend_from_slice(b") Tj\n");
         }
     } else {
-        let mut lines = unicode_text_lines(annotation.content(), annotation.style().font_family())
+        let mut lines = unicode_text_lines(&display, annotation.style().font_family())
             .expect("Text Box appearance must be validated before it is built");
         fonts = appearance_text_font_resources(document, &mut lines)?;
         for (index, line) in lines.iter().enumerate() {
@@ -8164,7 +8194,10 @@ fn add_cloud_plus_text_appearance(
     annotation: &CloudPlusAnnotation,
 ) -> Result<ObjectId, PdfPersistenceError> {
     let text = annotation.appearance.text();
-    let mut lines = unicode_text_lines(annotation.content(), text.font_family()).map_err(|()| {
+    let display =
+        crate::text_fit::caption_lines(annotation.content(), text, annotation.text_box.width)
+            .join("\n");
+    let mut lines = unicode_text_lines(&display, text.font_family()).map_err(|()| {
         PdfPersistenceError::InvalidDocument(
             "Cloud+ appearance cannot encode one or more Unicode characters with the bundled PDF fonts"
                 .into(),
@@ -8199,13 +8232,15 @@ fn add_cloud_plus_text_appearance(
     );
     let line_height = text.font_size_pt() * 1.15;
     let total_height = line_height * lines.len() as f64;
-    let start_y = annotation.text_box.y
-        + ((annotation.text_box.height - total_height) * 0.5).max(0.)
-        + total_height
+    // The lines are centred in the box; lines that do not fit start at its
+    // top, as on the canvas, and the box clips the last ones.
+    let start_y = annotation.text_box.y + annotation.text_box.height
+        - ((annotation.text_box.height - total_height) * 0.5).max(0.)
         - text.font_size_pt();
     if annotation.content().is_empty() {
         // Revu allows a callout without text; it draws no text object.
-    } else if uses_helvetica_winansi_fast_path(annotation.content(), text.font_family()) {
+    } else if uses_helvetica_winansi_fast_path(&display, text.font_family()) {
+        append_caption_clip(&mut content, annotation.text_box, bounds);
         content.extend_from_slice(
             format!(
                 "BT\n/Helv {:.6} Tf\n{text_red:.6} {text_green:.6} {text_blue:.6} rg\n",
@@ -8213,7 +8248,7 @@ fn add_cloud_plus_text_appearance(
             )
             .as_bytes(),
         );
-        for (index, line_text) in annotation.content().split('\n').enumerate() {
+        for (index, line_text) in display.split('\n').enumerate() {
             let encoded = text_appearance_line_bytes(line_text);
             content.extend_from_slice(
                 format!(
@@ -8227,6 +8262,7 @@ fn add_cloud_plus_text_appearance(
             content.extend_from_slice(b") Tj\n");
         }
     } else {
+        append_caption_clip(&mut content, annotation.text_box, bounds);
         content.extend_from_slice(
             format!("BT\n{text_red:.6} {text_green:.6} {text_blue:.6} rg\n").as_bytes(),
         );
@@ -8249,7 +8285,8 @@ fn add_cloud_plus_text_appearance(
         }
     }
     if !annotation.content().is_empty() {
-        content.extend_from_slice(b"ET\n");
+        // The second `Q` ends the caption's clip.
+        content.extend_from_slice(b"ET\nQ\n");
     }
     content.extend_from_slice(b"Q\n");
     Ok(document.add_object(Stream::new(
@@ -19842,6 +19879,108 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn appearance_lines(document: &Document, appearance_id: ObjectId) -> (String, usize) {
+        let content = String::from_utf8_lossy(
+            &document
+                .get_object(appearance_id)
+                .unwrap()
+                .as_stream()
+                .unwrap()
+                .content,
+        )
+        .into_owned();
+        let lines = content.matches(" Tm").count();
+        (content, lines)
+    }
+
+    #[test]
+    fn a_box_with_auto_fit_off_wraps_its_text_at_its_width_in_the_saved_appearance() {
+        use super::*;
+
+        let long = "Shorttext that keeps growing longer and more words here";
+        // A Text Box 90 pt wide: its one line wraps, as the in-place editor
+        // wraps it, and no line is wider than the box.
+        let annotation = TextBoxAnnotation::new(
+            MarkupId::new("narrow-text-box").unwrap(),
+            0,
+            PdfRect::new(40., 50., 90., 30.).unwrap(),
+            long,
+            TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap(),
+        )
+        .unwrap()
+        .with_text_fit(crate::text_fit::TextFit::OFF);
+        let mut document = Document::with_version("1.7");
+        let appearance_id = add_text_appearance(&mut document, &annotation).unwrap();
+        let (content, lines) = appearance_lines(&document, appearance_id);
+        assert!(lines >= 4, "the text does not wrap: {content}");
+        let wrapped = crate::text_fit::text_box_lines(long, annotation.style(), 90.);
+        assert_eq!(wrapped.len(), lines);
+        for line in &wrapped {
+            assert!(appearance_line_width_pt(line, annotation.style(), false) <= 90.5);
+        }
+        assert!(content.contains("(Shorttext that) Tj"), "{content}");
+
+        // A Callout and a Cloud+ caption wrap the same way, and clip their
+        // text to the text box, whose appearance BBox also holds the leader.
+        let text = TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap();
+        let callout = CalloutAnnotation::new(
+            MarkupId::new("narrow-callout").unwrap(),
+            0,
+            vec![
+                PdfPoint::new(10., 10.).unwrap(),
+                PdfPoint::new(150., 170.).unwrap(),
+            ],
+            PdfRect::new(150., 150., 90., 44.).unwrap(),
+            long,
+            CalloutAppearance::new(
+                StraightLineAppearance::new("#ff0000", 1., 1., StrokeStyle::Solid).unwrap(),
+                text.clone(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let mut document = Document::with_version("1.7");
+        let appearance_id = add_callout_appearance(&mut document, &callout).unwrap();
+        let (content, lines) = appearance_lines(&document, appearance_id);
+        assert!(lines >= 4, "the callout text does not wrap: {content}");
+        // Lines that do not fit start at the box top, as on the canvas: the
+        // first line is inside the box, below its top edge.
+        let first_y = content
+            .split(" Tm")
+            .next()
+            .and_then(|before| before.rsplit(' ').next())
+            .and_then(|y| y.parse::<f64>().ok())
+            .unwrap();
+        let bounds = callout.disk_geometry().unwrap().outer_rect;
+        let top = callout.text_box.y + callout.text_box.height - bounds.y;
+        assert!(
+            first_y < top && first_y > top - 24.,
+            "first line at {first_y}, box top {top}: {content}"
+        );
+        assert!(
+            content.contains(" 90.000000 44.000000 re\nW n\nBT"),
+            "the callout text is not clipped to its box: {content}"
+        );
+
+        let paired = persistence_order_test_cloud_plus();
+        let cloud_plus = CloudPlusAnnotation::new(
+            paired.id.clone(),
+            0,
+            paired.cloud_points().to_vec(),
+            1.,
+            paired.leader_points().to_vec(),
+            PdfRect::new(150., 150., 90., 44.).unwrap(),
+            long,
+            paired.appearance.clone(),
+        )
+        .unwrap();
+        let mut document = Document::with_version("1.7");
+        let appearance_id = add_cloud_plus_text_appearance(&mut document, &cloud_plus).unwrap();
+        let (content, lines) = appearance_lines(&document, appearance_id);
+        assert!(lines >= 4, "the Cloud+ text does not wrap: {content}");
+        assert!(content.contains(" re\nW n\nBT"), "{content}");
     }
 
     #[test]

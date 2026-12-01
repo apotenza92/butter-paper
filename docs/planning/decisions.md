@@ -175,6 +175,10 @@ changes it; history is in git.
   with `continuousScroll` false, so a stored Two Pages with Continuous
   Scroll on opens as Two Pages Continuous, off as Two Pages, and an older
   version still reads the manifest.
+- Continuous icon (redesign requested 2026-12-01 by the owner): one page
+  with the top of the next page below it, on the grid, stroke and size of
+  the Two Pages Continuous icon, so the two continuous icons and the two
+  paged icons (Single Page, Two Pages) read as pairs.
 - Double-click rules for the view and fit buttons (decided 2026-12-01 by
   the owner): a view button switches to its view with its fit (the views
   that scroll fit the width, the others the page). Fit Width and Fit Page
@@ -319,33 +323,33 @@ changes it; history is in git.
   the toolbar, 2026-11-11; the page keys and menu still turn pages.)
   Changes to the view toolbar keep to that. Every toolbar control shows at
   every window size and with every side panel open or closed, in one row
-  (decided 2026-11-23); it never scrolls. The toolbar has seven forms, and
-  the whole toolbar changes form at once, not control by control. Each
-  step gives up the least-used control it can, and the scale shown beside
-  the Scale's ruler stays until the view controls are in menus; every
-  function stays reachable by pointer and keyboard:
-  - Full: the whole page navigator, and the page's scale beside the
-    Scale's ruler.
-  - Middle: the First, Previous, Next and Last buttons go (the page field
-    and page keys turn pages).
-  - Zoom Out and Zoom In move into the zoom menu (their keys still work).
-  - Continuous View, Single Page View, Two Pages Continuous View, Two
-    Pages View, their mouse-wheel menus and the Split View toggle merge
-    into one View menu button showing the view in use: the four views as
-    checked items, each with its options indented under it, then Split
-    View as a check item. Each two-page view has Cover Page Alone; each
-    view has its
-    "Mouse Wheel" submenu (Zoom or Scroll), enabled only while that view
-    is in use (decided 2026-11-27 by the owner; the submenus moved under
-    their views on 2026-11-30 at the owner's request). This step comes before the
-    fit buttons go, as those are used more than a change of page view
-    (decided 2026-11-27 by the owner). A 960-pixel window (half a 1080p screen on macOS) with Page Thumbnails
-    collapsed shows this form for an unsigned document of up to 99 pages.
-  - Fit Width and Fit Page move into the zoom menu too, as Acrobat and Revu
-    keep them.
-  - Compact: the scale shown beside the ruler goes (the Scale's tooltip and
-    the status bar name it).
-  - Narrowest: the zoom menu shows a magnifier for the zoom (its tooltip
+  (decided 2026-11-23); it never scrolls. The toolbar has three forms
+  (simplified 2026-12-01 by the owner from seven), and the whole toolbar
+  changes form at once, not control by control; every function stays
+  reachable by pointer and keyboard:
+  - Full: every control, with the whole page navigator and the page's
+    scale beside the Scale's ruler. While it fits, only the empty gap
+    between the left and right groups shrinks. The inline "Edit:" and
+    "Scale:" texts go first, when keeping them would leave less than the
+    normal gap between buttons (8 points).
+  - Compact: when the gap between the groups would become smaller than
+    the normal gap between buttons, everything collapses in one step. The
+    First, Previous, Next and Last buttons go (the page field and page keys
+    turn pages); Zoom Out, Zoom In, Fit Width and Fit Page move into the
+    zoom menu, as Acrobat and Revu keep them; the four page views, their
+    mouse-wheel menus and the Split View toggle merge into one View menu
+    button showing the view in use (the four views as checked items, each
+    with its options indented under it, then Split View as a check item;
+    each two-page view has Cover Page Alone; each view has its "Mouse
+    Wheel" submenu, Zoom or Scroll, enabled only while that view is in use,
+    decided 2026-11-27 and 2026-11-30 by the owner); and the scale shown
+    beside the ruler goes (the Scale's tooltip and the status bar name it).
+    The full form needs a toolbar 1,148 to 1,224 points wide with Edit PDF
+    and the Scale (two-digit unsigned to four-digit signed), so a 960-point
+    window, and the least document window (918 points), show the compact
+    form.
+  - Narrowest: only while side panels are open and the compact form still
+    does not fit. The zoom menu shows a magnifier for the zoom (its tooltip
     and menu give the zoom), the page field the page in view alone (its
     tooltip gives the page count), the gaps are halved, and Redo is hidden:
     Shift+click on Undo redoes, which Undo's tooltip says in this form

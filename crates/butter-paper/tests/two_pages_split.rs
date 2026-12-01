@@ -1655,3 +1655,75 @@ fn each_split_view_pane_keeps_its_own_two_page_view(cx: &mut TestAppContext) {
     assert_eq!(h.view().mode(), PageViewMode::TwoPages);
     assert_eq!(h.other().0.mode(), PageViewMode::TwoPages);
 }
+
+/// Continuous centres its pages after a two-page view with the cover alone,
+/// at a set zoom where the page is narrower than the view, and so does
+/// Single Page.
+#[gpui::test]
+fn continuous_centres_its_pages_after_the_cover_alone(cx: &mut TestAppContext) {
+    use butter_paper::document_workspace::{ActualSize, SinglePageView};
+    let mut h = setup(cx, &UNIFORM_PAGES);
+    h.action(ContinuousView);
+    h.action(ActualSize);
+    h.action(TwoPagesContinuousView);
+    h.action(ToggleCoverPageAlone);
+    assert!(h.view().cover_alone());
+    let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+    let centred = |h: &mut Harness<'_>, page: u32, view: &str| {
+        let bounds = h.page(page);
+        assert!(
+            bounds.size.width < viewport.size.width,
+            "{view}: the page is narrower than the view"
+        );
+        assert!(
+            f32::from((bounds.center().x - viewport.center().x).abs()) < 2.,
+            "{view}: page {} is off centre: {bounds:?} in {viewport:?}",
+            page + 1
+        );
+    };
+    h.action(ContinuousView);
+    assert_eq!(h.view().mode(), PageViewMode::Continuous);
+    centred(&mut h, 0, "Continuous");
+    h.action(SinglePageView);
+    centred(&mut h, 0, "Single Page");
+    h.action(TwoPagesContinuousView);
+    // The pair is wider than the view at 100%: the cover is centred in the
+    // row's width, which scrolls across.
+    assert!(h.view().cover_alone());
+    h.action(ContinuousView);
+    centred(&mut h, 0, "Continuous again");
+}
+
+/// A click on empty page arms a selection box that follows the pointer. A
+/// keyboard Select All (page text, or markups) ends it: the box neither
+/// stays drawn nor follows the pointer, and the next click starts a new one.
+#[gpui::test]
+fn select_all_ends_a_selection_box_that_a_click_armed(cx: &mut TestAppContext) {
+    use butter_paper::document_workspace::SelectAllMarkups;
+    let mut h = setup_with_text(cx, &UNIFORM_PAGES, true);
+    for markups in [false, true] {
+        let page = h.page(0);
+        let at = point(page.right() - px(60.), page.top() + px(60.));
+        h.cx.simulate_mouse_move(at, None, Modifiers::default());
+        h.cx.update(|window, cx| window.draw(cx).clear(cx));
+        if markups {
+            // The page text that Select All selected: a click away first
+            // only deselects it.
+            h.cx.simulate_click(at, Modifiers::default());
+            h.settle();
+        }
+        h.cx.simulate_click(at, Modifiers::default());
+        assert!(box_armed(&mut h), "the click arms a box");
+        if markups {
+            h.cx.dispatch_action(SelectAllMarkups);
+        } else {
+            h.cx.dispatch_action(gpui_component::input::SelectAll);
+        }
+        h.settle();
+        assert!(!box_armed(&mut h), "Select All ends the armed box");
+        let away = point(at.x + px(120.), at.y + px(90.));
+        h.cx.simulate_mouse_move(away, None, Modifiers::default());
+        h.settle();
+        assert!(!box_armed(&mut h), "no box follows the pointer");
+    }
+}

@@ -689,6 +689,7 @@ impl DocumentWorkspace {
         else {
             return;
         };
+        self.end_armed_selection_box(document_id, cx);
         self.clear_text_selection(cx);
         self.select_all_annotations_on_page(document_id, page_index, cx);
     }

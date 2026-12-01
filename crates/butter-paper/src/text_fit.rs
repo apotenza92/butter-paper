@@ -236,6 +236,98 @@ pub fn caption_box_height(content: &str, style: &TextBoxStyle) -> f64 {
     (line_count * style.font_size_pt() * 1.15 + 12.).max(CAPTION_MIN_HEIGHT_PT)
 }
 
+/// The lines a box shows of `content` when its text area is `max_width_pt`
+/// wide, as `measure` gives the width of a line in points. A line wider than
+/// the area wraps after its last whole word that fits, and a word wider than
+/// the area wraps between its characters, as the in-place editor wraps. A
+/// box fitted to its text is never narrower than its lines, so its lines do
+/// not wrap. Lines below the box are not removed here: the box clips them.
+pub fn wrapped_lines(
+    content: &str,
+    max_width_pt: f64,
+    measure: impl Fn(&str) -> f64,
+) -> Vec<String> {
+    let content = content.replace("\r\n", "\n").replace('\r', "\n");
+    let limit = max_width_pt + TEXT_FIT_TOLERANCE_PT;
+    let fits = |line: &str| measure(line.trim_end()) <= limit;
+    let mut lines = Vec::new();
+    for paragraph in content.split('\n') {
+        if !max_width_pt.is_finite() || fits(paragraph) {
+            lines.push(paragraph.to_owned());
+            continue;
+        }
+        let mut line = String::new();
+        for word in words_with_spaces(paragraph) {
+            let mut joined = line.clone();
+            joined.push_str(word);
+            if fits(&joined) {
+                line = joined;
+                continue;
+            }
+            if !line.trim_end().is_empty() {
+                lines.push(line.trim_end().to_owned());
+                line.clear();
+            }
+            if fits(word) {
+                line.push_str(word.trim_start());
+                continue;
+            }
+            // A word wider than the box wraps between its characters, with
+            // at least one character on each line.
+            for character in word.trim_start().chars() {
+                let mut joined = line.clone();
+                joined.push(character);
+                if line.is_empty() || fits(&joined) {
+                    line = joined;
+                } else {
+                    lines.push(line.trim_end().to_owned());
+                    line = character.to_string();
+                }
+            }
+        }
+        lines.push(line.trim_end().to_owned());
+    }
+    lines
+}
+
+/// `paragraph` cut after each run of spaces: every part is a word and the
+/// spaces after it.
+fn words_with_spaces(paragraph: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut in_space = false;
+    for (index, character) in paragraph.char_indices() {
+        let space = character.is_whitespace();
+        if in_space && !space {
+            parts.push(&paragraph[start..index]);
+            start = index;
+        }
+        in_space = space;
+    }
+    if start < paragraph.len() {
+        parts.push(&paragraph[start..]);
+    }
+    parts
+}
+
+/// The lines of a Text Box's plain text in its box (see [`wrapped_lines`]),
+/// measured as its saved appearance draws them.
+pub fn text_box_lines(content: &str, style: &TextBoxStyle, box_width_pt: f64) -> Vec<String> {
+    let bold = style.weight() >= 600;
+    wrapped_lines(content, box_width_pt - style.inset_pt() * 2., |line| {
+        crate::pdf_engine::appearance_line_width_pt(line, style, bold)
+    })
+}
+
+/// The lines of a Callout or Cloud+ caption in its box (see
+/// [`wrapped_lines`]), measured as its saved appearance draws them.
+pub fn caption_lines(content: &str, style: &TextBoxStyle, box_width_pt: f64) -> Vec<String> {
+    // `caption_box_width` adds 2 pt of slack that the text does not use.
+    wrapped_lines(content, box_width_pt - style.inset_pt() * 2., |line| {
+        crate::pdf_engine::appearance_line_width_pt(line, style, false)
+    })
+}
+
 fn round(value: f64) -> f64 {
     let rounded = (value * 1_000_000.0).round() / 1_000_000.0;
     if rounded == 0.0 { 0.0 } else { rounded }
@@ -247,6 +339,49 @@ mod tests {
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> PdfRect {
         PdfRect::new(x, y, width, height).unwrap()
+    }
+
+    fn by_characters(line: &str) -> f64 {
+        line.chars().count() as f64 * 10.
+    }
+
+    #[test]
+    fn a_line_wider_than_its_box_wraps_by_words_then_by_characters() {
+        assert_eq!(
+            wrapped_lines("ab cd ef", 50., by_characters),
+            vec!["ab cd".to_owned(), "ef".to_owned()]
+        );
+        assert_eq!(
+            wrapped_lines("ab\nabcdefgh ij", 40., by_characters),
+            vec!["ab", "abcd", "efgh", "ij"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        );
+        // A line that fits keeps its spaces; a blank line stays.
+        assert_eq!(
+            wrapped_lines("a  b\n\nc", 100., by_characters),
+            vec!["a  b".to_owned(), String::new(), "c".to_owned()]
+        );
+        // Within the tolerance a line does not wrap.
+        assert_eq!(
+            wrapped_lines("abcde", 49.6, by_characters),
+            vec!["abcde".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_box_fitted_to_its_text_shows_its_lines_unwrapped() {
+        let style = TextBoxStyle::new("Helvetica", 12., "#ff0000", 1.).unwrap();
+        let content = "Shorttext that keeps growing longer and more words here";
+        let (width, _) = caption_natural_size(content, &style);
+        assert_eq!(
+            caption_lines(content, &style, width),
+            vec![content.to_owned()]
+        );
+        let wrapped = caption_lines(content, &style, width / 2.);
+        assert!(wrapped.len() > 1, "{wrapped:?}");
+        assert_eq!(wrapped.join(" "), content);
     }
 
     #[test]

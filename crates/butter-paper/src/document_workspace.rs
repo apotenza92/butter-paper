@@ -4700,6 +4700,23 @@ enum PendingTextEditorTarget {
     },
 }
 
+impl PendingTextEditorTarget {
+    /// The markup that the editor types into, once it is a markup: every
+    /// target but a new Text Box, which is no markup until it is committed.
+    fn markup_id(&self) -> Option<&MarkupId> {
+        match self {
+            Self::NewTextBox { .. } => None,
+            Self::ExistingTextBox { id }
+            | Self::Callout { id }
+            | Self::ExistingCallout { id }
+            | Self::NewCloudPlus { id }
+            | Self::ExistingCloudPlus { id }
+            | Self::NewDimension { id }
+            | Self::ExistingDimension { id } => Some(id),
+        }
+    }
+}
+
 fn display_annotation_font_family(font_family: &str) -> &str {
     match font_family {
         "Arimo" => "Arial",
@@ -10002,7 +10019,10 @@ impl DocumentWorkspace {
         else {
             return false;
         };
-        let input = cx.new(|cx| TextareaState::new(window, cx).rows(3).soft_wrap(false));
+        // A drawn box with the tool's Auto fit to text off keeps its drawn
+        // size: its text wraps at its width, as the box shows it after.
+        let keeps_size = !quick && !self.text_box_tool_auto_fit(document_id, cx);
+        let input = cx.new(|cx| TextareaState::new(window, cx).rows(3).soft_wrap(keeps_size));
         self.text_box_commit_error = None;
         let input_subscription = cx.subscribe_in(
             &input,
@@ -10069,11 +10089,16 @@ impl DocumentWorkspace {
             rect,
             style,
             minimum,
+            quick,
             ..
         } = &editor.target
         else {
             return Ok(());
         };
+        // With the tool's Auto fit to text off, a drawn box keeps its size.
+        if !*quick && !self.text_box_tool_auto_fit(editor.document_id, cx) {
+            return Ok(());
+        }
         let next = resized_pending_text_box_rect(
             *rect,
             &editor.input.read(cx).value(),
@@ -10221,6 +10246,14 @@ impl DocumentWorkspace {
 
     fn commit_pending_text_box(&mut self, cx: &mut Context<Self>) -> Result<bool, String> {
         self.commit_pending_text_box_with_policy(false, cx)
+    }
+
+    /// The text typed so far in the in-place editor of the markup `id`.
+    fn typed_in_place_text(&self, id: &MarkupId, cx: &App) -> Option<String> {
+        self.pending_text_box_editor
+            .as_ref()
+            .filter(|editor| editor.target.markup_id() == Some(id))
+            .map(|editor| editor.input.read(cx).value().to_string())
     }
 
     fn observe_pending_text_change(&mut self, cx: &mut Context<Self>) {
@@ -13346,6 +13379,18 @@ impl DocumentWorkspace {
                 }
             }
             None => {
+                // One column at the same zoom: the held page point must not
+                // pan the view past the pages' edges, so a page narrower than
+                // the view shows centred (after a page held off centre in a
+                // two-page row). A switch into pairs holds the page where it
+                // is, as a double-click's refit then moves on from there.
+                if !mode.pairs() {
+                    session.update(cx, |session, _| {
+                        if let Some(anchor) = session.pending_zoom_anchor.as_mut() {
+                            anchor.within_content_across = true;
+                        }
+                    });
+                }
                 self.replan_viewport_now(document_id, cx);
                 // A zoom or fit still moving ends in the new view.
                 self.retarget_view_motion(document_id, cx);
@@ -20608,6 +20653,28 @@ impl DocumentWorkspace {
         }
     }
 
+    /// Ends a selection box that a click armed: a keyboard Select All
+    /// makes the selection in its place, so the box neither stays drawn
+    /// nor follows the pointer.
+    pub(super) fn end_armed_selection_box(
+        &mut self,
+        document_id: DocumentId,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_selection_marquee(document_id, cx).is_none() {
+            return;
+        }
+        self.active_annotation_pointer = None;
+        self.content_marquee = None;
+        if let Some(session) = self.session(document_id, cx).cloned() {
+            session.update(cx, |session, cx| {
+                let _ = session.annotations.cancel(PointerCancelReason::ToolChanged);
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
     fn select_all_annotations_from_action(
         &mut self,
         _: &SelectAll,
@@ -20620,6 +20687,7 @@ impl DocumentWorkspace {
         let Some(document_id) = self.active_document_id else {
             return;
         };
+        self.end_armed_selection_box(document_id, cx);
         // In Page Thumbnails, Select All selects the pages.
         if self.page_thumbnails_focused(window, cx) {
             self.select_all_pages(document_id, cx);
@@ -22700,16 +22768,27 @@ impl DocumentWorkspace {
                 Ok::<PointerPhaseOutcome, String>(outcome)
             })
             .ok();
-        if tool == AnnotationTool::CloudPlus
-            && let Some(PointerPhaseOutcome::AnnotationCreated(id)) = outcome.as_ref()
-        {
-            let _ = self.begin_pending_composite_text_editor(
-                active.document_id,
-                active.page_index,
-                PendingTextEditorTarget::NewCloudPlus { id: id.clone() },
-                window,
-                cx,
-            );
+        // A new Cloud+ or Callout drawn by a drag opens its caption for
+        // typing, as one placed by two clicks does.
+        if let Some(PointerPhaseOutcome::AnnotationCreated(id)) = outcome.as_ref() {
+            let target = match tool {
+                AnnotationTool::CloudPlus => {
+                    Some(PendingTextEditorTarget::NewCloudPlus { id: id.clone() })
+                }
+                AnnotationTool::Callout => {
+                    Some(PendingTextEditorTarget::Callout { id: id.clone() })
+                }
+                _ => None,
+            };
+            if let Some(target) = target {
+                let _ = self.begin_pending_composite_text_editor(
+                    active.document_id,
+                    active.page_index,
+                    target,
+                    window,
+                    cx,
+                );
+            }
         }
         if outcome == Some(PointerPhaseOutcome::PlacementPending) {
             self.active_annotation_pointer = Some(ActiveAnnotationPointer {
@@ -23709,7 +23788,9 @@ fn paint_cloud_plus_annotation(
     let font_size = px(text_style.font_size_pt() as f32 * scale);
     let line_height = px(text_style.font_size_pt() as f32 * 1.15 * scale);
     let inset = px(text_style.inset_pt() as f32 * scale);
-    let line_count = annotation.content.split('\n').count().max(1) as f32;
+    let lines =
+        crate::text_fit::caption_lines(&annotation.content, text_style, annotation.text_box.width);
+    let line_count = lines.len().max(1) as f32;
     let text_height = line_height * line_count;
     let content_bounds = Bounds::new(
         point(
@@ -23735,8 +23816,8 @@ fn paint_cloud_plus_annotation(
             bounds: text_box_bounds,
         }),
         |window| {
-            for (line_index, line) in annotation.content.split('\n').enumerate() {
-                let text: SharedString = line.to_owned().into();
+            for (line_index, line) in lines.iter().enumerate() {
+                let text: SharedString = line.clone().into();
                 let run = TextRun {
                     len: text.len(),
                     font: font(text_style.font_family().to_owned()),
@@ -26292,7 +26373,12 @@ fn annotation_layer(
                             let font_size = px(text_style.font_size_pt() as f32 * scale);
                             let line_height = px(text_style.font_size_pt() as f32 * 1.15 * scale);
                             let inset = px(text_style.inset_pt() as f32 * scale);
-                            let line_count = annotation.content.split('\n').count().max(1) as f32;
+                            let lines = crate::text_fit::caption_lines(
+                                &annotation.content,
+                                text_style,
+                                annotation.text_box.width,
+                            );
+                            let line_count = lines.len().max(1) as f32;
                             let text_height = line_height * line_count;
                             let content_bounds = Bounds::new(
                                 point(
@@ -26318,9 +26404,8 @@ fn annotation_layer(
                                     bounds: text_box_bounds,
                                 }),
                                 |window| {
-                                    for (line_index, line) in annotation.content.split('\n').enumerate()
-                                    {
-                                        let text: SharedString = line.to_owned().into();
+                                    for (line_index, line) in lines.iter().enumerate() {
+                                        let text: SharedString = line.clone().into();
                                         let run = TextRun {
                                             len: text.len(),
                                             font: font(text_style.font_family().to_owned()),
@@ -26633,17 +26718,35 @@ fn annotation_layer(
                                 annotation.rotation_degrees,
                                 window.scale_factor(),
                             );
-                            // Explicit text lines may overflow the retained layout rectangle, as
-                            // in the Electron canvas. The viewer owns clipping; the rectangle
-                            // remains the alignment/editing geometry and saved PDF annotation box.
+                            // Plain text wraps at the box's width, as the in-place editor and
+                            // the saved appearance wrap it, and the box clips what lies past it
+                            // (Auto fit to text off). A turned box is not clipped by the
+                            // window's upright mask, so it shows only the lines that start
+                            // inside it.
                             let edited_inline = painted_pending_text_box
                                 .as_ref()
                                 .is_some_and(|pending| pending.existing_id.as_ref() == Some(&annotation.id));
+                            let upright = annotation.rotation_degrees.rem_euclid(360.) == 0.;
+                            let clip = upright.then_some(ContentMask {
+                                bounds: annotation_bounds,
+                            });
                             if edited_inline {
                                 // The in-place editor draws the live text.
                             } else if annotation.rich_text_runs.is_empty() {
-                                for (line_index, line) in annotation.content.split('\n').enumerate()
+                                window.with_content_mask(clip, |window| {
+                                let lines = crate::text_fit::text_box_lines(
+                                    &annotation.content,
+                                    &annotation.style,
+                                    annotation.layout_rect.width,
+                                );
+                                for (line_index, line) in lines.iter().enumerate()
                                 {
+                                    if !upright
+                                        && line_height * line_index as f32
+                                            >= content_bounds.size.height.max(line_height)
+                                    {
+                                        break;
+                                    }
                                     let text: SharedString = line.to_owned().into();
                                     let run = TextRun {
                                         len: text.len(),
@@ -26673,7 +26776,9 @@ fn annotation_layer(
                                         cx,
                                     );
                                 }
+                                });
                             } else {
+                                window.with_content_mask(clip, |window| {
                                 let rich_lines = shape_text_box_rich_lines(
                                     &annotation.rich_text_runs,
                                     &annotation.style,
@@ -26707,6 +26812,7 @@ fn annotation_layer(
                                     }
                                     line_y += line.height;
                                 }
+                                });
                             }
                             if annotation.feedback.chrome_visible()
                                 && let Some(state) = interaction_chrome::feedback_state(
@@ -30601,7 +30707,10 @@ impl Render for DocumentWorkspace {
                     inspector.sync(snapshot, window, cx);
                 });
             }
-            let content = text_box.content().to_owned();
+            // Text typed in place shows in the Text field as it is typed.
+            let content = self
+                .typed_in_place_text(&text_box.id, cx)
+                .unwrap_or_else(|| text_box.content().to_owned());
             text_box_property_inspector.update(cx, |inspector, cx| {
                 inspector.sync_content(&content, window, cx)
             });
@@ -30629,8 +30738,12 @@ impl Render for DocumentWorkspace {
                 caption_property_inspector
                     .update(cx, |inspector, cx| inspector.sync(snapshot, window, cx));
             }
+            // Text typed in place shows in the Text field as it is typed.
+            let content = self
+                .typed_in_place_text(annotation_id, cx)
+                .unwrap_or_else(|| content.clone());
             caption_property_inspector.update(cx, |inspector, cx| {
-                inspector.sync_content(content, window, cx)
+                inspector.sync_content(&content, window, cx)
             });
         } else if caption_property_inspector.read(cx).snapshot().is_some() {
             self.caption_property_inspector_open = false;

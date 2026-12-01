@@ -53667,6 +53667,67 @@ fn new_cloud_plus_with_typed_text(
         .unwrap()
 }
 
+/// A new Callout opens its caption for typing, drawn by a click and a
+/// click or by a drag: typed letters go to its text, not to the tool keys.
+#[gpui::test]
+fn a_new_callout_opens_its_caption_for_typing(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    for drag in [false, true] {
+        let before = snapshot_of(&workspace, document_id, cx).callouts.len();
+        cx.simulate_keystrokes("q");
+        let project = page_projection(cx, document_id);
+        let y = if drag { 300. } else { 520. };
+        let (from, to) = (project(120., y), project(260., y + 80.));
+        if drag {
+            press_drag_release(cx, from, to);
+        } else {
+            cx.simulate_click(from, Modifiers::default());
+            cx.simulate_mouse_move(to, None, Modifiers::default());
+            cx.simulate_click(to, Modifiers::default());
+        }
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let input = workspace
+            .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+            .unwrap_or_else(|| panic!("the new Callout opens its caption (drag {drag})"));
+        assert!(
+            cx.update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window)),
+            "the caption editor has the keyboard (drag {drag})"
+        );
+        cx.simulate_keystrokes("i n");
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let callouts = snapshot_of(&workspace, document_id, cx).callouts;
+        assert_eq!(callouts.len(), before + 1, "drag {drag}");
+        assert_eq!(callouts[before].content(), "in", "drag {drag}");
+    }
+}
+
+/// While a new Cloud+'s caption is typed in place, the properties Text
+/// field shows the typed text, not the default caption.
+#[gpui::test]
+fn the_text_field_shows_a_new_cloud_plus_caption_as_it_is_typed(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    new_cloud_plus_with_typed_text(&workspace, document_id, (120., 420.), (260., 520.), cx);
+    let typed = workspace
+        .read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx))
+        .expect("the caption is still typed");
+    assert!(typed.ends_with("new"), "{typed:?}");
+    let inspector = workspace
+        .read_with(cx, |workspace, _| workspace.caption_property_inspector())
+        .expect("the new Cloud+ has its properties");
+    let text = inspector.read_with(cx, |inspector, _| inspector.content_input());
+    assert_eq!(
+        text.read_with(cx, |input, _| input.value().to_string()),
+        typed
+    );
+    cx.simulate_keystrokes("x");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        text.read_with(cx, |input, _| input.value().to_string()),
+        format!("{typed}x")
+    );
+}
+
 /// Right after a new Cloud+ is placed, its caption editor has the keyboard.
 /// A drag on its cloud then keeps the typed text and moves the Cloud+ in
 /// the same press; a drag on its caption box edge moves the caption.
@@ -55613,7 +55674,18 @@ fn the_text_markup_tool_defaults_offer_auto_fit_and_new_markups_take_it(cx: &mut
         .unwrap();
     draw_text_box(cx, project(100., 300.), project(260., 240.));
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    cx.simulate_keystrokes("x");
+    let drawn = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_rect())
+        .unwrap();
+    // A line much wider than the drawn box: the box keeps its drawn size
+    // while it is typed and when it is committed, and the text wraps.
+    cx.simulate_input("x and a line of text much wider than the box that was drawn");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, _| workspace.pending_text_box_rect()),
+        Some(drawn),
+        "off, the drawn box does not grow while it is typed"
+    );
     cx.simulate_keystrokes("escape");
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let snapshot = workspace
@@ -55622,6 +55694,14 @@ fn the_text_markup_tool_defaults_offer_auto_fit_and_new_markups_take_it(cx: &mut
         })
         .unwrap();
     assert_eq!(snapshot.text_boxes.len(), 2);
+    assert!(
+        snapshot
+            .text_boxes
+            .iter()
+            .any(|text_box| text_box.layout_rect == drawn),
+        "off, the drawn box keeps its drawn size: {:?}",
+        snapshot.text_boxes
+    );
     assert!(
         snapshot
             .text_boxes

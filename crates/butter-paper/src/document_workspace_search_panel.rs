@@ -1811,14 +1811,15 @@ impl DocumentWorkspace {
         }));
         let sort_owner = cx.entity().downgrade();
         let current_sort = panel.sort;
-        let sort = crate::accessible_button::accessible_icon_button(
+        let sort = crate::accessible_button::accessible_described_icon_button(
             Button::new(DOCUMENT_SEARCH_SORT_ID)
                 .debug_selector(|| DOCUMENT_SEARCH_SORT_ID.into())
                 .accessibility_id(DOCUMENT_SEARCH_SORT_ID)
                 .ghost()
                 .icon(IconName::SortAscending)
-                .tooltip(format!("Sort: {}", sort_label(current_sort))),
+                .tooltip_with_description("Sort", sort_label(current_sort), None),
             "Sort",
+            sort_label(current_sort),
         )
         .dropdown_menu(move |mut menu, _, _| {
             for (sort, label) in SORTS {

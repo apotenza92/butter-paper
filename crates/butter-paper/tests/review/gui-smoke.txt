@@ -236,6 +236,16 @@ shot text-click-out
 page-click 0 1 480 740
 wait 600
 expect-box 0 armed
+# Select All ends a box that a click armed; Escape then clears the page
+# text it selected, and the next click arms a box again.
+key 0 secondary-a
+wait 600
+expect-box 0 none
+key 0 escape
+wait 600
+page-click 0 1 480 740
+wait 600
+expect-box 0 armed
 key 0 escape
 wait 600
 expect-box 0 none

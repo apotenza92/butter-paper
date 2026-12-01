@@ -4614,6 +4614,120 @@ mod tests {
         }
     }
 
+    /// A Text Box and a Callout with Auto fit to text off keep their size:
+    /// saved, reopened and drawn by PDFium, their text wraps at the box's
+    /// width and nothing shows past the box.
+    #[test]
+    #[ignore = "requires the pinned real PDFium library through BP_PDFIUM_LIBRARY"]
+    fn text_past_a_box_with_auto_fit_off_wraps_and_clips_after_save_and_reopen() {
+        use butter_paper::annotation_model::{
+            CalloutAnnotation, CalloutAppearance, MarkupId, PdfPoint, PdfRect,
+            StraightLineAppearance, StrokeStyle, TextBoxAnnotation, TextBoxStyle,
+        };
+        use butter_paper::pdf_engine::PdfPersistenceSession;
+        use butter_paper::pdf_file_authority::SaveAsTargetAuthority;
+        use butter_paper::text_fit::{FitsText as _, TextFit};
+
+        let library = env::var_os("BP_PDFIUM_LIBRARY").expect("BP_PDFIUM_LIBRARY");
+        let root = env::temp_dir().join(format!("bp-auto-fit-off-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let source = root.join("source.pdf");
+        let saved = root.join("saved.pdf");
+        std::fs::write(&source, retained_pixel_fixture(0, false, false)).unwrap();
+        let long = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+        let red = TextBoxStyle::new("Helvetica", 10., "#ff0000", 1.).unwrap();
+        let text_box_rect = PdfRect::new(20., 100., 60., 30.).unwrap();
+        let caption_rect = PdfRect::new(60., 20., 60., 44.).unwrap();
+        let mut session = PdfPersistenceSession::open(&source).unwrap();
+        session
+            .add_text_box(
+                TextBoxAnnotation::new(
+                    MarkupId::new("auto-fit-off-text-box").unwrap(),
+                    0,
+                    text_box_rect,
+                    long,
+                    red.clone(),
+                )
+                .unwrap()
+                .with_text_fit(TextFit::OFF),
+            )
+            .unwrap();
+        session
+            .add_callout(
+                CalloutAnnotation::new(
+                    MarkupId::new("auto-fit-off-callout").unwrap(),
+                    0,
+                    vec![
+                        PdfPoint::new(10., 10.).unwrap(),
+                        PdfPoint::new(60., 42.).unwrap(),
+                    ],
+                    caption_rect,
+                    long,
+                    CalloutAppearance::new(
+                        StraightLineAppearance::new("#0000ff", 1., 1., StrokeStyle::Solid).unwrap(),
+                        red,
+                    )
+                    .unwrap(),
+                )
+                .unwrap()
+                .with_text_fit(TextFit::OFF),
+            )
+            .unwrap();
+        let authority = SaveAsTargetAuthority::bind(saved.clone(), &source).unwrap();
+        session
+            .prepare_save_authorized(&authority)
+            .unwrap()
+            .publish()
+            .unwrap();
+
+        let reopened = PdfPersistenceSession::open(&saved).unwrap();
+        let text_box = &reopened.text_boxes()[0];
+        assert_eq!(text_box.content(), long);
+        assert!(text_box.layout_rect.same_pdf_geometry_as(text_box_rect));
+        assert!(!text_box.text_fit().on());
+        let callout = &reopened.callouts()[0];
+        assert_eq!(callout.content(), long);
+        assert!(callout.text_box.same_pdf_geometry_as(caption_rect));
+        assert!(!callout.text_fit().on());
+
+        let (_guard, mut backend) = test_backend(Path::new(&library));
+        let file = File::open(&saved).unwrap();
+        let (mut document, _) = backend.open(source_handle(&file), None).unwrap();
+        let request = retained_test_request(AnnotationRenderMode::All, 160);
+        let mut pixels = vec![0; request.surface.byte_len as usize];
+        backend
+            .render_crop(
+                &mut document,
+                &request,
+                &mut pixels,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        backend.close(document);
+        std::fs::remove_dir_all(&root).unwrap();
+        // The page is 160 pt square, drawn 1 px to the point from its top.
+        let red_in = |columns: std::ops::Range<usize>, rows: std::ops::Range<usize>| {
+            rows.flat_map(|row| columns.clone().map(move |column| (row, column)))
+                .filter(|(row, column)| {
+                    let pixel = &pixels[(row * 160 + column) * 4..][..4];
+                    pixel[2] > 200 && pixel[1] < 80 && pixel[0] < 80
+                })
+                .count()
+        };
+        // Text Box: page rows 30 to 60 and columns 20 to 80.
+        assert!(red_in(20..80, 30..42) > 20, "no first line");
+        assert!(red_in(20..80, 43..58) > 20, "the text does not wrap");
+        assert_eq!(red_in(81..160, 25..65), 0, "text shows right of the box");
+        assert_eq!(red_in(0..160, 61..90), 0, "text shows below the box");
+        // Callout: page rows 96 to 140 and columns 60 to 120.
+        assert!(red_in(60..120, 96..140) > 40, "no callout text");
+        assert_eq!(
+            red_in(121..160, 90..150),
+            0,
+            "callout text shows right of its box"
+        );
+    }
+
     #[test]
     #[ignore = "set BP_PDFIUM_LIBRARY and BP_PDFIUM_PUBLIC_TEST_PDF to opt in"]
     fn renders_public_pdf_with_pinned_development_library() {
