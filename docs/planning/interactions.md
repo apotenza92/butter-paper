@@ -1786,7 +1786,7 @@ with it.
   Tab stop and does nothing). Right, flush with the edge: the page navigator,
   zoom, Fit, the page views, Split View and the signatures button. The Page
   item has no outer frame: only its page field has an input box, and "/ 12"
-  is plain text. There are no toolbar labels (removed in 0.6.10).
+  is plain text. There are no toolbar labels (removed in 0.7.0).
 - Undo and Redo, at the toolbar's left, do what the Edit menu's Undo and
   Redo do, and are enabled as they are. In the Compact and Narrowest
   toolbars Redo is hidden: Shift+click on Undo redoes, and only there does Undo's tooltip

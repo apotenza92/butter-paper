@@ -4,6 +4,8 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.7.0]
+
 ### Toolbar
 
 - Removed toolbar labels and View ▸ Show Toolbar Labels. The toolbar is 48

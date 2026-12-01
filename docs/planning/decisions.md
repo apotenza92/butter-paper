@@ -368,7 +368,7 @@ changes it; history is in git.
   its own frame. The signatures button is always the shield alone, coloured
   by the verdict; its tooltip says the verdict, and a click lists the
   signatures.
-- No toolbar labels: removed in 0.6.10 as visually noisy; tooltips name each
+- No toolbar labels: removed in 0.7.0 as visually noisy; tooltips name each
   item. (0.6.9 had a label under each control and View ▸ Show Toolbar
   Labels. The toolbar is 48 points high again, and the stored
   `toolbar_labels` value is ignored.) While the toolbar is in its widest
