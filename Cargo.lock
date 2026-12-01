@@ -2848,7 +2848,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.5.2"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=a08faaab5824902045a2c4345d75bf92c269eb46#a08faaab5824902045a2c4345d75bf92c269eb46"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=728081fe40d406635ef11410baa2f682aa9cdbc2#728081fe40d406635ef11410baa2f682aa9cdbc2"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2880,7 +2880,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.5.2"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=a08faaab5824902045a2c4345d75bf92c269eb46#a08faaab5824902045a2c4345d75bf92c269eb46"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=728081fe40d406635ef11410baa2f682aa9cdbc2#728081fe40d406635ef11410baa2f682aa9cdbc2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2925,7 +2925,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-assets"
 version = "0.5.1"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=a08faaab5824902045a2c4345d75bf92c269eb46#a08faaab5824902045a2c4345d75bf92c269eb46"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=728081fe40d406635ef11410baa2f682aa9cdbc2#728081fe40d406635ef11410baa2f682aa9cdbc2"
 dependencies = [
  "anyhow",
  "gpui",
@@ -2939,7 +2939,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.5.1"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=a08faaab5824902045a2c4345d75bf92c269eb46#a08faaab5824902045a2c4345d75bf92c269eb46"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=728081fe40d406635ef11410baa2f682aa9cdbc2#728081fe40d406635ef11410baa2f682aa9cdbc2"
 dependencies = [
  "proc-macro2",
  "quote",

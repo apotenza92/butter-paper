@@ -350,8 +350,11 @@ impl DocumentWorkspace {
         ) else {
             return false;
         };
-        let offset = text_offset_at(&hit, point, window.text_system());
-        let word = word_range(&hit.content, offset);
+        let (offset, line) = text_position_at(&hit, point, window.text_system());
+        let word = word_range(
+            &hit.content,
+            last_word_offset_past_line_end(&hit.content, line, offset),
+        );
         if !self.begin_pending_composite_text_editor(
             interaction.document_id,
             interaction.page_index,
@@ -915,6 +918,31 @@ fn expanded_quad(corners: [PdfPoint; 4], margin: f64) -> [PdfPoint; 4] {
     })
 }
 
+/// The offset of the last character that is not a space in the shown
+/// `line`, when only spaces follow `offset` in it: a press past a line's
+/// end, over the space a soft wrap leaves or out to the box's edge, takes
+/// the line's last word, as in the text fields of macOS and Windows.
+/// Otherwise `offset`, so a press on the space between two words stays on
+/// that space.
+fn last_word_offset_past_line_end(
+    content: &str,
+    line: std::ops::Range<usize>,
+    offset: usize,
+) -> usize {
+    let end = line.end.min(content.len());
+    if offset < line.start || offset > end || !content.is_char_boundary(offset) {
+        return offset;
+    }
+    if !content[offset..end].trim_start().is_empty() {
+        return offset;
+    }
+    content[line.start..offset]
+        .char_indices()
+        .rev()
+        .find(|(_, character)| !character.is_whitespace())
+        .map_or(offset, |(index, _)| line.start + index)
+}
+
 /// The byte offset in the text nearest `point`, laid out as the markup
 /// shows it: its lines wrapped and placed in its box as the committed markup
 /// draws them, aligned. A point above or below the lines takes the nearest
@@ -924,13 +952,22 @@ fn text_offset_at(
     point: PdfPoint,
     text_system: &gpui::WindowTextSystem,
 ) -> usize {
+    text_position_at(hit, point, text_system).0
+}
+
+/// [`text_offset_at`], with the byte range of the shown line it lies on.
+fn text_position_at(
+    hit: &MarkupTextHit,
+    point: PdfPoint,
+    text_system: &gpui::WindowTextSystem,
+) -> (usize, std::ops::Range<usize>) {
     let [top_left, top_right, _, bottom_left] = hit.corners;
     let across = (top_right.x - top_left.x, top_right.y - top_left.y);
     let down = (bottom_left.x - top_left.x, bottom_left.y - top_left.y);
     let width = across.0.hypot(across.1);
     let height = down.0.hypot(down.1);
     if width <= f64::EPSILON || height <= f64::EPSILON {
-        return 0;
+        return (0, 0..0);
     }
     let relative = (point.x - top_left.x, point.y - top_left.y);
     let x = (relative.0 * across.0 + relative.1 * across.1) / width;
@@ -939,7 +976,7 @@ fn text_offset_at(
     let inset = style.inset_pt();
     let (lines, first_top, line_height) = hit.lines(&hit.content);
     let Some(last) = lines.len().checked_sub(1) else {
-        return 0;
+        return (0, 0..0);
     };
     let line_index = (((y - first_top) / line_height.max(f64::EPSILON))
         .floor()
@@ -950,15 +987,19 @@ fn text_offset_at(
     let room = (width - inset * 2.).max(0.);
     let start = aligned_line_start(style, room, f64::from(f32::from(shaped.width())));
     let within = (x - inset - start).max(0.);
-    range.start
+    let offset = range.start
         + shaped
             .closest_index_for_x(px(within as f32))
-            .min(range.len())
+            .min(range.len());
+    (offset, range)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{expanded_quad, point_in_quad, rotated_rect_corners, word_range};
+    use super::{
+        expanded_quad, last_word_offset_past_line_end, point_in_quad, rotated_rect_corners,
+        word_range,
+    };
     use crate::annotation_model::{PdfPoint, PdfRect};
 
     #[test]
@@ -974,6 +1015,27 @@ mod tests {
         assert_eq!(word_range(text, 17), 13..17);
         assert_eq!(word_range("", 0), 0..0);
         assert_eq!(word_range("façade", 3), 0.."façade".len());
+    }
+
+    #[test]
+    fn a_press_past_a_line_end_takes_the_line_last_word() {
+        // Shown lines "will place" (the wrap space after it left out) and
+        // "the  ", a hard line with trailing spaces.
+        let text = "will place the  \nend";
+        let word = |line: std::ops::Range<usize>, offset| {
+            word_range(text, last_word_offset_past_line_end(text, line, offset))
+        };
+        // Past "place": its end, or on the wrap space.
+        assert_eq!(word(0..10, 10), 5..10);
+        assert_eq!(word(0..11, 10), 5..10);
+        // On a hard line's trailing spaces.
+        assert_eq!(word(11..16, 15), 11..14);
+        // On the space between two words, which stays the space.
+        assert_eq!(word(0..10, 4), 4..5);
+        // In a word.
+        assert_eq!(word(0..10, 2), 0..4);
+        // A line of spaces only.
+        assert_eq!(last_word_offset_past_line_end("  ", 0..2, 1), 1);
     }
 
     #[test]

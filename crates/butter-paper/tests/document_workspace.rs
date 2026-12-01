@@ -53666,6 +53666,109 @@ fn a_double_click_anywhere_in_a_caption_box_edits_the_word_under_it(cx: &mut Tes
     }
 }
 
+/// In a narrow Callout or Cloud+ caption that is not selected, a
+/// double-click right of a soft-wrapped line's last word, out to near the
+/// box's right edge, edits the caption with that word selected. Before, it
+/// selected the space that the wrap leaves, with the caret at the start of
+/// the next line.
+#[gpui::test]
+fn a_double_click_right_of_a_wrapped_caption_line_selects_its_last_word(cx: &mut TestAppContext) {
+    use butter_paper::text_fit::{TextLayoutKind, line_height_pt};
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let words = "The contractor will place the formwork before the concrete pour and the \
+                 engineer inspects reinforcement daily without exception";
+    for tool in ["q", "k"] {
+        let id = place_caption_markup(&workspace, document_id, cx, tool);
+        let caption = |cx: &mut gpui::VisualTestContext| {
+            let snapshot = workspace
+                .read_with(cx, |workspace, cx| {
+                    workspace.annotation_snapshot(document_id, cx)
+                })
+                .unwrap();
+            if tool == "q" {
+                let callout = snapshot.callouts.into_iter().find(|c| c.id == id).unwrap();
+                (callout.text_box, callout.appearance.text().clone())
+            } else {
+                let cloud = snapshot
+                    .cloud_pluses
+                    .into_iter()
+                    .find(|c| c.id == id)
+                    .unwrap();
+                (cloud.text_box, cloud.appearance.text().clone())
+            }
+        };
+        // Short lines make the box narrow and tall; with Auto fit to text
+        // off it keeps that size, and the sentence then wraps at its words.
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_markup_content(
+                    document_id,
+                    &id,
+                    "contractor\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14".to_owned(),
+                    cx,
+                )
+            })
+            .unwrap();
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_selected_auto_fit(document_id, false, cx)
+            })
+            .unwrap();
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_markup_content(document_id, &id, words.to_owned(), cx)
+            })
+            .unwrap();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let (text_box, style) = caption(cx);
+        let (lines, first_top) = TextLayoutKind::Caption.shown_line_ranges(words, &style, text_box);
+        let line_height = line_height_pt(&style);
+        let top = text_box.y + text_box.height;
+        let line_y = |index: usize| top - first_top - line_height * (index as f64 + 0.5);
+        // Near the box's right edge, clear of the text area's last letters.
+        let right = text_box.x + text_box.width - 2.;
+        // The caption is not selected: the double-click's first click selects
+        // it and its second edits the text.
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mut checked = 0;
+        for (index, line) in lines.iter().enumerate() {
+            let text = &words[line.clone()];
+            // Lines that end with a soft wrap at a space, away from the side
+            // handles at the box's middle.
+            let middle = (text_box.y + text_box.height * 0.5 - line_y(index)).abs();
+            if !words[line.end..].starts_with(' ') || middle < line_height * 1.5 || index == 0 {
+                continue;
+            }
+            let last_word = line.start + text.rfind(' ').map_or(0, |space| space + 1)..line.end;
+            let project = page_projection(cx, document_id);
+            double_click_at(cx, project(right as f32, line_y(index) as f32));
+            let input = workspace
+                .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+                .unwrap_or_else(|| panic!("{tool} {text:?}: a double-click edits the caption"));
+            assert_eq!(
+                input.read_with(cx, |input, _| input.selected_range()),
+                last_word,
+                "{tool} {text:?}: the line's last word is selected"
+            );
+            checked += 1;
+            // Closed and not selected, as before the next double-click.
+            cx.simulate_keystrokes("escape");
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.simulate_keystrokes("escape");
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        assert!(checked >= 3, "{tool}: the caption wraps: {lines:?}");
+        workspace.update(cx, |workspace, cx| {
+            assert!(workspace.select_annotation(document_id, &id, cx));
+            workspace
+                .delete_selected_annotation(document_id, cx)
+                .unwrap();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
 /// A double-click on a Cloud+'s text edits that text on the page, with the
 /// word under the pointer selected, as in a Text Box or Callout. A
 /// double-click on its cloud opens its properties, as on other markups.

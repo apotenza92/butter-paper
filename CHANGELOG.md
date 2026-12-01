@@ -154,7 +154,10 @@ All notable Butter Paper changes are recorded here.
 - In the text editor, a double-click past the end of a line selects the
   last word of that line. Before, it selected the space at the line's end
   or the line break. A double-click on the space between two words still
-  selects that space, as in the text fields of macOS and Windows.
+  selects that space, as in the text fields of macOS and Windows. This is
+  also true for a double-click that opens a Callout's or Cloud+'s caption
+  right of a wrapped line. Before, it selected the space where the line
+  wraps, and the caret went to the start of the next line.
 - A selected Text Box, Callout or Cloud+ caption box, Image, Snapshot,
   Ellipse, Pen or Highlight stroke box and rectangular Cloud shows a thin
   frame through its resize handles, in the colour of the handles, turned
