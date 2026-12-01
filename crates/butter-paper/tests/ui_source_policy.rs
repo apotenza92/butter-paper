@@ -589,6 +589,34 @@ fn all_sources() -> Vec<(String, String)> {
     files
 }
 
+/// Every tooltip is shown by the window's tooltip overlay, as a stock
+/// button's is (`managed_tooltip` on an element, a button's own tooltip
+/// calls), never by GPUI's own element tooltip. The overlay hides a tooltip
+/// when the pointer leaves the window, and holds one that a new layout
+/// puts under a still pointer, after a resize or a window snap, until the
+/// pointer moves; GPUI's own tooltip shows it.
+#[test]
+fn every_tooltip_goes_through_the_tooltip_overlay() {
+    let gpui_tooltip = Regex::new(
+        r"(?s)(?:\.tooltip\(\s*(?:move\s*)?\||interactivity\(\)\s*\.tooltip\(|hoverable_tooltip\()",
+    )
+    .unwrap();
+    let faults = all_sources()
+        .into_iter()
+        .flat_map(|(file, text)| {
+            gpui_tooltip
+                .find_iter(&text)
+                .map(|found| format!("{file}: {}", found.as_str()))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        faults.is_empty(),
+        "GPUI's own element tooltip (use managed_tooltip):\n{}",
+        faults.join("\n")
+    );
+}
+
 /// A tooltip is a name with no period; an extra action goes on a second
 /// line in secondary text (ui-policy.md). This checks the literal text
 /// given to the tooltip calls and the second lines kept in `*_HINT`

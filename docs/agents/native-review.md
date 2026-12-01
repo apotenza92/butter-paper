@@ -122,7 +122,8 @@ coordinates, so they survive layout changes and window margins:
   SELECTOR`, `expect-tool W TOOL` and `expect-tabs W N` (window W holds N
   documents) check state. `expect-find W COUNT` checks that the find bar is
   open and its finished search reads COUNT (`1 of 3`, `No results`);
-  `log-find W` logs what the bar shows. `page-view W
+  `log-find W` logs what the bar shows. `log-editor W` logs the text of
+  the in-place markup text editor and the text selected in it. `page-view W
   single|continuous|two-continuous|two` sets the page view where the
   toolbar's buttons are not drawn (a narrow window). `dispatch W ACTION`
   sends a menu command, among them `two-pages-continuous`, `two-pages`,

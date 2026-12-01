@@ -2370,6 +2370,14 @@ fn shift_click_on_undo_redoes_in_the_narrowest_form(cx: &mut TestAppContext) {
         );
         cx.run_until_parked();
     };
+    let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
+    lay_out_at(cx, &entities, narrowest);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Narrowest);
+    // No history, as in a document just opened: Undo is disabled, and
+    // neither a click nor a Shift+click sends anything.
+    click_target(cx, VIEWER_UNDO_ID);
+    shift_click(cx, VIEWER_UNDO_ID);
+    assert!(sent.borrow().is_empty(), "{:?}", sent.borrow());
     // Redo alone available: Undo stays enabled for its Shift+click.
     entities.toolbar.update(cx, |toolbar, cx| {
         toolbar.set_history(
@@ -2380,9 +2388,7 @@ fn shift_click_on_undo_redoes_in_the_narrowest_form(cx: &mut TestAppContext) {
             cx,
         );
     });
-    let narrowest = 16. * viewer_toolbar_rems(ViewerToolbarFit::Narrowest, false, 4);
-    lay_out_at(cx, &entities, narrowest);
-    assert_eq!(form_shown(cx), ViewerToolbarFit::Narrowest);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(cx.debug_bounds(VIEWER_REDO_ID).is_none(), "Redo is hidden");
     shift_click(cx, VIEWER_UNDO_ID);
     assert_eq!(*sent.borrow(), ["redo"]);

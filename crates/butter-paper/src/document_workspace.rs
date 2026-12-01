@@ -120,6 +120,7 @@ pub use forms::{
     DOCUMENT_SIGNED_FORM_FILL_CANCEL_ID, DOCUMENT_SIGNED_FORM_FILL_CONFIRM_ID,
 };
 use forms::{FormChoiceMenu, FormFieldEditor, FormOverlay, FormWidgetRef};
+use gpui_component::tooltip::ManagedTooltipExt as _;
 use page_text::{PageTextDocumentState, PageTextEditing, PageTextHover, PageTextOverlay};
 pub use signature_checks::{DOCUMENT_SIGNATURES_DIALOG_ID, DOCUMENT_SIGNATURES_LIST_ID};
 use thumbnail_sidebar::{ThumbnailRowsShown, ThumbnailSidebarInputs};
@@ -10117,6 +10118,9 @@ impl DocumentWorkspace {
         // size: its text wraps at its width, as the box shows it after.
         let keeps_size = !quick && !self.text_box_tool_auto_fit(document_id, cx);
         let input = cx.new(|cx| TextareaState::new(window, cx).rows(3).soft_wrap(keeps_size));
+        // Its lines lie at the markup's own line height, as the committed
+        // text does, not rounded to a whole pixel.
+        input.update(cx, |input, cx| input.set_exact_line_height(true, cx));
         self.text_box_commit_error = None;
         let input_subscription = cx.subscribe_in(
             &input,
@@ -10293,7 +10297,12 @@ impl DocumentWorkspace {
         });
         let submit_on_enter = !matches!(&target, PendingTextEditorTarget::ExistingTextBox { .. });
         input.update(cx, |input, cx| {
-            input.set_submit_on_enter(submit_on_enter, cx)
+            input.set_submit_on_enter(submit_on_enter, cx);
+            // Its lines lie at the markup's own line height, as the
+            // committed text does, not rounded to a whole pixel: a rounded
+            // height puts each line a fraction of a pixel lower, and the
+            // last line of a tall caption out of its box.
+            input.set_exact_line_height(true, cx);
         });
         self.text_box_commit_error = None;
         let input_subscription = cx.subscribe_in(
@@ -23792,19 +23801,21 @@ fn paint_callout_box_border(
     }
 }
 
-/// Where the in-place editor for a Callout or Cloud+ caption sits: its box
-/// refitted to the text being typed, trimmed to the centred text block so the
-/// editor's top-inset text lines up with the committed caption.
-/// The caption box drawn around an in-place caption editor: it follows the
-/// box being refitted to the typed text and never shrinks below `committed`'s
-/// height until the text is committed.
-fn live_caption_box(pending: &PendingTextBoxPresentation, committed: PdfRect) -> PdfRect {
-    let inset = pending.style.inset_pt();
-    let height = committed.height.max(pending.rect.height - inset * 2. + 12.);
+/// The caption box drawn around an in-place caption editor at `editor` (the
+/// centred text block, see [`caption_editor_rect`]), for the caption box
+/// `committed`. A box that keeps its size (`wraps`, Auto fit to text off)
+/// stays at its bounds. Otherwise it follows the box being refitted to the
+/// typed text and never shrinks below `committed`'s height until the text
+/// is committed.
+fn live_caption_box(editor: PdfRect, inset_pt: f64, wraps: bool, committed: PdfRect) -> PdfRect {
+    if wraps {
+        return committed;
+    }
+    let height = committed.height.max(editor.height - inset_pt * 2. + 12.);
     PdfRect {
-        x: pending.rect.x,
-        y: pending.rect.y + (pending.rect.height - height) * 0.5,
-        width: pending.rect.width,
+        x: editor.x,
+        y: editor.y + (editor.height - height) * 0.5,
+        width: editor.width,
         height,
     }
 }
@@ -26518,7 +26529,12 @@ fn annotation_layer(
                                 .filter(|pending| pending.existing_id.as_ref() == Some(&annotation.id))
                             {
                                 // The in-place editor draws the live text.
-                                annotation.text_box = live_caption_box(pending, annotation.text_box);
+                                annotation.text_box = live_caption_box(
+                                    pending.rect,
+                                    pending.style.inset_pt(),
+                                    pending.wraps,
+                                    annotation.text_box,
+                                );
                                 annotation.content.clear();
                             }
                             paint_cloud_plus_annotation(
@@ -26541,7 +26557,12 @@ fn annotation_layer(
                                 .filter(|pending| pending.existing_id.as_ref() == Some(&annotation.id))
                             {
                                 // The in-place editor draws the live text.
-                                annotation.text_box = live_caption_box(pending, annotation.text_box);
+                                annotation.text_box = live_caption_box(
+                                    pending.rect,
+                                    pending.style.inset_pt(),
+                                    pending.wraps,
+                                    annotation.text_box,
+                                );
                                 annotation.content.clear();
                             }
                             let annotation_candidate = marquee_candidate_ids.contains(&annotation.id);
@@ -29678,7 +29699,7 @@ fn session_tab_overlay_label(
             .rounded_full()
             .bg(disc)
             .text_color(mark)
-            .tooltip(|window, cx| {
+            .managed_tooltip(|window, cx| {
                 gpui_component::tooltip::Tooltip::new("Unsaved changes").build(window, cx)
             })
             .child(
@@ -29728,7 +29749,7 @@ fn session_tab_overlay_label(
                         .text_ellipsis()
                         .debug_selector(move || format!("{group}-visible-label"))
                         // The whole name, which a narrow tab cuts short.
-                        .tooltip(move |window, cx| {
+                        .managed_tooltip(move |window, cx| {
                             let title = title.clone();
                             gpui_component::tooltip::Tooltip::element(move |window, _| {
                                 gpui::div()
@@ -32173,6 +32194,45 @@ mod tests {
         split_text_box_rich_lines, text_box_rich_line_x, tooltip_tool,
         validate_existing_text_editor_authority,
     };
+
+    /// The frame around a caption being edited stays at the caption box's
+    /// bounds when the box keeps its size (Auto fit to text off), however
+    /// little room its lines leave; with Auto fit to text on, it follows the
+    /// box fitted to the typed text.
+    #[test]
+    fn a_caption_frame_keeps_its_bounds_while_its_text_is_edited() {
+        use crate::annotation_model::{PdfRect, TextBoxStyle};
+        let style = TextBoxStyle::new("Arimo", 12., "#ff0000", 1.).unwrap();
+        let content = (1..=14).map(|line| format!("w{line}")).collect::<Vec<_>>();
+        let content = content.join("\n");
+        let text_height = 14. * style.font_size_pt() * 1.15;
+        // All 14 lines fit, with less than the 12 pt a fitted box adds.
+        let committed = PdfRect {
+            x: 100.,
+            y: 200.,
+            width: 50.,
+            height: text_height + 5.,
+        };
+        let editor = super::caption_editor_rect(committed, &style, &content, true);
+        assert!(editor.height <= committed.height);
+        assert_eq!(
+            super::live_caption_box(editor, style.inset_pt(), true, committed),
+            committed,
+            "Auto fit to text off: the frame stays at the box's bounds"
+        );
+        // Auto fit to text on: the frame is the box fitted to the text.
+        let fitted = PdfRect {
+            height: text_height + 12.,
+            ..committed
+        };
+        let editor = super::caption_editor_rect(fitted, &style, &content, false);
+        let live = super::live_caption_box(editor, style.inset_pt(), false, committed);
+        assert!((live.height - fitted.height).abs() < 1e-9, "{live:?}");
+        assert!(
+            (live.y + live.height / 2. - (fitted.y + fitted.height / 2.)).abs() < 1e-9,
+            "{live:?}"
+        );
+    }
 
     #[test]
     fn rich_text_lines_preserve_run_styles_across_newlines_and_boundaries() {

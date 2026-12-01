@@ -517,9 +517,14 @@ tooltip expands the instructions when the window truncates them.
     does. It breaks its lines at the same places as the committed markup:
     the same width, insets, font metrics in points and word rule (a word
     wider than the line breaks between its characters), at every zoom and
-    whatever font the screen draws. Its text area is as many whole lines
-    tall as the box shows, one inset below the box's top, and it scrolls by
-    whole lines, so no part of a line shows. Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on macOS) move its
+    whatever font the screen draws. Its lines lie at the markup's own line
+    height (1.15 times the font size, not rounded to a whole pixel), so
+    each line is where the committed line is. Its text area is as many
+    whole lines tall as the box shows, one inset below the box's top, and
+    it scrolls by whole lines, so no part of a line shows. A box that holds
+    all its lines shows all of them in the editor, and Ctrl+Home and
+    Ctrl+End do not scroll it. The frame of a Callout's or Cloud+'s caption
+    stays at the box's bounds while it is edited. Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on macOS) move its
     caret to the start and end of the text; with Shift they extend the
     selection.
   - The tool defaults of the Text Box, Callout and Cloud+ tools have the
@@ -539,7 +544,9 @@ tooltip expands the instructions when the window truncates them.
   editor is open, typed letters go into it and run no tool shortcut.
   Double-clicking elsewhere on a markup opens its properties. While
   text is being edited, a double-click in it selects a word, as in any text
-  field.
+  field. A double-click past the end of a line selects the last word of that
+  line; a double-click on the space between two words selects that space,
+  as in the text fields of macOS and Windows.
 - Every markup with text (Text Box, Callout, Cloud+, Dimension) shows it in
   a Text field in its properties, kept in step with the page. The field
   commits when it is left or on Cmd/Ctrl+Enter, as one undoable change. A

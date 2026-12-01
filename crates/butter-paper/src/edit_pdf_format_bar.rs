@@ -12,13 +12,13 @@
 //! The bar shows every control in every state. With no text being edited
 //! the controls are disabled; no control appears or goes away.
 
+use gpui_component::tooltip::ManagedTooltipExt as _;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
-    prelude::FluentBuilder as _, rems,
+    IntoElement, KeyBinding, ParentElement as _, Pixels, Render, SharedString, Styled as _,
+    Subscription, Window, actions, div, prelude::FluentBuilder as _, rems,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, ElementExt as _, Icon, Selectable as _, Sizable as _,
@@ -578,7 +578,7 @@ impl Render for EditPdfFormatBar {
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .tooltip(move |window, cx| Tooltip::new(text).build(window, cx))
+                .managed_tooltip(move |window, cx| Tooltip::new(text).build(window, cx))
         };
         let font_size = div()
             .id(EDIT_PDF_FORMAT_SIZE_SLOT_ID)

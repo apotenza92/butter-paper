@@ -48,6 +48,16 @@ All notable Butter Paper changes are recorded here.
 - On Windows, a tooltip hides when the pointer leaves the window in one
   move. Before, it stayed, because Windows reports this only as the window
   no longer being under the pointer (gpui-kit 805d428).
+- After the window changes size, the page number's tooltip, and every
+  other tooltip on an item that is not a button, waits for the pointer to
+  move too. Before, the page number's tooltip opened about 2 seconds after
+  Win+Left with the pointer still.
+- On Windows, a button loses its hover background when the pointer leaves
+  the window in one move. Before, Split View, for example, stayed grey
+  until the pointer came back (gpui-kit a08faaa).
+- In the compact toolbar, Undo is disabled when there is nothing to undo
+  or redo, for example in a document just opened. Before, it looked
+  enabled and a click did nothing.
 
 ### Views
 
@@ -133,6 +143,18 @@ All notable Butter Paper changes are recorded here.
   word when the pointer is above or below the text. Before, only a band at
   the middle of the box opened the editor, and it always selected the
   first word. Letters typed in the editor never run tool shortcuts.
+- The text editor on the page puts each line where the box shows it after
+  you finish: its line height is the markup's own, not rounded to a whole
+  pixel. Before, each line was about 0.25 px too low, so in a tall Callout
+  or Cloud+ caption that holds all its lines the last line was cut in half
+  and Ctrl+End scrolled a few pixels.
+- The frame of a Callout's or Cloud+'s caption with Auto fit to text off
+  stays at the box's bounds while its text is edited. Before, it grew about
+  3 px at the top and the bottom.
+- In the text editor, a double-click past the end of a line selects the
+  last word of that line. Before, it selected the space at the line's end
+  or the line break. A double-click on the space between two words still
+  selects that space, as in the text fields of macOS and Windows.
 - A selected Text Box, Callout or Cloud+ caption box, Image, Snapshot,
   Ellipse, Pen or Highlight stroke box and rectangular Cloud shows a thin
   frame through its resize handles, in the colour of the handles, turned

@@ -4,8 +4,8 @@
 use super::tabs::session_tab_track;
 use super::*;
 
-fn recent_document_path_tooltip(mut button: Button, path: String) -> Button {
-    button.interactivity().tooltip(move |window, cx| {
+fn recent_document_path_tooltip(button: Button, path: String) -> Button {
+    button.tooltip_builder(path.clone(), move |window, cx| {
         let path = path.clone();
         gpui_component::tooltip::Tooltip::element(move |window, _| {
             gpui::div()
@@ -15,8 +15,7 @@ fn recent_document_path_tooltip(mut button: Button, path: String) -> Button {
                 .child(path.clone())
         })
         .build(window, cx)
-    });
-    button
+    })
 }
 
 impl DocumentWorkspace {

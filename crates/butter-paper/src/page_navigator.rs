@@ -9,9 +9,9 @@
 use gpui::{
     AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, rems,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, rems,
 };
+use gpui_component::tooltip::ManagedTooltipExt as _;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -516,7 +516,7 @@ impl Render for PageNavigator {
             // selected, before the input can place a caret.
             .when(!editing && !unavailable, |group| {
                 group
-                    .tooltip(move |window, cx| {
+                    .managed_tooltip(move |window, cx| {
                         gpui_component::tooltip::Tooltip::new(tooltip.clone())
                             .description(PAGE_FIELD_HINT)
                             .build(window, cx)

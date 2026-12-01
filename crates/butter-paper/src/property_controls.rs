@@ -9,6 +9,7 @@ use gpui::{
     IntoElement, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rems,
 };
+use gpui_component::tooltip::ManagedTooltipExt as _;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, Size,
     StyledExt as _,
@@ -623,7 +624,7 @@ impl RenderOnce for PropertyColor {
                 .when(self.disabled, |label| {
                     label.text_color(cx.theme().muted_foreground)
                 })
-                .tooltip(move |window, cx| {
+                .managed_tooltip(move |window, cx| {
                     gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
                 })
                 .child(hex)

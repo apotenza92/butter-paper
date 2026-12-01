@@ -6287,6 +6287,30 @@ mod review_driver {
                         });
                         pause(cx, 2000).await;
                     }
+                    "log-editor" => {
+                        // log-editor W: the in-place markup text editor's text
+                        // and the text selected in it.
+                        let window = number(1) as usize;
+                        cx.update(|cx| {
+                            let input = document_window_entries(cx)
+                                .get(window)
+                                .and_then(|entry| entry.workspace.upgrade())
+                                .and_then(|workspace| workspace.read(cx).pending_text_box_input());
+                            match input {
+                                Some(input) => {
+                                    let input = input.read(cx);
+                                    writeln!(
+                                        log,
+                                        "editor {:?} selected {:?}",
+                                        input.value(),
+                                        input.selected_text().to_string()
+                                    )
+                                    .unwrap();
+                                }
+                                None => writeln!(log, "editor closed").unwrap(),
+                            }
+                        });
+                    }
                     "log-markups" => {
                         // log-markups W LABEL: the active document's markups,
                         // tool, status and errors.

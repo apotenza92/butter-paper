@@ -12,6 +12,7 @@
 //! search. A click on a hit, or Enter, goes to it and outlines it on the
 //! page, in the paper's search colours so that it shows on Dark pages too.
 
+use gpui_component::tooltip::ManagedTooltipExt as _;
 use std::{cell::RefCell, time::Instant};
 
 use gpui::{Global, RenderImage};
@@ -2312,7 +2313,7 @@ fn visual_row_element(
                         })
                         .hover(|tile| tile.bg(theme.list_hover))
                         .cursor_pointer()
-                        .tooltip(move |window, cx| {
+                        .managed_tooltip(move |window, cx| {
                             gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
                         })
                         .child(

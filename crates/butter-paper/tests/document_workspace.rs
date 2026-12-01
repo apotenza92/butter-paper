@@ -53396,6 +53396,111 @@ fn the_in_place_editor_breaks_lines_where_the_committed_markup_does(cx: &mut Tes
     }
 }
 
+/// The in-place editor of a tall Callout or Cloud+ caption whose box keeps
+/// its size and holds all its lines shows every line the committed caption
+/// shows, at every zoom: its lines lie at the caption's own line height,
+/// not rounded to a whole pixel, so the last one stays whole and Ctrl+End
+/// does not scroll.
+#[gpui::test]
+fn a_tall_caption_editor_shows_every_line_the_caption_shows(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let text = "The\ncontractor\nwill place\nthe\nformwork\nbefore the\nconcrete\n\
+                pour and\nthe\nengineer\ninspects\nreinforcement\ndaily\nwithout\nexception";
+    let line_count = text.split('\n').count();
+    assert!(line_count >= 14);
+    for tool in ["q", "k"] {
+        let id = place_caption_markup(&workspace, document_id, cx, tool);
+        // Auto fit to text sizes the box to all the lines; off, it keeps
+        // that size.
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_markup_content(document_id, &id, text.to_owned(), cx)
+            })
+            .unwrap();
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_selected_auto_fit(document_id, false, cx)
+            })
+            .unwrap();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let snapshot = snapshot_of(&workspace, document_id, cx);
+        let (text_box, style) = if tool == "q" {
+            let callout = snapshot.callouts.iter().find(|c| c.id == id).unwrap();
+            (callout.text_box, callout.appearance.text().clone())
+        } else {
+            let cloud = snapshot.cloud_pluses.iter().find(|c| c.id == id).unwrap();
+            (cloud.text_box, cloud.appearance.text().clone())
+        };
+        let shown = butter_paper::text_fit::caption_shown_lines(text, &style, text_box);
+        assert_eq!(
+            shown.len(),
+            line_count,
+            "{tool}: the caption shows every line"
+        );
+        for zoom in [100., 75., 150.] {
+            set_test_zoom(&workspace, document_id, zoom, cx);
+            let project = page_projection(cx, document_id);
+            double_click_at(
+                cx,
+                project(
+                    (text_box.x + text_box.width / 2.) as f32,
+                    (text_box.y + text_box.height / 2.) as f32,
+                ),
+            );
+            let input = workspace
+                .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+                .unwrap_or_else(|| panic!("{tool} at {zoom}%: the editor opens"));
+            let scale = f32::from(project(100., 0.).x - project(0., 0.).x) / 100.;
+            let committed_line = style.font_size_pt() as f32 * 1.15 * scale;
+            let line_height = input
+                .read_with(cx, |input, _| input.line_height())
+                .map(f32::from)
+                .unwrap();
+            assert!(
+                (line_height - committed_line).abs() < 1e-3,
+                "{tool} at {zoom}%: the editor's lines are the caption's: \
+                 {line_height} {committed_line}"
+            );
+            let area = cx
+                .debug_bounds(butter_paper::document_workspace::DOCUMENT_TEXT_BOX_EDITOR_CONTENT_ID)
+                .unwrap();
+            assert!(
+                f32::from(area.size.height) + 1e-3 >= line_height * line_count as f32,
+                "{tool} at {zoom}%: every line fits whole: {area:?} {line_height}"
+            );
+            for keys in ["ctrl-home", "ctrl-end"] {
+                cx.simulate_keystrokes(keys);
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                assert_eq!(
+                    input.read_with(cx, |input, _| f32::from(input.scroll_offset().y)),
+                    0.,
+                    "{tool} at {zoom}%: {keys} does not scroll text that fits"
+                );
+            }
+            cx.simulate_keystrokes("escape");
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.simulate_keystrokes("escape");
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(
+                workspace.update(cx, |workspace, cx| workspace.select_annotation(
+                    document_id,
+                    &id,
+                    cx
+                ))
+            );
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        set_test_zoom(&workspace, document_id, 100., cx);
+        workspace.update(cx, |workspace, cx| {
+            assert!(workspace.select_annotation(document_id, &id, cx));
+            workspace
+                .delete_selected_annotation(document_id, cx)
+                .unwrap();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
 /// A double-click anywhere in a selected Callout's or Cloud+'s caption box
 /// edits its text with the word under the pointer selected, whether its
 /// lines wrap and wherever they sit in the box: on its first and last

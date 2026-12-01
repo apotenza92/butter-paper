@@ -326,7 +326,7 @@ impl DocumentWorkspace {
             .flex_1()
             .min_w_0()
             .truncate()
-            .tooltip(move |window, cx| {
+            .managed_tooltip(move |window, cx| {
                 gpui_component::tooltip::Tooltip::element({
                     let text = context_tooltip.clone();
                     move |window, _| {
@@ -372,7 +372,7 @@ impl DocumentWorkspace {
                 gpui::div()
                     .id("document-navigation-help")
                     .flex_none()
-                    .tooltip(move |window, cx| {
+                    .managed_tooltip(move |window, cx| {
                         gpui_component::tooltip::Tooltip::element(move |window, _| {
                             gpui::div()
                                 .w((window.viewport_size().width - window.rem_size() * 4.)

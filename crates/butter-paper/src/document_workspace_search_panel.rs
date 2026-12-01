@@ -12,6 +12,7 @@
 //! viewer asks for. Each change of the query, an option or the scope starts a
 //! new search and ends the old one within one page.
 
+use gpui_component::tooltip::ManagedTooltipExt as _;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
@@ -2223,7 +2224,7 @@ fn search_row_element(
         .cursor_pointer()
         // A document row's tooltip gives the file's full path.
         .when_some(path, |row, path| {
-            row.tooltip(move |window, cx| {
+            row.managed_tooltip(move |window, cx| {
                 gpui_component::tooltip::Tooltip::new(path.clone()).build(window, cx)
             })
         })

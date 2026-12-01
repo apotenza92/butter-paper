@@ -998,10 +998,11 @@ impl ViewerToolbarStrip {
             accessible_icon_button(undo, "Undo")
         };
         let group = ButtonGroup::new("viewer-history-buttons").outline();
+        // `children` keeps each button's own disabled state; `child` sets
+        // the group's on it, and so enables Undo with no history.
         if redo_in_undo {
-            return group.child(undo);
+            return group.children([undo]);
         }
-        // `children` keeps each button's own disabled state.
         group.children([
             undo,
             accessible_icon_button(
