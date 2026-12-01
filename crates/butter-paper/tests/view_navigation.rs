@@ -2313,6 +2313,7 @@ fn a_960_px_window_shows_the_compact_toolbar(cx: &mut TestAppContext) {
         false,
         2,
         true,
+        true,
     );
     assert_eq!(
         form,
@@ -3646,6 +3647,37 @@ fn a_double_click_that_ends_in_the_fit_already_moving_starts_one_motion(cx: &mut
     );
     assert_eq!(h.motions_started() - before, 1, "{:?}", frames.last());
     assert_one_motion("Single Page → Two Pages", 2, &frames);
+}
+
+/// A click on Two Pages Continuous or Two Pages at a set zoom holds the
+/// current page where it was, then pans across in one motion until the
+/// pair is centred, as when the document opens in that view.
+#[gpui::test]
+fn a_click_into_a_two_page_view_pans_the_pair_to_the_centre(cx: &mut TestAppContext) {
+    for target in [
+        TWO_PAGES_CONTINUOUS_PRIMARY_ID,
+        butter_paper::page_view_control::TWO_PAGES_PRIMARY_ID,
+    ] {
+        let mut cx = cx.clone();
+        let mut h = start_at(&mut cx, Start::Continuous70);
+        h.motion_on();
+        let mut frames = vec![h.frame()];
+        h.press(target, 1);
+        frames.push(h.frame());
+        h.frames_for(400, &mut frames);
+        let end = frames.last().unwrap();
+        assert!(end.mode.pairs(), "{target}: {end:?}");
+        assert!((end.zoom - 70.).abs() < 0.1, "{target}: {end:?}");
+        assert_one_motion(target, 2, &frames);
+        // Pages 3 and 4 make the row.
+        let left = f32::from(end.page(2).unwrap().left() - end.viewport.left());
+        let right = f32::from(end.viewport.right() - end.page(3).unwrap().right());
+        assert!(
+            (left - right).abs() <= TOLERANCE * 2.,
+            "{target}: the pair is centred: {left} / {right}, {end:?}"
+        );
+        h.close();
+    }
 }
 
 /// The double-click table (interactions.md): a view button switches to its

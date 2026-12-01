@@ -43,6 +43,10 @@ pub(super) enum ViewMotionEnd {
     /// page point at the top of the view in place, as a refit after a
     /// resize does, and Fit Page the one at the view centre.
     Refit(ViewerFitPreset),
+    /// A pan across at the same zoom, after a switch into a two-page view
+    /// laid the pages out again: the view comes back within the pages'
+    /// left and right edges, so a row narrower than the view shows centred.
+    WithinPagesAcross,
     /// A mouse wheel zoom, about the page point at `anchor`.
     WheelZoom {
         zoom_percent: f32,
@@ -52,7 +56,7 @@ pub(super) enum ViewMotionEnd {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ViewMotion {
-    document_id: DocumentId,
+    pub(super) document_id: DocumentId,
     page: usize,
     from_zoom: f32,
     to_zoom: f32,
@@ -237,6 +241,19 @@ impl DocumentWorkspace {
             }
             // Started by begin_wheel_zoom_motion only.
             ViewMotionEnd::WheelZoom { .. } => return None,
+            ViewMotionEnd::WithinPagesAcross => {
+                let page = session.current_page as usize;
+                let rect = rect_of(page)?;
+                let from_fraction = fraction_on(rect);
+                // As `anchored_scroll` clamps a view held within the pages.
+                let across = scroll.0.clamp(0., (plan.total_width - width).max(0.));
+                (
+                    page,
+                    from_fraction,
+                    ((across + width / 2. - rect.x) / rect.width, from_fraction.1),
+                    from_zoom,
+                )
+            }
             ViewMotionEnd::Fit(preset) | ViewMotionEnd::Refit(preset) => {
                 let page = session.current_page as usize;
                 // In Two Pages a fit fits the row.
@@ -329,6 +346,7 @@ impl DocumentWorkspace {
             ViewMotionEnd::Fit(preset) | ViewMotionEnd::Refit(preset) => {
                 (motion.to_zoom, Some(preset))
             }
+            ViewMotionEnd::WithinPagesAcross => (motion.to_zoom, None),
             ViewMotionEnd::Zoom { zoom_percent, .. }
             | ViewMotionEnd::WheelZoom { zoom_percent, .. } => (
                 crate::native_document_view_state::clamp_zoom_percent(zoom_percent),
@@ -460,6 +478,9 @@ impl DocumentWorkspace {
                 }
             }
             ViewMotionEnd::WheelZoom { .. } => {}
+            // The pan was planned for the layout replaced; the new view
+            // places itself.
+            ViewMotionEnd::WithinPagesAcross => self.view_motion = None,
             // A fit fits the new layout.
             ViewMotionEnd::Fit(preset) | ViewMotionEnd::Refit(preset) => {
                 if !self.start_view_motion(document_id, ViewMotionEnd::Fit(preset), true, cx) {
@@ -484,33 +505,55 @@ impl DocumentWorkspace {
             ViewMotionEnd::Fit(preset) | ViewMotionEnd::Refit(preset) => {
                 self.set_fit_preset(motion.document_id, preset, cx);
             }
+            ViewMotionEnd::WithinPagesAcross => {
+                let anchor = ZoomAnchor {
+                    page: motion.page,
+                    page_fraction: motion.to_fraction,
+                    viewport_point: (motion.viewport_size.0 / 2., motion.viewport_size.1 / 2.),
+                    within_content_across: true,
+                };
+                self.place_view_at_once(
+                    motion.document_id,
+                    motion.to_zoom,
+                    anchor,
+                    device_scale,
+                    cx,
+                );
+            }
             ViewMotionEnd::WheelZoom {
                 zoom_percent,
                 anchor,
             } => {
-                if let Some(session) = self.session(motion.document_id, cx).cloned() {
-                    session.update(cx, |session, cx| {
-                        session.view_state.set_manual_zoom(zoom_percent);
-                        session.pending_page_frame = None;
-                        session.pending_zoom_anchor = Some(anchor);
-                        session
-                            .viewer
-                            .configure(session.view_state.mode(), zoom_percent);
-                        cx.notify();
-                    });
-                    if let Some((width, height)) = session.read(cx).view_state.viewport_size() {
-                        let _ = self.refresh_viewport_async(
-                            motion.document_id,
-                            width,
-                            height,
-                            device_scale,
-                            cx,
-                        );
-                    }
-                }
+                self.place_view_at_once(motion.document_id, zoom_percent, anchor, device_scale, cx);
             }
         }
         self.finishing_view_motion = false;
+    }
+
+    /// Shows `document_id` at `zoom_percent` with the page point of
+    /// `anchor` at its view point, at once.
+    fn place_view_at_once(
+        &mut self,
+        document_id: DocumentId,
+        zoom_percent: f32,
+        anchor: ZoomAnchor,
+        device_scale: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(session) = self.session(document_id, cx).cloned() {
+            session.update(cx, |session, cx| {
+                session.view_state.set_manual_zoom(zoom_percent);
+                session.pending_page_frame = None;
+                session.pending_zoom_anchor = Some(anchor);
+                session
+                    .viewer
+                    .configure(session.view_state.mode(), zoom_percent);
+                cx.notify();
+            });
+            if let Some((width, height)) = session.read(cx).view_state.viewport_size() {
+                let _ = self.refresh_viewport_async(document_id, width, height, device_scale, cx);
+            }
+        }
     }
 
     /// Moves the view one frame on. Called while rendering; asks for the next

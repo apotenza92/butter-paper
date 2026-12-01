@@ -53036,6 +53036,153 @@ fn draw_test_cloud_plus(
     snapshot.cloud_pluses[0].clone()
 }
 
+/// Types `tail` at the end of the open in-place editor's text and draws.
+fn type_at_end_of_in_place_editor(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    tail: &str,
+    cx: &mut gpui::VisualTestContext,
+) -> gpui::Entity<gpui_component::input::TextareaState> {
+    let input = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+        .expect("the in-place editor is open");
+    cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            let end = input.value().len();
+            input.replace_text_in_range(Some(end..end), tail, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    input
+}
+
+/// Ctrl+End and Ctrl+Home (Cmd+Down and Cmd+Up on macOS) move the caret of
+/// a markup's in-place editor to the end and start of its text; with Shift
+/// they extend the selection.
+#[gpui::test]
+fn the_in_place_editor_moves_to_the_end_and_start_of_its_text(cx: &mut TestAppContext) {
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let id = create_test_text_box(&workspace, document_id, cx);
+    let project = page_projection(cx, document_id);
+    assert!(
+        workspace.update(cx, |workspace, cx| workspace.select_annotation(
+            document_id,
+            &id,
+            cx
+        ))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    double_click_at(cx, project(330., 352.));
+    let input = type_at_end_of_in_place_editor(&workspace, "\nsecond line\nthird", cx);
+    let len = input.read_with(cx, |input, _| input.value().len());
+    let (to_start, to_end, select_to_start, select_to_end) = if cfg!(target_os = "macos") {
+        ("cmd-up", "cmd-down", "cmd-shift-up", "cmd-shift-down")
+    } else {
+        ("ctrl-home", "ctrl-end", "ctrl-shift-home", "ctrl-shift-end")
+    };
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        input.read_with(cx, |input, _| input.selected_range())
+    };
+    cx.simulate_keystrokes(to_start);
+    assert_eq!(selected(cx), 0..0);
+    cx.simulate_keystrokes(select_to_end);
+    assert_eq!(selected(cx), 0..len);
+    cx.simulate_keystrokes(to_end);
+    assert_eq!(selected(cx), len..len);
+    cx.simulate_keystrokes(select_to_start);
+    assert_eq!(selected(cx), 0..len);
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+        Some("baseline text\nsecond line\nthird".to_owned()),
+        "the keys only move the caret"
+    );
+}
+
+/// With Auto fit to text off, the box keeps its size: the in-place editor
+/// of an existing Text Box or Cloud+ wraps long text at the box width, as
+/// the committed markup and a new box's editor do, and never scrolls
+/// sideways.
+#[gpui::test]
+fn the_in_place_editor_of_a_box_that_keeps_its_size_wraps_its_text(cx: &mut TestAppContext) {
+    use butter_paper::text_fit::FitsText as _;
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let long_tail = " and then a long run of words much wider than its box";
+    let id = create_test_text_box(&workspace, document_id, cx);
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+    assert!(!snapshot(cx).text_boxes[0].auto_fit());
+    let project = page_projection(cx, document_id);
+    let scale = f32::from(project(1., 0.).x - project(0., 0.).x);
+    assert!(
+        workspace.update(cx, |workspace, cx| workspace.select_annotation(
+            document_id,
+            &id,
+            cx
+        ))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    double_click_at(cx, project(330., 352.));
+    let input = type_at_end_of_in_place_editor(&workspace, long_tail, cx);
+    assert_eq!(
+        input.read_with(cx, |input, _| f32::from(input.scroll_offset().x)),
+        0.,
+        "the Text Box's editor wraps instead of scrolling sideways"
+    );
+    let editor = cx.debug_bounds(DOCUMENT_TEXT_BOX_EDITOR_ID).unwrap();
+    assert!((f32::from(editor.size.width) - 160. * scale).abs() < 1.);
+    assert!((f32::from(editor.size.height) - 60. * scale).abs() < 1.);
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    let cloud_plus = draw_test_cloud_plus(&workspace, document_id, cx);
+    assert!(
+        workspace.update(cx, |workspace, cx| workspace.select_annotation(
+            document_id,
+            &cloud_plus.id,
+            cx
+        ))
+    );
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.set_selected_auto_fit(document_id, false, cx)
+        })
+        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let text_box = snapshot(cx).cloud_pluses[0].text_box;
+    assert!(!snapshot(cx).cloud_pluses[0].text_fit().on());
+    double_click_at(
+        cx,
+        project(
+            (text_box.x + text_box.width / 2.) as f32,
+            (text_box.y + text_box.height / 2.) as f32,
+        ),
+    );
+    let input = type_at_end_of_in_place_editor(&workspace, long_tail, cx);
+    assert_eq!(
+        input.read_with(cx, |input, _| f32::from(input.scroll_offset().x)),
+        0.,
+        "the Cloud+ caption's editor wraps instead of scrolling sideways"
+    );
+    let editor = cx.debug_bounds(DOCUMENT_TEXT_BOX_EDITOR_ID).unwrap();
+    assert!(
+        (f32::from(editor.size.width) - text_box.width as f32 * scale).abs() < 1.,
+        "the editor keeps the caption box width: {editor:?} {text_box:?}"
+    );
+    assert!(
+        (f32::from(editor.size.height) - text_box.height as f32 * scale).abs() < 1.,
+        "wrapped lines past the box fill it and scroll: {editor:?} {text_box:?}"
+    );
+}
+
 /// A double-click on a Cloud+'s text edits that text on the page, with the
 /// word under the pointer selected, as in a Text Box or Callout. A
 /// double-click on its cloud opens its properties, as on other markups.

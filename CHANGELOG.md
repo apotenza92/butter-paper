@@ -28,6 +28,18 @@ All notable Butter Paper changes are recorded here.
 - In the narrow View menu, each view's Mouse Wheel item and Two Pages'
   options have a real indent. Before, the Mouse Wheel label started with
   spaces, and a screen reader read them.
+- The full toolbar keeps room for the scale beside the ruler only while
+  the page has a scale. Without a scale, the full toolbar now stays in a
+  window 1171 px wide with the side panels closed (a signed document of
+  1000 pages or more: 1247 px).
+  Before, it changed to the compact form while about 117 px of the gap
+  stayed empty.
+- A tooltip hides when the window changes size, when its button is no
+  longer drawn where it was (for example when the toolbar changes form),
+  and when the pointer leaves the window. Before, it stayed until the
+  pointer moved (gpui-kit 14bb3df).
+- The close button of the Properties panel with the Select tool is named
+  "Close properties". Before, it was "Close Select properties".
 
 ### Views
 
@@ -60,6 +72,10 @@ All notable Butter Paper changes are recorded here.
 - Continuous and Single Page centre the page after a two-page view with
   Cover Page Alone. Before, the page kept the place of the right column,
   partly out of the view, with a horizontal scroll bar.
+- Two Pages Continuous and Two Pages after Single Page centre the pair in
+  the view, as when the document opens in them. A pair wider than the view
+  shows no empty canvas beside it. Before, the page stayed where Single
+  Page put it, and its partner was mostly out of the view.
 
 ### Markups
 
@@ -91,6 +107,19 @@ All notable Butter Paper changes are recorded here.
 - A Callout drawn with a drag opens its text for typing, as a Callout
   placed with two clicks does. Before, it kept the text "Callout", and the
   letters that you typed went to the tool shortcuts.
+- With Auto fit to text off, the text of a Text Box, Callout or Cloud+ that
+  you edit again on the page wraps at the box width, as it does in a new
+  box. Before, it was one line that scrolled sideways, with a grey scroll
+  bar over the text.
+- A box with Auto fit to text off shows only the lines that fit whole, on
+  the page and in the saved PDF. Before, a thin part of the next line could
+  show at the bottom of the box.
+- Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on macOS) go to the start
+  and end of the text in a markup's text editor on the page, and with
+  Shift they select to there. Before, Ctrl+Home and Ctrl+End did nothing.
+- A click on a markup next to a snap target, such as page text, selects
+  it and does not move it. Before, the click could move the markup a few
+  points to the snap target.
 
 ### Page text
 

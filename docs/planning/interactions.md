@@ -220,6 +220,10 @@ tooltip expands the instructions when the window truncates them.
   Upright box lines and handles are drawn an odd number of device pixels
   wide on the same pixel centre, so the line runs through each handle's
   middle at any zoom.
+- A press on a markup that the pointer leaves within 3 px is a click: it
+  selects the markup and moves nothing. Snapping acts on a drag only; it
+  never turns a click into a move (changed 2026-12-01: a click beside a
+  snap target, such as page text, moved the markup by the snap).
 - Cut, Copy and Paste work on selected markups from the keyboard, the Edit
   menu and the page's right-click menu (which first selects an unselected
   markup under the pointer). The clipboard is shared by every window, so
@@ -492,8 +496,16 @@ tooltip expands the instructions when the window truncates them.
     turns it off: the box then keeps the size it was given.
   - Turned on, the box fits its text alone at once. Turned off, the box
     keeps its size: its text wraps at the box width, as the in-place
-    editor wraps it, and text below the box is clipped. The canvas and the
-    saved appearance stream wrap and clip the same way.
+    editor wraps it, and the box shows only the lines that fit whole above
+    its inner bottom edge (one inset above its bottom), so no part of the
+    next line shows. A box lower than its first line shows that line cut
+    at its edge. The canvas and the saved appearance stream wrap and show
+    the same lines. The in-place editor of an existing markup with the
+    setting off wraps at the box width too, with no horizontal scroll bar,
+    and scrolls its lines vertically inside the box, as a new box's editor
+    does. Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on macOS) move its
+    caret to the start and end of the text; with Shift they extend the
+    selection.
   - The tool defaults of the Text Box, Callout and Cloud+ tools have the
     same checkbox, on by default. A new markup takes it from its tool. A
     new Callout or Cloud+, placed by two clicks or by a drag, opens its
@@ -1394,7 +1406,10 @@ size (1 in = 1 in).
   outside it, which only closes it.
 - The ruler and the caret always show, as icons. The scale beside the ruler
   shows only in the full toolbar form; in the compact and narrowest forms
-  the tooltip and the status bar name it.
+  the tooltip and the status bar name it. The full form keeps room for it
+  only while the page has a scale: without one, the toolbar stays full
+  until the gap between its groups is down to the button gap. A scale set
+  or removed lays the toolbar out again.
 - More than one page in view, the current page has a 2-point outline just
   outside its edge, in the theme's text colour (35% in light, 60% in dark),
   not the paper's. Over the toolbar's Scale, or with its panel open, the
@@ -1605,11 +1620,15 @@ with it.
   indented under it (after a two-page view's Cover Page Alone), enabled
   only while that
   view is in use; a disabled one does not open.
-- A change to Continuous or Single Page at the same zoom keeps the
-  current page's point at the view centre, but never pans the view past
-  the pages' left or right edge to do so: a page narrower than the view
+- A change of page view at the same zoom keeps the current page's point
+  at the view centre, but never pans the view past the pages' left or
+  right edge to do so: a page or a two-page row narrower than the view
   shows centred (for example Continuous after a two-page view with Cover
-  Page Alone).
+  Page Alone, or Two Pages Continuous after Single Page), and a row wider
+  than the view shows no empty canvas beside it. Into a two-page view, the
+  current page first stays where it was and the view then pans across in
+  one motion (at once with reduce motion set), so the refit of a
+  double-click takes over that motion with no jump.
 - In Single Page, the mouse wheel (set to Scroll), the arrow keys and Page
   Up/Page Down scroll a page larger than the view until its edge is in
   view, then turn the page: down to the next page, up to the previous one.

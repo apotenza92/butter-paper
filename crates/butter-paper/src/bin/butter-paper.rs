@@ -6301,10 +6301,30 @@ mod review_driver {
                                 let snapshot = id.and_then(|id| workspace.annotation_snapshot(id, cx));
                                 writeln!(
                                     log,
-                                    "markups {} order={:?} rectangles={:?} snapshots={:?} revision={:?} dirty={:?} tool={:?} status={:?} file_error={:?} sessions={:?}",
+                                    "markups {} order={:?} rectangles={:?} callouts={:?} snapshots={:?} revision={:?} dirty={:?} tool={:?} status={:?} file_error={:?} sessions={:?}",
                                     words.get(2).copied().unwrap_or_default(),
                                     snapshot.as_ref().map(|snapshot| snapshot.annotation_order.len()),
                                     snapshot.as_ref().map(|snapshot| snapshot.rectangles.len()),
+                                    // Each Callout's caption box and its
+                                    // leader's last point, in PDF points.
+                                    snapshot.as_ref().map(|snapshot| {
+                                        snapshot
+                                            .callouts
+                                            .iter()
+                                            .map(|item| {
+                                                let end = item.leader_points().last().copied();
+                                                format!(
+                                                    "({:.2},{:.2}) {:.2}x{:.2} end=({:.2},{:.2})",
+                                                    item.text_box.x,
+                                                    item.text_box.y,
+                                                    item.text_box.width,
+                                                    item.text_box.height,
+                                                    end.map_or(0., |end| end.x),
+                                                    end.map_or(0., |end| end.y),
+                                                )
+                                            })
+                                            .collect::<Vec<_>>()
+                                    }),
                                     // Each Snapshot's page and its box's
                                     // centre and size, in PDF points.
                                     snapshot.as_ref().map(|snapshot| {

@@ -5442,9 +5442,20 @@ fn add_callout_appearance(
     annotation: &CalloutAnnotation,
 ) -> Result<ObjectId, PdfPersistenceError> {
     let text = annotation.appearance.text();
-    let display =
-        crate::text_fit::caption_lines(annotation.content(), text, annotation.text_box.width)
-            .join("\n");
+    // As on the canvas: the lines centred in the box, or from one inset
+    // below its top when they do not fit, and only those that fit whole.
+    let all_lines =
+        crate::text_fit::caption_lines(annotation.content(), text, annotation.text_box.width);
+    let first_line_top =
+        crate::text_fit::caption_first_line_top(all_lines.len(), text, annotation.text_box.height);
+    let shown = crate::text_fit::whole_even_lines_shown(
+        all_lines.len(),
+        text.font_size_pt() * 1.15,
+        first_line_top,
+        annotation.text_box.height,
+        text.inset_pt(),
+    );
+    let display = all_lines[..shown].join("\n");
     let mut lines = unicode_text_lines(&display, text.font_family()).map_err(|()| {
         PdfPersistenceError::InvalidDocument(
             "callout appearance cannot encode one or more Unicode characters with the bundled PDF fonts"
@@ -5507,12 +5518,8 @@ fn add_callout_appearance(
         }
     }
     let line_height = text.font_size_pt() * 1.15;
-    let total_height = line_height * lines.len() as f64;
-    // The lines are centred in the box; lines that do not fit start at its
-    // top, as on the canvas, and the box clips the last ones.
-    let start_y = annotation.text_box.y + annotation.text_box.height
-        - ((annotation.text_box.height - total_height) * 0.5).max(0.)
-        - text.font_size_pt();
+    let start_y =
+        annotation.text_box.y + annotation.text_box.height - first_line_top - text.font_size_pt();
     if annotation.content().is_empty() {
         // Revu allows a callout without text; it draws no text object.
     } else if uses_helvetica_winansi_fast_path(&display, text.font_family()) {
@@ -7523,12 +7530,12 @@ fn add_text_appearance(
         - inset
         - line_box_baseline(line_height, ascent * font_size, descent * font_size))
     .max(0.);
-    // Plain text wraps at the box's width, as the in-place editor wraps it;
-    // the BBox clips lines below the box.
-    let display = crate::text_fit::text_box_lines(
+    // Plain text wraps at the box's width, as the in-place editor wraps it,
+    // and only the lines that fit whole show, as on the canvas.
+    let display = crate::text_fit::text_box_shown_lines(
         annotation.content(),
         annotation.style(),
-        annotation.layout_rect.width,
+        annotation.layout_rect,
     )
     .join("\n");
     let mut fonts = Dictionary::new();
@@ -7537,7 +7544,19 @@ fn add_text_appearance(
         let (lines, mut shaped) = rich_text_appearance_lines(annotation)?;
         fonts = appearance_text_font_resources(document, &mut shaped)?;
         let mut line_top = annotation.layout_rect.height - inset;
-        for line in &lines {
+        // Only the lines that fit whole show, as on the canvas.
+        let shown = crate::text_fit::whole_lines_shown(
+            lines.iter().map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.font_size_pt * TEXT_APPEARANCE_LINE_HEIGHT_FACTOR)
+                    .fold(line_height, f64::max)
+            }),
+            inset,
+            annotation.layout_rect.height,
+            inset,
+        );
+        for line in lines.iter().take(shown) {
             let width = line
                 .spans
                 .iter()
@@ -8194,9 +8213,20 @@ fn add_cloud_plus_text_appearance(
     annotation: &CloudPlusAnnotation,
 ) -> Result<ObjectId, PdfPersistenceError> {
     let text = annotation.appearance.text();
-    let display =
-        crate::text_fit::caption_lines(annotation.content(), text, annotation.text_box.width)
-            .join("\n");
+    // As on the canvas: the lines centred in the box, or from one inset
+    // below its top when they do not fit, and only those that fit whole.
+    let all_lines =
+        crate::text_fit::caption_lines(annotation.content(), text, annotation.text_box.width);
+    let first_line_top =
+        crate::text_fit::caption_first_line_top(all_lines.len(), text, annotation.text_box.height);
+    let shown = crate::text_fit::whole_even_lines_shown(
+        all_lines.len(),
+        text.font_size_pt() * 1.15,
+        first_line_top,
+        annotation.text_box.height,
+        text.inset_pt(),
+    );
+    let display = all_lines[..shown].join("\n");
     let mut lines = unicode_text_lines(&display, text.font_family()).map_err(|()| {
         PdfPersistenceError::InvalidDocument(
             "Cloud+ appearance cannot encode one or more Unicode characters with the bundled PDF fonts"
@@ -8231,12 +8261,8 @@ fn add_cloud_plus_text_appearance(
         line.stroke_width_pt(),
     );
     let line_height = text.font_size_pt() * 1.15;
-    let total_height = line_height * lines.len() as f64;
-    // The lines are centred in the box; lines that do not fit start at its
-    // top, as on the canvas, and the box clips the last ones.
-    let start_y = annotation.text_box.y + annotation.text_box.height
-        - ((annotation.text_box.height - total_height) * 0.5).max(0.)
-        - text.font_size_pt();
+    let start_y =
+        annotation.text_box.y + annotation.text_box.height - first_line_top - text.font_size_pt();
     if annotation.content().is_empty() {
         // Revu allows a callout without text; it draws no text object.
     } else if uses_helvetica_winansi_fast_path(&display, text.font_family()) {
@@ -19895,6 +19921,9 @@ mod tests {
         (content, lines)
     }
 
+    /// With Auto fit to text off, the saved appearance wraps the text at the
+    /// box width and shows only the lines that fit whole in the box, as the
+    /// canvas does: no sliver of the next line shows at the box bottom.
     #[test]
     fn a_box_with_auto_fit_off_wraps_its_text_at_its_width_in_the_saved_appearance() {
         use super::*;
@@ -19914,9 +19943,14 @@ mod tests {
         let mut document = Document::with_version("1.7");
         let appearance_id = add_text_appearance(&mut document, &annotation).unwrap();
         let (content, lines) = appearance_lines(&document, appearance_id);
-        assert!(lines >= 4, "the text does not wrap: {content}");
         let wrapped = crate::text_fit::text_box_lines(long, annotation.style(), 90.);
-        assert_eq!(wrapped.len(), lines);
+        assert!(wrapped.len() >= 4, "the text does not wrap: {wrapped:?}");
+        // A 30 pt box holds two 13.8 pt lines whole; the third would end
+        // below its bottom edge.
+        let shown =
+            crate::text_fit::text_box_shown_lines(long, annotation.style(), annotation.layout_rect);
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert_eq!(lines, shown.len(), "{content}");
         for line in &wrapped {
             assert!(appearance_line_width_pt(line, annotation.style(), false) <= 90.5);
         }
@@ -19944,7 +19978,14 @@ mod tests {
         let mut document = Document::with_version("1.7");
         let appearance_id = add_callout_appearance(&mut document, &callout).unwrap();
         let (content, lines) = appearance_lines(&document, appearance_id);
-        assert!(lines >= 4, "the callout text does not wrap: {content}");
+        let wrapped = crate::text_fit::caption_lines(long, &text, 90.);
+        assert!(
+            wrapped.len() >= 4,
+            "the callout text does not wrap: {wrapped:?}"
+        );
+        // From the top, 44 pt hold three 13.8 pt lines whole.
+        let shown = crate::text_fit::caption_shown_lines(long, &text, callout.text_box);
+        assert_eq!((lines, shown.len()), (3, 3), "{content}");
         // Lines that do not fit start at the box top, as on the canvas: the
         // first line is inside the box, below its top edge.
         let first_y = content
@@ -19979,7 +20020,10 @@ mod tests {
         let mut document = Document::with_version("1.7");
         let appearance_id = add_cloud_plus_text_appearance(&mut document, &cloud_plus).unwrap();
         let (content, lines) = appearance_lines(&document, appearance_id);
-        assert!(lines >= 4, "the Cloud+ text does not wrap: {content}");
+        assert_eq!(
+            lines, 3,
+            "the Cloud+ shows the lines that fit whole: {content}"
+        );
         assert!(content.contains(" re\nW n\nBT"), "{content}");
     }
 

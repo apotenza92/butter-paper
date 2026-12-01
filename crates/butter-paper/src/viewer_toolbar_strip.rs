@@ -216,7 +216,8 @@ const fn edit_scale_slot_rems(fit: ViewerToolbarFit) -> f32 {
     }
 }
 
-/// The toolbar width, in rems, that shows the toolbar as `fit` says, with
+/// The toolbar width, in rems, that shows the toolbar as `fit` says (the
+/// full form with the scale shown beside the ruler), with
 /// the signatures button for a signed document, for a document of `digits`
 /// page-count digits.
 pub const fn viewer_toolbar_rems(fit: ViewerToolbarFit, signed: bool, digits: u32) -> f32 {
@@ -1342,7 +1343,17 @@ impl ViewerToolbarStrip {
             self.signatures.is_some(),
             self.page_digits,
             self.edit_pdf.is_some(),
+            self.scale_label(),
         )
+    }
+
+    /// Whether the Scale shows the page's scale beside its ruler in the full
+    /// form: only while the page has one. The full form keeps room for it
+    /// only then, and a scale set or removed lays the toolbar out again.
+    fn scale_label(&self) -> bool {
+        self.scale
+            .as_ref()
+            .is_some_and(|scale| scale.on && scale.label.is_some())
     }
 
     fn select_fit_preset(&mut self, preset: FitPreset, cx: &mut Context<Self>) {
@@ -1385,17 +1396,23 @@ impl ViewerToolbarStrip {
 
 /// What a toolbar `width` wide has room for; `edit_and_scale` when it
 /// shows the Edit PDF toggle and the Scale (a toolbar without them needs
-/// less).
+/// less), and `scale_label` when the current page has a scale for the
+/// Scale to show beside its ruler (the full form needs that room only
+/// then).
 pub fn viewer_toolbar_fit(
     width: Pixels,
     rem: Pixels,
     signed: bool,
     digits: u32,
     edit_and_scale: bool,
+    scale_label: bool,
 ) -> ViewerToolbarFit {
     ViewerToolbarFit::ALL
         .into_iter()
-        .find(|fit| width >= viewer_toolbar_form_width(*fit, rem, signed, digits, edit_and_scale))
+        .find(|fit| {
+            width
+                >= viewer_toolbar_form_width(*fit, rem, signed, digits, edit_and_scale, scale_label)
+        })
         .unwrap_or(ViewerToolbarFit::Narrowest)
 }
 
@@ -1408,25 +1425,35 @@ pub fn viewer_toolbar_inline_labels(
     signed: bool,
     digits: u32,
     edit_and_scale: bool,
+    scale_label: bool,
 ) -> bool {
     edit_and_scale
         && width
-            >= viewer_toolbar_form_width(ViewerToolbarFit::Full, rem, signed, digits, true)
-                + rem * INLINE_LABELS_REMS
+            >= viewer_toolbar_form_width(
+                ViewerToolbarFit::Full,
+                rem,
+                signed,
+                digits,
+                true,
+                scale_label,
+            ) + rem * INLINE_LABELS_REMS
 }
 
-/// The least toolbar width that shows `fit`.
-fn viewer_toolbar_form_width(
+/// The least toolbar width that shows `fit` (see [`viewer_toolbar_fit`]).
+pub fn viewer_toolbar_form_width(
     fit: ViewerToolbarFit,
     rem: Pixels,
     signed: bool,
     digits: u32,
     edit_and_scale: bool,
+    scale_label: bool,
 ) -> Pixels {
-    let slot = if edit_and_scale {
-        0.
-    } else {
+    let slot = if !edit_and_scale {
         edit_scale_slot_rems(fit)
+    } else if fit.scale_shown() && !scale_label {
+        SCALE_LABEL_REMS
+    } else {
+        0.
     };
     rem * (viewer_toolbar_rems(fit, signed, digits) - slot)
 }
@@ -1484,6 +1511,7 @@ impl Render for ViewerToolbarStrip {
 
         let signed = self.signatures.is_some();
         let edit_and_scale = self.edit_pdf.is_some();
+        let scale_label = self.scale_label();
 
         self.rem.set(window.rem_size());
         let fit = viewer_toolbar_fit(
@@ -1492,6 +1520,7 @@ impl Render for ViewerToolbarStrip {
             signed,
             self.page_digits,
             edit_and_scale,
+            scale_label,
         );
         let inline_labels = viewer_toolbar_inline_labels(
             self.width.get(),
@@ -1499,6 +1528,7 @@ impl Render for ViewerToolbarStrip {
             signed,
             self.page_digits,
             edit_and_scale,
+            scale_label,
         );
         let row_height = crate::layout_metrics::BAR;
         // The narrowest form halves the gaps between groups and the edge
@@ -1702,6 +1732,7 @@ impl Render for ViewerToolbarStrip {
                             signed,
                             page_digits,
                             edit_and_scale,
+                            scale_label,
                         ),
                         viewer_toolbar_inline_labels(
                             width,
@@ -1709,6 +1740,7 @@ impl Render for ViewerToolbarStrip {
                             signed,
                             page_digits,
                             edit_and_scale,
+                            scale_label,
                         ),
                     )
                 };

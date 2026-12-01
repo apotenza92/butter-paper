@@ -911,14 +911,20 @@ impl ToolDefaultsPanel {
 
 impl EventEmitter<ToolDefaultsEvent> for ToolDefaultsPanel {}
 
+/// The name of the panel's close button. Select has no tool properties: its
+/// panel is titled Properties, as a selected markup's is, and closes as one.
+fn tool_defaults_close_label(tool: Option<AnnotationTool>) -> String {
+    match tool {
+        None | Some(AnnotationTool::Select) => "Close properties".to_owned(),
+        Some(tool) => format!("Close {} properties", tool.label()),
+    }
+}
+
 impl Render for ToolDefaultsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tool = self.tool;
         let controls_disabled = self.disabled || self.document_id.is_none() || tool.is_none();
-        let close_label = tool.map_or_else(
-            || "Close tool properties".to_owned(),
-            |tool| format!("Close {} properties", tool.label()),
-        );
+        let close_label = tool_defaults_close_label(tool);
         // Closing only hides the panel, so it stays available while the
         // panel's controls are inert.
         let close = close_icon_button(TOOL_DEFAULTS_CLOSE_ID, close_label)
@@ -1218,6 +1224,19 @@ fn can_apply_reset(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_close_button_names_the_panel_it_closes() {
+        assert_eq!(
+            tool_defaults_close_label(Some(AnnotationTool::Select)),
+            "Close properties"
+        );
+        assert_eq!(tool_defaults_close_label(None), "Close properties");
+        assert_eq!(
+            tool_defaults_close_label(Some(AnnotationTool::TextBox)),
+            format!("Close {} properties", AnnotationTool::TextBox.label())
+        );
+    }
 
     #[gpui::test]
     fn close_stays_available_while_the_controls_are_inert(cx: &mut gpui::TestAppContext) {

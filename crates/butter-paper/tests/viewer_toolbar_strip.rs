@@ -2978,3 +2978,88 @@ fn a_tooltip_goes_when_its_button_goes_from_under_the_pointer(cx: &mut TestAppCo
         "the tooltip stays after its button went and the pointer left"
     );
 }
+
+/// The full form keeps room for the scale beside the ruler only while the
+/// page has a scale: without one, it stays until the real gap between the
+/// groups is down to the button gap. A scale set or removed lays the
+/// toolbar out again.
+#[gpui::test]
+fn the_full_form_keeps_room_for_the_scale_only_while_the_page_has_one(cx: &mut TestAppContext) {
+    use butter_paper::viewer_toolbar_strip::viewer_toolbar_form_width;
+    let (cx, entities) = worst_case_toolbar(cx, false);
+    let set_scale = |cx: &mut gpui::VisualTestContext, on: bool| {
+        entities.toolbar.update(cx, |toolbar, cx| {
+            toolbar.set_scale(
+                Some(ScaleToolbarState {
+                    page_number: 1,
+                    on,
+                    label: on.then(|| "1/32\" = 1'-0\"".into()),
+                    menu_open: false,
+                }),
+                cx,
+            );
+        });
+    };
+    let full = |scale_label: bool| {
+        f32::from(viewer_toolbar_form_width(
+            ViewerToolbarFit::Full,
+            px(16.),
+            false,
+            4,
+            true,
+            scale_label,
+        ))
+    };
+    let (with_scale, without_scale) = (full(true), full(false));
+    assert!(
+        with_scale - without_scale > 100.,
+        "{with_scale} / {without_scale}"
+    );
+    set_scale(cx, false);
+    lay_out_at(cx, &entities, without_scale);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Full, "no scale: full");
+    // Every group shows whole, and the gap between them is the button gap.
+    let toolbar = bounds(cx, VIEWER_TOOLBAR_ID);
+    let content = bounds(
+        cx,
+        butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_CONTENT_ID,
+    );
+    assert_eq!(
+        content.size.width, toolbar.size.width,
+        "the toolbar scrolls"
+    );
+    lay_out_at(cx, &entities, without_scale - 1.);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Compact);
+    lay_out_at(cx, &entities, without_scale);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Full);
+    // A scale set: no room for it in the full form at this width.
+    set_scale(cx, true);
+    lay_out_at(cx, &entities, without_scale);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Compact, "a scale set");
+    lay_out_at(cx, &entities, with_scale);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Full);
+    set_scale(cx, false);
+    lay_out_at(cx, &entities, without_scale);
+    assert_eq!(form_shown(cx), ViewerToolbarFit::Full, "the scale removed");
+
+    // The least window that shows the full form with no scale, for the
+    // handoff: two-digit unsigned and four-digit signed documents.
+    let window_extra = f32::from(butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE.width)
+        - 16. * butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_MIN_REMS;
+    for (signed, digits) in [(false, 2), (true, 4)] {
+        for scale_label in [false, true] {
+            let toolbar = viewer_toolbar_form_width(
+                ViewerToolbarFit::Full,
+                px(16.),
+                signed,
+                digits,
+                true,
+                scale_label,
+            );
+            eprintln!(
+                "full form: signed {signed}, {digits} digits, scale {scale_label}: toolbar {toolbar:?}, window {}",
+                f32::from(toolbar) + window_extra
+            );
+        }
+    }
+}

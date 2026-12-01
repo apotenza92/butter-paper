@@ -328,6 +328,90 @@ pub fn caption_lines(content: &str, style: &TextBoxStyle, box_width_pt: f64) -> 
     })
 }
 
+/// How many lines a box shows whole, of lines `heights` tall laid one
+/// under the other from `first_top` below the box's top, in a box
+/// `box_height` tall: the lines that end at or above its inner bottom edge,
+/// `inset` above its bottom. The box shows no part of a line that does not
+/// fit whole, so no sliver of the next line shows below the last. It shows
+/// its first line in any case, cut at its edge when the box is lower than
+/// that line. The canvas and the saved appearance stream show the same
+/// lines.
+pub fn whole_lines_shown(
+    heights: impl IntoIterator<Item = f64>,
+    first_top: f64,
+    box_height: f64,
+    inset: f64,
+) -> usize {
+    let bottom = box_height - inset + TEXT_FIT_TOLERANCE_PT;
+    let mut line_bottom = first_top;
+    let mut shown = 0;
+    for height in heights {
+        line_bottom += height;
+        if shown > 0 && line_bottom > bottom {
+            break;
+        }
+        shown += 1;
+    }
+    shown
+}
+
+/// [`whole_lines_shown`] for `line_count` lines `line_height` tall.
+pub fn whole_even_lines_shown(
+    line_count: usize,
+    line_height: f64,
+    first_top: f64,
+    box_height: f64,
+    inset: f64,
+) -> usize {
+    whole_lines_shown(
+        std::iter::repeat_n(line_height, line_count),
+        first_top,
+        box_height,
+        inset,
+    )
+}
+
+/// How far below a Callout's or Cloud+'s caption box top its first line
+/// starts, for `line_count` lines at `style` in a box `box_height` tall: the
+/// lines are centred in the box, and lines that do not fit start one inset
+/// below its top.
+pub fn caption_first_line_top(line_count: usize, style: &TextBoxStyle, box_height: f64) -> f64 {
+    let text_height = style.font_size_pt() * 1.15 * line_count.max(1) as f64;
+    ((box_height - text_height) * 0.5).max(style.inset_pt())
+}
+
+/// The lines a Callout's or Cloud+'s caption box shows of `content`: its
+/// lines wrapped at the box width ([`caption_lines`]), and only those that
+/// fit whole ([`whole_lines_shown`]).
+pub fn caption_shown_lines(content: &str, style: &TextBoxStyle, text_box: PdfRect) -> Vec<String> {
+    let mut lines = caption_lines(content, style, text_box.width);
+    let shown = whole_even_lines_shown(
+        lines.len(),
+        style.font_size_pt() * 1.15,
+        caption_first_line_top(lines.len(), style, text_box.height),
+        text_box.height,
+        style.inset_pt(),
+    );
+    lines.truncate(shown);
+    lines
+}
+
+/// The lines a Text Box shows of its plain `content`: its lines wrapped at
+/// the box width ([`text_box_lines`]), and only those that fit whole
+/// ([`whole_lines_shown`]).
+pub fn text_box_shown_lines(content: &str, style: &TextBoxStyle, layout: PdfRect) -> Vec<String> {
+    let mut lines = text_box_lines(content, style, layout.width);
+    let shown = whole_even_lines_shown(
+        lines.len(),
+        style.font_size_pt() * 1.15,
+        style.inset_pt(),
+        layout.height,
+        style.inset_pt(),
+    );
+    lines.truncate(shown);
+    lines
+}
+
 fn round(value: f64) -> f64 {
     let rounded = (value * 1_000_000.0).round() / 1_000_000.0;
     if rounded == 0.0 { 0.0 } else { rounded }
@@ -339,6 +423,35 @@ mod tests {
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> PdfRect {
         PdfRect::new(x, y, width, height).unwrap()
+    }
+
+    #[test]
+    fn a_box_shows_only_the_lines_that_fit_whole() {
+        // Lines 10 pt tall from 2 pt down, in a box 35 pt tall with a 2 pt
+        // inset: three lines end by 32 pt; the fourth would show a sliver.
+        assert_eq!(whole_even_lines_shown(5, 10., 2., 35., 2.), 3);
+        // A fitted box (lines and both insets) shows every line.
+        assert_eq!(whole_even_lines_shown(3, 10., 2., 34., 2.), 3);
+        assert_eq!(whole_even_lines_shown(3, 10., 2., 33.7, 2.), 3);
+        // A box lower than its first line still shows that line.
+        assert_eq!(whole_even_lines_shown(4, 10., 2., 6., 2.), 1);
+        assert_eq!(whole_even_lines_shown(0, 10., 2., 6., 2.), 0);
+        // Lines of their own heights.
+        assert_eq!(whole_lines_shown([10., 20., 5.], 0., 31., 0.), 2);
+    }
+
+    #[test]
+    fn a_caption_shows_whole_lines_centred_or_from_one_inset_down() {
+        let style = TextBoxStyle::new("Helvetica", 10., "#000000", 1.).unwrap();
+        // Two lines centred in a 44 pt box: both show.
+        assert!((caption_first_line_top(2, &style, 44.) - (44. - 23.) / 2.).abs() < 1e-9);
+        let style = style.with_layout_metrics(11.5, 4.).unwrap();
+        let content = "one\ntwo\nthree\nfour\nfive";
+        let lines = caption_shown_lines(content, &style, rect(0., 0., 200., 44.));
+        // Too many to centre: from one inset down, as many as end above the
+        // inner bottom edge: 4 + 3 × 11.5 = 38.5; a fourth would end at 50.
+        assert_eq!(caption_first_line_top(5, &style, 44.), 4.);
+        assert_eq!(lines, ["one", "two", "three"]);
     }
 
     fn by_characters(line: &str) -> f64 {

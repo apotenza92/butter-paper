@@ -472,6 +472,29 @@ pub fn init_document_workspace_actions(cx: &mut App) {
         ),
         KeyBinding::new("home", NavigateHome, Some(DOCUMENT_WORKSPACE_CONTEXT)),
         KeyBinding::new("end", NavigateEnd, Some(DOCUMENT_WORKSPACE_CONTEXT)),
+        // The stock text field moves to the start and end of its text with
+        // Cmd+Up and Cmd+Down on macOS alone; Windows and Linux use
+        // Ctrl+Home and Ctrl+End, and Shift extends the selection.
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new(
+            "ctrl-home",
+            gpui_component::input::MoveToStart,
+            Some("Input"),
+        ),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-end", gpui_component::input::MoveToEnd, Some("Input")),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new(
+            "ctrl-shift-home",
+            gpui_component::input::SelectToStart,
+            Some("Input"),
+        ),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new(
+            "ctrl-shift-end",
+            gpui_component::input::SelectToEnd,
+            Some("Input"),
+        ),
         KeyBinding::new(
             "cmd-left",
             NavigatePreviousPage,
@@ -4612,6 +4635,9 @@ struct PendingTextBoxEditor {
     /// delivers a submitting Enter as typed text too, replacing any selection
     /// before the submit handler runs; Enter submits this text instead.
     text_before_enter: String,
+    /// The box keeps its size (Auto fit to text off): the editor wraps its
+    /// text at the box width and scrolls it vertically.
+    wraps: bool,
 }
 
 #[derive(Clone)]
@@ -4629,6 +4655,8 @@ struct PendingTextBoxPresentation {
     /// A Dimension's caption breaks its line; its editor covers the line
     /// with the paper so the text being typed reads as the caption does.
     paper_backed: bool,
+    /// See [`PendingTextBoxEditor::wraps`].
+    wraps: bool,
 }
 
 #[derive(Clone)]
@@ -10058,6 +10086,7 @@ impl DocumentWorkspace {
             authority: None,
             input: input.clone(),
             text_before_enter: String::new(),
+            wraps: keeps_size,
         });
         self.pending_text_box_subscriptions.push(input_subscription);
         input_focus.focus(window, cx);
@@ -10155,42 +10184,44 @@ impl DocumentWorkspace {
             (session_state.resource_epoch, snapshot)
         };
         let baseline_revision = snapshot.revision;
-        let Some(content) = (match &target {
+        let Some((content, wraps)) = (match &target {
             PendingTextEditorTarget::Callout { id } => snapshot
                 .callouts
                 .into_iter()
                 .find(|callout| &callout.id == id)
-                .map(|callout| callout.content().to_owned()),
+                .map(|callout| (callout.content().to_owned(), !callout.text_fit().on())),
             PendingTextEditorTarget::ExistingCallout { id } => snapshot
                 .callouts
                 .into_iter()
                 .find(|callout| &callout.id == id && !callout.locked)
-                .map(|callout| callout.content().to_owned()),
+                .map(|callout| (callout.content().to_owned(), !callout.text_fit().on())),
             PendingTextEditorTarget::NewCloudPlus { id }
             | PendingTextEditorTarget::ExistingCloudPlus { id } => snapshot
                 .cloud_pluses
                 .into_iter()
                 .find(|cloud_plus| &cloud_plus.id == id && !cloud_plus.locked)
-                .map(|cloud_plus| cloud_plus.content().to_owned()),
+                .map(|cloud_plus| (cloud_plus.content().to_owned(), !cloud_plus.text_fit().on())),
             PendingTextEditorTarget::NewDimension { id }
             | PendingTextEditorTarget::ExistingDimension { id } => snapshot
                 .dimensions
                 .into_iter()
                 .find(|dimension| &dimension.id == id && !dimension.locked)
-                .map(|dimension| dimension.content().to_owned()),
+                .map(|dimension| (dimension.content().to_owned(), false)),
             PendingTextEditorTarget::ExistingTextBox { id } => snapshot
                 .text_boxes
                 .into_iter()
                 .find(|text_box| &text_box.id == id && !text_box.locked)
-                .map(|text_box| text_box.content().to_owned()),
+                .map(|text_box| (text_box.content().to_owned(), !text_box.auto_fit())),
             PendingTextEditorTarget::NewTextBox { .. } => None,
         }) else {
             return false;
         };
         let input = cx.new(|cx| {
+            // With Auto fit to text off, the box keeps its size and its text
+            // wraps at its width, as the committed markup draws it.
             TextareaState::new(window, cx)
                 .rows(3)
-                .soft_wrap(false)
+                .soft_wrap(wraps)
                 .default_value(content.clone())
         });
         let submit_on_enter = !matches!(&target, PendingTextEditorTarget::ExistingTextBox { .. });
@@ -10236,6 +10267,7 @@ impl DocumentWorkspace {
             }),
             input: input.clone(),
             text_before_enter: content,
+            wraps,
         });
         self.pending_text_box_subscriptions.push(input_subscription);
         input.update(cx, |input, cx| input.select_all(window, cx));
@@ -13379,12 +13411,19 @@ impl DocumentWorkspace {
                 }
             }
             None => {
-                // One column at the same zoom: the held page point must not
-                // pan the view past the pages' edges, so a page narrower than
-                // the view shows centred (after a page held off centre in a
-                // two-page row). A switch into pairs holds the page where it
-                // is, as a double-click's refit then moves on from there.
-                if !mode.pairs() {
+                // At the same zoom, the held page point must not pan the
+                // view past the pages' left and right edges, so a page or
+                // row narrower than the view shows centred (after a page
+                // held off centre in a two-page row, or a single page held
+                // where its pair is not). Into pairs, with motion, the page
+                // first stays where it is and the view then pans there: a
+                // double-click's refit takes over that motion without a
+                // jump.
+                let motion_running = self
+                    .view_motion
+                    .is_some_and(|motion| motion.document_id == document_id);
+                let pan_across = mode.pairs() && !motion_running && !cx.reduce_motion();
+                if !pan_across {
                     session.update(cx, |session, _| {
                         if let Some(anchor) = session.pending_zoom_anchor.as_mut() {
                             anchor.within_content_across = true;
@@ -13392,8 +13431,16 @@ impl DocumentWorkspace {
                     });
                 }
                 self.replan_viewport_now(document_id, cx);
-                // A zoom or fit still moving ends in the new view.
-                self.retarget_view_motion(document_id, cx);
+                if pan_across {
+                    self.begin_view_motion(
+                        document_id,
+                        view_motion::ViewMotionEnd::WithinPagesAcross,
+                        cx,
+                    );
+                } else {
+                    // A zoom or fit still moving ends in the new view.
+                    self.retarget_view_motion(document_id, cx);
+                }
             }
         }
         cx.notify();
@@ -23671,10 +23718,61 @@ fn live_caption_box(pending: &PendingTextBoxPresentation, committed: PdfRect) ->
     }
 }
 
-fn caption_editor_rect(fitted: PdfRect, style: &TextBoxStyle, content: &str) -> PdfRect {
+/// The width of the in-place editor's content and its right padding, for an
+/// editor box `width` wide. The content reaches past the box into clipped
+/// room at least one em wide. A box that fits its text keeps the caret and
+/// the next character there, so its one-line editor never scrolls sideways.
+/// A box that keeps its size (`wraps`) pads that room out, so its text wraps
+/// at the box's inner width, as the committed markup wraps it, and the
+/// vertical scroll bar stays in the clipped room, off the text.
+fn pending_text_editor_content_width(
+    width: Pixels,
+    font_size: Pixels,
+    inset: Pixels,
+    wraps: bool,
+) -> (Pixels, Pixels) {
+    let width = width.max(px(24.));
+    if wraps {
+        let room = font_size.max(PENDING_TEXT_EDITOR_SCROLLBAR_ROOM);
+        // The stock text area wraps its lines a fixed margin short of its
+        // padded width; the padding gives that margin back.
+        (
+            width + room,
+            inset + room - STOCK_TEXTAREA_WRAP_RIGHT_MARGIN,
+        )
+    } else {
+        (width + font_size, inset)
+    }
+}
+
+/// Clipped room for the wrapping editor's vertical scroll bar, which the
+/// stock text area draws 16 px wide at its right edge.
+const PENDING_TEXT_EDITOR_SCROLLBAR_ROOM: Pixels = px(16.);
+/// How far short of its padded width the stock text area wraps its lines
+/// (gpui-component's `RIGHT_MARGIN`).
+const STOCK_TEXTAREA_WRAP_RIGHT_MARGIN: Pixels = px(10.);
+
+/// The in-place editor of a Callout's or Cloud+'s caption: its text's lines
+/// centred in the caption box, as the caption draws them. A box that keeps
+/// its size (`wraps`) wraps its lines at its width, and an editor taller
+/// than the box fills the box and scrolls.
+fn caption_editor_rect(
+    fitted: PdfRect,
+    style: &TextBoxStyle,
+    content: &str,
+    wraps: bool,
+) -> PdfRect {
     let line_height = style.font_size_pt() * 1.15;
-    let text_height = line_height * content.split('\n').count().max(1) as f64;
-    let height = text_height + style.inset_pt() * 2.;
+    let line_count = if wraps {
+        crate::text_fit::caption_lines(content, style, fitted.width).len()
+    } else {
+        content.split('\n').count()
+    };
+    let text_height = line_height * line_count.max(1) as f64;
+    let mut height = text_height + style.inset_pt() * 2.;
+    if wraps {
+        height = height.min(fitted.height);
+    }
     PdfRect {
         y: fitted.y + (fitted.height - height) * 0.5,
         height,
@@ -23791,6 +23889,18 @@ fn paint_cloud_plus_annotation(
     let lines =
         crate::text_fit::caption_lines(&annotation.content, text_style, annotation.text_box.width);
     let line_count = lines.len().max(1) as f32;
+    // Only the lines that fit whole show: no sliver of the next one.
+    let lines = &lines[..crate::text_fit::whole_even_lines_shown(
+        lines.len(),
+        text_style.font_size_pt() * 1.15,
+        crate::text_fit::caption_first_line_top(
+            lines.len(),
+            text_style,
+            annotation.text_box.height,
+        ),
+        annotation.text_box.height,
+        text_style.inset_pt(),
+    )];
     let text_height = line_height * line_count;
     let content_bounds = Bounds::new(
         point(
@@ -26379,6 +26489,14 @@ fn annotation_layer(
                                 annotation.text_box.width,
                             );
                             let line_count = lines.len().max(1) as f32;
+                            // Only the lines that fit whole show: no sliver of the next one.
+                            let lines = &lines[..crate::text_fit::whole_even_lines_shown(
+                                lines.len(),
+                                text_style.font_size_pt() * 1.15,
+                                crate::text_fit::caption_first_line_top(lines.len(), text_style, annotation.text_box.height),
+                                annotation.text_box.height,
+                                text_style.inset_pt(),
+                            )];
                             let text_height = line_height * line_count;
                             let content_bounds = Bounds::new(
                                 point(
@@ -26721,8 +26839,7 @@ fn annotation_layer(
                             // Plain text wraps at the box's width, as the in-place editor and
                             // the saved appearance wrap it, and the box clips what lies past it
                             // (Auto fit to text off). A turned box is not clipped by the
-                            // window's upright mask, so it shows only the lines that start
-                            // inside it.
+                            // window's upright mask; both show only the lines that fit whole.
                             let edited_inline = painted_pending_text_box
                                 .as_ref()
                                 .is_some_and(|pending| pending.existing_id.as_ref() == Some(&annotation.id));
@@ -26734,19 +26851,15 @@ fn annotation_layer(
                                 // The in-place editor draws the live text.
                             } else if annotation.rich_text_runs.is_empty() {
                                 window.with_content_mask(clip, |window| {
-                                let lines = crate::text_fit::text_box_lines(
+                                // Only the lines that fit whole show, upright
+                                // or turned: no sliver of the next one.
+                                let lines = crate::text_fit::text_box_shown_lines(
                                     &annotation.content,
                                     &annotation.style,
-                                    annotation.layout_rect.width,
+                                    annotation.layout_rect,
                                 );
                                 for (line_index, line) in lines.iter().enumerate()
                                 {
-                                    if !upright
-                                        && line_height * line_index as f32
-                                            >= content_bounds.size.height.max(line_height)
-                                    {
-                                        break;
-                                    }
                                     let text: SharedString = line.to_owned().into();
                                     let run = TextRun {
                                         len: text.len(),
@@ -26787,7 +26900,16 @@ fn annotation_layer(
                                     window.text_system(),
                                 );
                                 let mut line_y = content_bounds.origin.y;
-                                for line in rich_lines {
+                                // Only the lines that fit whole show.
+                                let shown = crate::text_fit::whole_lines_shown(
+                                    rich_lines
+                                        .iter()
+                                        .map(|line| f64::from(f32::from(line.height) / scale)),
+                                    annotation.style.inset_pt(),
+                                    annotation.layout_rect.height,
+                                    annotation.style.inset_pt(),
+                                );
+                                for line in rich_lines.into_iter().take(shown) {
                                     let mut fragment_x = text_box_rich_line_x(
                                         content_bounds,
                                         line.width,
@@ -27309,6 +27431,9 @@ fn annotation_layer(
                 // Matches the committed text box, which draws text one inset
                 // in from the top.
                 let vertical_inset = px(pending.style.inset_pt() as f32 * scale);
+                let inset = px(pending.style.inset_pt() as f32 * scale);
+                let (content_width, right_padding) =
+                    pending_text_editor_content_width(bounds.size.width, font_size, inset, pending.wraps);
                 let text_colour = parse_markup_colour(pending.style.color())
                     .unwrap_or(gpui::black())
                     .opacity(pending.style.opacity() as f32);
@@ -27330,12 +27455,10 @@ fn annotation_layer(
                         .occlude()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(
-                            // The box hugs the text exactly; one em of clipped
-                            // room keeps the caret and the next character from
-                            // scrolling the single-line editor sideways.
+                            // See `pending_text_editor_content_width`.
                             gpui::div()
                                 .debug_selector(|| DOCUMENT_TEXT_BOX_EDITOR_CONTENT_ID.into())
-                                .w(bounds.size.width.max(px(24.)) + font_size)
+                                .w(content_width)
                                 .h_full()
                                 .child(
                             Textarea::new(&pending.input)
@@ -27354,7 +27477,7 @@ fn annotation_layer(
                                 .text_color(text_colour)
                                 .editor_paddings(Edges {
                                     top: vertical_inset,
-                                    right: px(pending.style.inset_pt() as f32 * scale),
+                                    right: right_padding,
                                     bottom: vertical_inset,
                                     left: px(pending.style.inset_pt() as f32 * scale),
                                 }),
@@ -30883,6 +31006,7 @@ impl Render for DocumentWorkspace {
                     display_scale: interaction.transform.pixels_per_point() as f32,
                     existing_id: id,
                     paper_backed,
+                    wraps: editor.wraps,
                 })
             });
         let semantic_snap_control = self.render_snap_settings_popover(

@@ -1727,3 +1727,62 @@ fn select_all_ends_a_selection_box_that_a_click_armed(cx: &mut TestAppContext) {
         assert!(!box_armed(&mut h), "no box follows the pointer");
     }
 }
+
+/// A two-page view after Single Page shows the current page's pair across
+/// the view as it does when the document opens in it: centred when the row
+/// is narrower than the view, and with no empty canvas beside a row wider
+/// than the view. With Cover Page Alone on and off, in Two Pages
+/// Continuous and in Two Pages.
+#[gpui::test]
+fn a_two_page_view_after_single_page_places_the_pair(cx: &mut TestAppContext) {
+    use butter_paper::document_workspace::{ActualSize, SinglePageView};
+    const SIX_PAGES: [(f32, f32); 6] = [LETTER; 6];
+    for window_width in [1800., 1280.] {
+        for cover_alone in [false, true] {
+            for two_pages in [false, true] {
+                let mut cx = cx.clone();
+                let mut h = setup(&mut cx, &SIX_PAGES);
+                h.cx.simulate_resize(size(px(window_width), px(800.)));
+                h.settle();
+                h.action(ActualSize);
+                if cover_alone {
+                    h.action(TwoPagesContinuousView);
+                    h.action(ToggleCoverPageAlone);
+                    assert!(h.view().cover_alone());
+                }
+                h.action(ContinuousView);
+                while h.current_page() < 2 {
+                    h.action(NavigateNextPage);
+                }
+                h.action(SinglePageView);
+                if two_pages {
+                    h.action(TwoPagesView);
+                } else {
+                    h.action(TwoPagesContinuousView);
+                }
+                let label =
+                    format!("{window_width} px, cover alone {cover_alone}, two pages {two_pages}");
+                assert_eq!(h.current_page(), 2, "{label}");
+                // Page 3 is the left page of its pair with the cover
+                // alone (2–3), else the right (3–4).
+                let partner = if cover_alone { 1 } else { 3 };
+                let (first, second) = (h.page(2.min(partner)), h.page(2.max(partner)));
+                let viewport = h.cx.debug_bounds(DOCUMENT_VIEWPORT_ID).unwrap();
+                let row_width = second.right() - first.left();
+                if row_width < viewport.size.width {
+                    let row_centre = (first.left() + second.right()) / 2.;
+                    assert!(
+                        f32::from((row_centre - viewport.center().x).abs()) < TOLERANCE,
+                        "{label}: the pair is off centre: {first:?} {second:?} in {viewport:?}"
+                    );
+                } else {
+                    assert!(
+                        first.left() <= viewport.left() + px(TOLERANCE)
+                            && second.right() >= viewport.right() - px(TOLERANCE),
+                        "{label}: empty canvas beside the pair: {first:?} {second:?} in {viewport:?}"
+                    );
+                }
+            }
+        }
+    }
+}

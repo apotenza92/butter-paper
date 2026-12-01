@@ -10357,7 +10357,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(
@@ -10518,7 +10518,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10549,7 +10549,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10618,7 +10618,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10647,7 +10647,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10675,7 +10675,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10706,7 +10706,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10743,7 +10743,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10940,7 +10940,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10966,7 +10966,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -10989,7 +10989,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11015,7 +11015,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11040,7 +11040,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11107,7 +11107,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11165,7 +11165,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11220,7 +11220,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11290,7 +11290,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11391,7 +11391,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11419,7 +11419,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11450,7 +11450,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11515,7 +11515,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11547,7 +11547,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11615,7 +11615,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11647,7 +11647,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -11679,7 +11679,7 @@ impl AnnotationAdapter {
                 ..
             } => {
                 require_pointer(active_pointer, pointer_id)?;
-                if point_distance_css_px(start, point, self.observed_pixels_per_point.0)
+                if point_distance_css_px(start, raw_point, self.observed_pixels_per_point.0)
                     < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
                     return Ok(PointerPhaseOutcome::SelectionChanged(Some(id)));
@@ -19549,6 +19549,50 @@ mod tests {
             adapter.snapshot(7).unwrap().callouts[0].text_box,
             PdfRect::new(100., 20., 90., 40.).unwrap()
         );
+    }
+
+    /// A still click on a selected markup selects it and moves nothing,
+    /// even where a move would snap it to a target nearby: the snap moves
+    /// the release point, not the pointer.
+    #[test]
+    fn a_still_click_beside_a_snap_target_never_moves_the_markup() {
+        let mut adapter = AnnotationAdapter::default();
+        let id = seed_callout(&mut adapter);
+        adapter
+            .documents
+            .entry(7)
+            .or_default()
+            .apply_command(AnnotationCommand::CreateAnnotation(Annotation::Rectangle(
+                RectangleAnnotation {
+                    id: MarkupId::new("snap:target").unwrap(),
+                    page_index: 0,
+                    // Its corner 4 pt from the caption box's corner (180, 60).
+                    rect: PdfRect::new(184., 64., 40., 40.).unwrap(),
+                    rotation_degrees: 0.,
+                    appearance: RectangleAppearance::default(),
+                    locked: false,
+                },
+            )))
+            .unwrap();
+        adapter.set_semantic_snap_page_size(7, 0, 612., 792.);
+        adapter.documents.get_mut(&7).unwrap().select(&id);
+        let before = adapter.snapshot(7).unwrap();
+        // Inside the caption box, clear of its handles.
+        let press = point(150., 45.);
+        adapter.pointer_down(7, 0, 1, press, 4.).unwrap();
+        assert_eq!(
+            adapter.pointer_up(1, press).unwrap(),
+            PointerPhaseOutcome::SelectionChanged(Some(id.clone()))
+        );
+        let after = adapter.snapshot(7).unwrap();
+        assert_eq!(after.callouts, before.callouts);
+        assert_eq!(after.revision, before.revision);
+        // A drag still snaps the box.
+        adapter.pointer_down(7, 0, 2, press, 4.).unwrap();
+        adapter.pointer_move(2, point(151., 46.)).unwrap();
+        let _ = adapter.pointer_up(2, point(153., 47.)).unwrap();
+        let dragged = adapter.snapshot(7).unwrap().callouts[0].text_box;
+        assert_ne!(dragged, before.callouts[0].text_box, "a drag moves the box");
     }
 
     #[test]

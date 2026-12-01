@@ -389,6 +389,7 @@ impl DocumentWorkspace {
                     crate::annotation_adapter::callout_fitted_text_box(callout, content),
                     style,
                     content,
+                    editor.wraps,
                 );
                 (Some(id.clone()), rect, style.clone())
             }
@@ -400,6 +401,7 @@ impl DocumentWorkspace {
                     crate::annotation_adapter::cloud_plus_fitted_text_box(cloud_plus, content),
                     style,
                     content,
+                    editor.wraps,
                 );
                 (Some(id.clone()), rect, style.clone())
             }
