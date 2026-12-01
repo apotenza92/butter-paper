@@ -202,8 +202,19 @@ tooltip expands the instructions when the window truncates them.
 
 ## Selection and editing
 
-- *Native:* selection never draws a line over or around a markup, so its
-  own colour, thickness and style stay visible. A selected or hovered markup
+- *Native:* selection never draws a line over a markup, so its own colour,
+  thickness and style stay visible. A selected markup whose resize handles
+  do not sit on a line of its own shows a thin frame through them, one
+  device pixel wide, in the colour of its handles (grey when locked),
+  under the handles and turned with the markup: a Text Box, a Callout's or
+  Cloud+'s caption box, an Image, a Snapshot, an Ellipse (its bounding box,
+  through its side handles), a Pen or Highlight stroke's box (none for a
+  stroke flat along one axis) and a rectangular Cloud. A Rectangle,
+  Redact, Line, Arrow, Polyline, Polygon, Dimension, Length, Area,
+  Polylength, Arc and drawn Cloud have their handles on their own line,
+  and no frame. A hovered markup has no frame. With several markups
+  selected, each shows its own handles and, by the same rule, its own
+  frame. The frame is never saved. A selected or hovered markup
   shows small square handles at the points that can be dragged: line and
   leader ends and knees, vertices, arc controls, box corners and edges (an
   aspect-locked Image's or Snapshot's corners only), turned with the markup. Handles are
@@ -503,7 +514,12 @@ tooltip expands the instructions when the window truncates them.
     the same lines. The in-place editor of an existing markup with the
     setting off wraps at the box width too, with no horizontal scroll bar,
     and scrolls its lines vertically inside the box, as a new box's editor
-    does. Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on macOS) move its
+    does. It breaks its lines at the same places as the committed markup:
+    the same width, insets, font metrics in points and word rule (a word
+    wider than the line breaks between its characters), at every zoom and
+    whatever font the screen draws. Its text area is as many whole lines
+    tall as the box shows, one inset below the box's top, and it scrolls by
+    whole lines, so no part of a line shows. Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on macOS) move its
     caret to the start and end of the text; with Shift they extend the
     selection.
   - The tool defaults of the Text Box, Callout and Cloud+ tools have the
@@ -516,7 +532,12 @@ tooltip expands the instructions when the window truncates them.
     applies the change to that box (one undo step).
 - Double-clicking a markup's text (a Text Box, or the caption of a Callout,
   Cloud+ or Dimension) edits it on the page with the word under the pointer
-  selected. Double-clicking elsewhere on a markup opens its properties. While
+  selected. The text is where the markup shows its lines, wrapped and placed
+  as on the page. A Callout's or Cloud+'s caption box holds only its text,
+  so a double-click anywhere in it edits the text, with the nearest word
+  selected when the pointer is above, below or beside the lines. While the
+  editor is open, typed letters go into it and run no tool shortcut.
+  Double-clicking elsewhere on a markup opens its properties. While
   text is being edited, a double-click in it selects a word, as in any text
   field.
 - Every markup with text (Text Box, Callout, Cloud+, Dimension) shows it in

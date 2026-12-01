@@ -89,8 +89,12 @@ pub(super) struct ChromeStyle {
 /// Style table for the feedback states: every selected markup's handles look
 /// the same, including the one with keyboard focus; hover is lighter with
 /// smaller handles; locked handles are grey; drafts carry no handles. No state
-/// draws a line over or around the markup, so its own colour and thickness
-/// stay visible.
+/// draws a line over the markup, so its own colour and thickness stay
+/// visible. A selected markup whose resize handles do not sit on a line of
+/// its own (a Text Box, a caption box, an Image, a Snapshot, an Ellipse, a
+/// Pen stroke's box, a rectangular Cloud) has a thin frame through them
+/// ([`has_selection_frame`], [`paint_selection_frame`]); it never covers the
+/// markup's own line.
 pub(super) fn chrome_style(state: ChromeState) -> ChromeStyle {
     let style = base_chrome_style(state);
     ChromeStyle {
@@ -229,6 +233,7 @@ enum DeferredChrome {
         state: ChromeState,
         hot: bool,
     },
+    Frame(Path<Pixels>, Hsla),
 }
 
 thread_local! {
@@ -261,6 +266,7 @@ pub(super) fn paint_deferred_chrome(window: &mut Window) {
                 state,
                 hot,
             } => paint_rotation_now(start, end, center, state, hot, window),
+            DeferredChrome::Frame(path, colour) => window.paint_path(path, colour),
         }
     }
 }
@@ -310,6 +316,118 @@ fn paint_handle_now(
         return;
     }
     for (path, colour) in handle_paths(center, degrees, state, hot) {
+        window.paint_path(path, colour);
+    }
+}
+
+/// The frame of a selected text box: one device pixel wide, in the colour of
+/// its handles, through the box's `corners` (upper left, upper right, lower
+/// right, lower left), where its corner handles sit. An upright frame lies on
+/// device pixel centres, as the handles do. A markup that is not selected
+/// (only hovered) has no frame.
+fn selection_frame_path(
+    corners: [Point<Pixels>; 4],
+    selected: bool,
+    state: ChromeState,
+    scale: f32,
+) -> Option<(Path<Pixels>, Hsla)> {
+    if !selected || matches!(state, ChromeState::Hover | ChromeState::Draft) {
+        return None;
+    }
+    let upright = corners[0].y == corners[1].y && corners[0].x == corners[3].x;
+    let corners = if upright {
+        corners.map(|corner| {
+            gpui::point(
+                snap_to_device_pixel_centre(corner.x, scale),
+                snap_to_device_pixel_centre(corner.y, scale),
+            )
+        })
+    } else {
+        corners
+    };
+    let mut builder = PathBuilder::stroke(px(1. / scale.max(f32::EPSILON)));
+    builder.move_to(corners[0]);
+    for corner in &corners[1..] {
+        builder.line_to(*corner);
+    }
+    builder.close();
+    let path = builder.build().ok()?;
+    Some((path, chrome_style(state).colour))
+}
+
+/// The kinds of markup whose selection chrome a frame can join.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FrameKind {
+    TextBox,
+    /// A Callout's or Cloud+'s caption box.
+    Caption,
+    Image,
+    Snapshot,
+    Ellipse,
+    /// A Pen or Highlight stroke's box; `flat` when it has no extent along
+    /// an axis, and so no box.
+    Pen {
+        flat: bool,
+    },
+    /// A Cloud; `rectangular` when it has the eight handles of a box.
+    Cloud {
+        rectangular: bool,
+    },
+    Rectangle,
+    Redact,
+    // Their painters draw no frame and so never name them; the rule and
+    // its test do.
+    #[cfg_attr(not(test), expect(dead_code))]
+    Arc,
+    /// A Line, Arrow, Polyline or Polygon.
+    #[cfg_attr(not(test), expect(dead_code))]
+    Line,
+    /// A Dimension, Length, Area or Polylength.
+    #[cfg_attr(not(test), expect(dead_code))]
+    Measurement,
+}
+
+/// Whether a selected markup of `kind` shows the thin frame through its
+/// resize handles: when its handles do not sit on a line of its own, so the
+/// frame shows the box they resize and never covers the markup's line. A
+/// Rectangle, Redact, line, path or measurement, an Arc and a drawn Cloud
+/// have their handles on their own line, and no frame.
+pub(super) fn has_selection_frame(kind: FrameKind) -> bool {
+    match kind {
+        FrameKind::TextBox
+        | FrameKind::Caption
+        | FrameKind::Image
+        | FrameKind::Snapshot
+        | FrameKind::Ellipse => true,
+        FrameKind::Pen { flat } => !flat,
+        FrameKind::Cloud { rectangular } => rectangular,
+        FrameKind::Rectangle
+        | FrameKind::Redact
+        | FrameKind::Arc
+        | FrameKind::Line
+        | FrameKind::Measurement => false,
+    }
+}
+
+/// Paints the frame of a selected markup of `kind` ([`selection_frame_path`])
+/// under its handles, when its kind has one ([`has_selection_frame`]): call
+/// it before them. It is screen chrome only, never saved.
+pub(super) fn paint_selection_frame(
+    kind: FrameKind,
+    corners: [Point<Pixels>; 4],
+    selected: bool,
+    state: ChromeState,
+    window: &mut Window,
+) {
+    if !has_selection_frame(kind) {
+        return;
+    }
+    let Some((path, colour)) =
+        selection_frame_path(corners, selected, state, window.scale_factor())
+    else {
+        return;
+    };
+    if let Some(DeferredChrome::Frame(path, colour)) = hold(DeferredChrome::Frame(path, colour)) {
         window.paint_path(path, colour);
     }
 }
@@ -591,6 +709,57 @@ mod tests {
         assert_eq!(hot.border_color, selection_colour());
         assert_eq!(hot.border_widths.top, px(2.));
         assert!(rotation_feedback_quad(center, ChromeState::Draft, false).is_none());
+    }
+
+    #[test]
+    fn a_selected_text_box_has_a_one_pixel_frame_through_its_corner_handles() {
+        let corners = [
+            gpui::point(px(10.2), px(20.)),
+            gpui::point(px(50.), px(20.)),
+            gpui::point(px(50.), px(40.)),
+            gpui::point(px(10.2), px(40.)),
+        ];
+        let (path, colour) =
+            selection_frame_path(corners, true, ChromeState::Selected, 2.).unwrap();
+        assert_eq!(colour, selection_colour());
+        // On device pixel centres: x 10.2 is device 20.4, centred at 20.5.
+        assert_eq!(f32::from(path.bounds.left()), 10.25 - 0.25);
+        assert_eq!(f32::from(path.bounds.right()), 50.25 + 0.25);
+        let (_, locked) = selection_frame_path(corners, true, ChromeState::Locked, 1.).unwrap();
+        assert_eq!(locked, locked_handle_colour());
+        // Hovered only, or not selected: no frame.
+        assert!(selection_frame_path(corners, false, ChromeState::Selected, 1.).is_none());
+        assert!(selection_frame_path(corners, true, ChromeState::Hover, 1.).is_none());
+        // A turned box keeps its corners as they are.
+        let turned = [corners[1], corners[2], corners[3], corners[0]]
+            .map(|corner| gpui::point(corner.x + px(0.3), corner.y + px(0.7)));
+        assert!(selection_frame_path(turned, true, ChromeState::Selected, 1.).is_some());
+    }
+
+    #[test]
+    fn a_frame_joins_the_handles_only_of_markups_whose_handles_are_off_their_line() {
+        for kind in [
+            FrameKind::TextBox,
+            FrameKind::Caption,
+            FrameKind::Image,
+            FrameKind::Snapshot,
+            FrameKind::Ellipse,
+            FrameKind::Pen { flat: false },
+            FrameKind::Cloud { rectangular: true },
+        ] {
+            assert!(has_selection_frame(kind), "{kind:?} has a frame");
+        }
+        for kind in [
+            FrameKind::Pen { flat: true },
+            FrameKind::Cloud { rectangular: false },
+            FrameKind::Rectangle,
+            FrameKind::Redact,
+            FrameKind::Arc,
+            FrameKind::Line,
+            FrameKind::Measurement,
+        ] {
+            assert!(!has_selection_frame(kind), "{kind:?} has no frame");
+        }
     }
 
     #[test]

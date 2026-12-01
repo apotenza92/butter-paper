@@ -53183,6 +53183,384 @@ fn the_in_place_editor_of_a_box_that_keeps_its_size_wraps_its_text(cx: &mut Test
     );
 }
 
+/// The text lines the open in-place editor shows, as its text area breaks
+/// them.
+fn in_place_editor_lines(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    cx: &mut gpui::VisualTestContext,
+) -> Vec<String> {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let input = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+        .expect("the in-place editor is open");
+    input.read_with(cx, |input, _| {
+        let value = input.value();
+        input
+            .wrapped_line_ranges()
+            .into_iter()
+            .map(|range| value[range].trim_end().to_owned())
+            .collect()
+    })
+}
+
+/// Replaces the open in-place editor's text with `text` and draws.
+fn replace_in_place_editor_text(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    text: &str,
+    cx: &mut gpui::VisualTestContext,
+) {
+    let input = workspace
+        .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+        .expect("the in-place editor is open");
+    cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            let end = input.value().len();
+            input.replace_text_in_range(Some(0..end), text, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// Sets the zoom of the open document, keeping its view mode, and draws.
+fn set_test_zoom(
+    workspace: &gpui::Entity<DocumentWorkspace>,
+    document_id: DocumentId,
+    zoom_percent: f32,
+    cx: &mut gpui::VisualTestContext,
+) {
+    workspace.update(cx, |workspace, cx| {
+        let mode = workspace
+            .document_view_state(document_id, cx)
+            .unwrap()
+            .mode();
+        workspace.set_view_configuration(document_id, mode, zoom_percent, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// The in-place editor of a Text Box, Callout or Cloud+ whose box keeps its
+/// size breaks its lines where the committed markup breaks them, at every
+/// zoom: by words, a word wider than the box by its characters, whatever
+/// font the screen draws. It shows only whole lines: its text area is as
+/// many lines tall as fit whole between the box's insets.
+#[gpui::test]
+fn the_in_place_editor_breaks_lines_where_the_committed_markup_does(cx: &mut TestAppContext) {
+    use butter_paper::text_fit::FitsText as _;
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let text = "Check before the pour and record the bar sizes in the site diary, \
+                with reinforcement-schedule-references where needed";
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+    let check = |kind: &str,
+                 box_rect: PdfRect,
+                 style: &TextBoxStyle,
+                 cx: &mut gpui::VisualTestContext| {
+        let committed = if kind == "Text Box" {
+            butter_paper::text_fit::text_box_lines(text, style, box_rect.width)
+        } else {
+            butter_paper::text_fit::caption_lines(text, style, box_rect.width)
+        };
+        assert!(committed.len() > 3, "{kind}: the text wraps: {committed:?}");
+        for zoom in [100., 75., 150.] {
+            set_test_zoom(&workspace, document_id, zoom, cx);
+            assert_eq!(
+                workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+                Some(text.to_owned()),
+                "{kind} at {zoom}%: the editor stays open"
+            );
+            assert_eq!(
+                in_place_editor_lines(&workspace, cx),
+                committed,
+                "{kind} at {zoom}%: the editor breaks its lines as the markup does"
+            );
+            // Whole lines only, one inset below the box's top.
+            let area = cx
+                .debug_bounds(butter_paper::document_workspace::DOCUMENT_TEXT_BOX_EDITOR_CONTENT_ID)
+                .unwrap();
+            let editor = cx.debug_bounds(DOCUMENT_TEXT_BOX_EDITOR_ID).unwrap();
+            let scale = f32::from(editor.size.width) / box_rect.width as f32;
+            let line_height = style.font_size_pt() as f32 * 1.15 * scale;
+            // Layout rounds the area to whole pixels.
+            let lines = (f32::from(area.size.height) / line_height).round();
+            assert!(
+                (f32::from(area.size.height) - lines * line_height).abs() < 1. && lines >= 1.,
+                "{kind} at {zoom}%: the text area is whole lines tall: {area:?} {line_height}"
+            );
+            assert!(
+                f32::from(area.size.height) + 2. * style.inset_pt() as f32 * scale
+                    <= f32::from(editor.size.height) + 0.5,
+                "{kind} at {zoom}%: the text area ends one inset above the box's bottom"
+            );
+            assert!(
+                (f32::from(area.origin.y - editor.origin.y) - style.inset_pt() as f32 * scale)
+                    .abs()
+                    < 0.5,
+                "{kind} at {zoom}%: the text area starts one inset below the box's top"
+            );
+        }
+        set_test_zoom(&workspace, document_id, 100., cx);
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+
+    // A Text Box with Auto fit to text off.
+    let id = create_test_text_box(&workspace, document_id, cx);
+    let project = page_projection(cx, document_id);
+    assert!(
+        workspace.update(cx, |workspace, cx| workspace.select_annotation(
+            document_id,
+            &id,
+            cx
+        ))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    double_click_at(cx, project(330., 352.));
+    replace_in_place_editor_text(&workspace, text, cx);
+    let text_box = snapshot(cx).text_boxes[0].clone();
+    assert!(!text_box.auto_fit());
+    check("Text Box", text_box.layout_rect, text_box.style(), cx);
+    workspace.update(cx, |workspace, cx| {
+        assert!(workspace.select_annotation(document_id, &id, cx));
+        workspace
+            .delete_selected_annotation(document_id, cx)
+            .unwrap();
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // A Callout and a Cloud+ with Auto fit to text off.
+    for tool in ["q", "k"] {
+        let id = place_caption_markup(&workspace, document_id, cx, tool);
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_selected_auto_fit(document_id, false, cx)
+            })
+            .unwrap();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let caption = |cx: &mut gpui::VisualTestContext| {
+            let snapshot = snapshot(cx);
+            if tool == "q" {
+                let callout = snapshot
+                    .callouts
+                    .iter()
+                    .find(|c| c.id == id)
+                    .unwrap()
+                    .clone();
+                assert!(!callout.text_fit().on());
+                (callout.text_box, callout.appearance.text().clone())
+            } else {
+                let cloud = snapshot
+                    .cloud_pluses
+                    .iter()
+                    .find(|c| c.id == id)
+                    .unwrap()
+                    .clone();
+                assert!(!cloud.text_fit().on());
+                (cloud.text_box, cloud.appearance.text().clone())
+            }
+        };
+        let (text_box, _) = caption(cx);
+        let project = page_projection(cx, document_id);
+        double_click_at(
+            cx,
+            project(
+                (text_box.x + text_box.width / 2.) as f32,
+                (text_box.y + text_box.height / 2.) as f32,
+            ),
+        );
+        replace_in_place_editor_text(&workspace, text, cx);
+        let (text_box, style) = caption(cx);
+        check(
+            if tool == "q" { "Callout" } else { "Cloud+" },
+            text_box,
+            &style,
+            cx,
+        );
+        workspace.update(cx, |workspace, cx| {
+            assert!(workspace.select_annotation(document_id, &id, cx));
+            workspace
+                .delete_selected_annotation(document_id, cx)
+                .unwrap();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
+/// A double-click anywhere in a selected Callout's or Cloud+'s caption box
+/// edits its text with the word under the pointer selected, whether its
+/// lines wrap and wherever they sit in the box: on its first and last
+/// lines, and above and below them in a tall box. While the caption is
+/// edited, letters type into it and run no tool shortcut.
+#[gpui::test]
+fn a_double_click_anywhere_in_a_caption_box_edits_the_word_under_it(cx: &mut TestAppContext) {
+    use butter_paper::text_fit::{TextLayoutKind, line_height_pt};
+    let (workspace, document_id, cx) = markup_text_workspace(cx);
+    let snapshot = |cx: &mut gpui::VisualTestContext| {
+        workspace
+            .read_with(cx, |workspace, cx| {
+                workspace.annotation_snapshot(document_id, cx)
+            })
+            .unwrap()
+    };
+    for tool in ["q", "k"] {
+        let id = place_caption_markup(&workspace, document_id, cx, tool);
+        let caption = |cx: &mut gpui::VisualTestContext| {
+            let snapshot = snapshot(cx);
+            if tool == "q" {
+                let callout = snapshot
+                    .callouts
+                    .iter()
+                    .find(|c| c.id == id)
+                    .unwrap()
+                    .clone();
+                (
+                    callout.text_box,
+                    callout.appearance.text().clone(),
+                    callout.content().to_owned(),
+                )
+            } else {
+                let cloud = snapshot
+                    .cloud_pluses
+                    .iter()
+                    .find(|c| c.id == id)
+                    .unwrap()
+                    .clone();
+                (
+                    cloud.text_box,
+                    cloud.appearance.text().clone(),
+                    cloud.content().to_owned(),
+                )
+            }
+        };
+        // Ten lines make the box wide and tall; with Auto fit to text off it
+        // keeps that size, and a longer line then wraps in its middle.
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_markup_content(
+                    document_id,
+                    &id,
+                    "alpha beta gamma delta\n2\n3\n4\n5\n6\n7\n8\n9\n10".to_owned(),
+                    cx,
+                )
+            })
+            .unwrap();
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_selected_auto_fit(document_id, false, cx)
+            })
+            .unwrap();
+        let words =
+            "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron";
+        workspace
+            .update(cx, |workspace, cx| {
+                workspace.set_markup_content(document_id, &id, words.to_owned(), cx)
+            })
+            .unwrap();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let (text_box, style, content) = caption(cx);
+        assert_eq!(content, words);
+        let (lines, first_top) =
+            TextLayoutKind::Caption.shown_line_ranges(&content, &style, text_box);
+        let line_height = line_height_pt(&style);
+        // Four lines or more keep the first and last clear of the side
+        // handles at the box's middle.
+        assert!(lines.len() >= 4, "{tool}: the caption wraps: {lines:?}");
+        assert!(
+            first_top > style.inset_pt() + line_height,
+            "{tool}: the box is taller than its text"
+        );
+        let top = text_box.y + text_box.height;
+        let line_y = |index: usize| top - first_top - line_height * (index as f64 + 0.5);
+        let left = text_box.x + style.inset_pt() + 1.;
+        let first = &content[lines[0].clone()];
+        let last = &content[lines.last().unwrap().clone()];
+        let first_word = 0..first.split(' ').next().unwrap().len();
+        let last_start = lines.last().unwrap().start;
+        let last_word = last_start..last_start + last.split(' ').next().unwrap().len();
+        for (label, y, expected) in [
+            // Clear of the corner resize handles.
+            ("near the top of the box", top - 10., first_word.clone()),
+            ("on the first line", line_y(0), first_word.clone()),
+            (
+                "on the last line",
+                line_y(lines.len() - 1),
+                last_word.clone(),
+            ),
+            (
+                "near the bottom of the box",
+                text_box.y + 10.,
+                last_word.clone(),
+            ),
+        ] {
+            let project = page_projection(cx, document_id);
+            double_click_at(cx, project(left as f32, y as f32));
+            assert_eq!(
+                workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+                Some(words.to_owned()),
+                "{tool} {label}: a double-click edits the caption"
+            );
+            let input = workspace
+                .read_with(cx, |workspace, _| workspace.pending_text_box_input())
+                .unwrap();
+            assert_eq!(
+                input.read_with(cx, |input, _| input.selected_range()),
+                expected,
+                "{tool} {label}: the word under the pointer is selected"
+            );
+            cx.simulate_keystrokes("escape");
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.simulate_keystrokes("escape");
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(
+                workspace.update(cx, |workspace, cx| workspace.select_annotation(
+                    document_id,
+                    &id,
+                    cx
+                ))
+            );
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+
+        // Letters type into the open caption; "i" opens no Insert Image.
+        let project = page_projection(cx, document_id);
+        double_click_at(cx, project(left as f32, line_y(0) as f32));
+        cx.simulate_keystrokes("i");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            workspace.read_with(cx, |workspace, cx| workspace.pending_text_box_value(cx)),
+            Some(words.replacen("alpha", "i", 1)),
+            "{tool}: the letter types into the caption"
+        );
+        assert_eq!(
+            workspace.read_with(cx, |workspace, cx| workspace
+                .annotation_tool(document_id, cx)),
+            Some(AnnotationTool::Select),
+            "{tool}: the letter runs no tool shortcut"
+        );
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        workspace.update(cx, |workspace, cx| {
+            assert!(workspace.select_annotation(document_id, &id, cx));
+            workspace
+                .delete_selected_annotation(document_id, cx)
+                .unwrap();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
 /// A double-click on a Cloud+'s text edits that text on the page, with the
 /// word under the pointer selected, as in a Text Box or Callout. A
 /// double-click on its cloud opens its properties, as on other markups.

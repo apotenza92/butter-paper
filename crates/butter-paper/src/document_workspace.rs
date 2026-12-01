@@ -4638,6 +4638,18 @@ struct PendingTextBoxEditor {
     /// The box keeps its size (Auto fit to text off): the editor wraps its
     /// text at the box width and scrolls it vertically.
     wraps: bool,
+    /// What the editor's line breaker was made for, while it wraps: the
+    /// editor breaks its lines where the committed markup does.
+    line_breaker_key: Option<PendingTextLineBreakerKey>,
+}
+
+/// The kind, box width and text style an in-place editor's line breaker
+/// was made for: a change of any of them makes a new one.
+#[derive(Clone, Debug, PartialEq)]
+struct PendingTextLineBreakerKey {
+    kind: crate::text_fit::TextLayoutKind,
+    box_width_pt: f64,
+    style: TextBoxStyle,
 }
 
 #[derive(Clone)]
@@ -9688,6 +9700,60 @@ impl DocumentWorkspace {
             .map(|editor| editor.input.clone())
     }
 
+    /// Makes a wrapping in-place editor break its lines where the committed
+    /// markup breaks them ([`crate::text_fit::TextLayoutKind::line_breaks`]):
+    /// the same width, insets and font metrics in points, so the editor and
+    /// the markup show the same lines at every zoom, whatever font the
+    /// screen draws. A new breaker is made only when the box width or the
+    /// style changes.
+    fn sync_pending_text_editor_line_breaker(
+        &mut self,
+        text_system: &gpui::WindowTextSystem,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.pending_text_box_editor.as_ref() else {
+            return;
+        };
+        let kind = match &editor.target {
+            PendingTextEditorTarget::NewTextBox { .. }
+            | PendingTextEditorTarget::ExistingTextBox { .. } => {
+                Some(crate::text_fit::TextLayoutKind::TextBox)
+            }
+            PendingTextEditorTarget::Callout { .. }
+            | PendingTextEditorTarget::ExistingCallout { .. }
+            | PendingTextEditorTarget::NewCloudPlus { .. }
+            | PendingTextEditorTarget::ExistingCloudPlus { .. } => {
+                Some(crate::text_fit::TextLayoutKind::Caption)
+            }
+            PendingTextEditorTarget::NewDimension { .. }
+            | PendingTextEditorTarget::ExistingDimension { .. } => None,
+        };
+        let key = kind.filter(|_| editor.wraps).and_then(|kind| {
+            let (_, rect, style) = self.pending_text_editor_layout(text_system, cx)?;
+            Some(PendingTextLineBreakerKey {
+                kind,
+                box_width_pt: rect.width,
+                style,
+            })
+        });
+        let Some(editor) = self.pending_text_box_editor.as_mut() else {
+            return;
+        };
+        if editor.line_breaker_key == key {
+            return;
+        }
+        let breaker: Option<gpui_component::input::LineBreaker> = key.clone().map(|key| {
+            std::rc::Rc::new(move |paragraph: &str| {
+                key.kind
+                    .line_breaks(paragraph, &key.style, key.box_width_pt)
+            }) as gpui_component::input::LineBreaker
+        });
+        editor.line_breaker_key = key;
+        editor
+            .input
+            .update(cx, |input, cx| input.set_line_breaker(breaker, cx));
+    }
+
     pub fn right_rail_scroll_offset(&self) -> gpui::Point<Pixels> {
         self.right_rail_scroll.offset()
     }
@@ -10087,6 +10153,7 @@ impl DocumentWorkspace {
             input: input.clone(),
             text_before_enter: String::new(),
             wraps: keeps_size,
+            line_breaker_key: None,
         });
         self.pending_text_box_subscriptions.push(input_subscription);
         input_focus.focus(window, cx);
@@ -10268,6 +10335,7 @@ impl DocumentWorkspace {
             input: input.clone(),
             text_before_enter: content,
             wraps,
+            line_breaker_key: None,
         });
         self.pending_text_box_subscriptions.push(input_subscription);
         input.update(cx, |input, cx| input.select_all(window, cx));
@@ -23504,6 +23572,7 @@ fn paint_shape_feedback(
     annotation: &SceneRectangle,
     ellipse: bool,
     allow_rotation: bool,
+    frame_kind: interaction_chrome::FrameKind,
     transform: &PageTransform,
     origin: Point<Pixels>,
     hovered_id: Option<&MarkupId>,
@@ -23535,6 +23604,27 @@ fn paint_shape_feedback(
         interaction_chrome::rotation_feedback_radius(state, false),
     );
     let handle_state = interaction_chrome::handle_state(state, annotation.locked);
+    if interaction_chrome::has_selection_frame(frame_kind) {
+        // The frame of the box the handles resize, turned with the markup:
+        // an Ellipse's side handles sit on it, its corner handles on its
+        // own line inside it.
+        let [north_west, _, north_east, _, south_east, _, south_west, _] = shape_feedback_geometry(
+            annotation.rect,
+            annotation.rotation_degrees,
+            false,
+            transform,
+            origin,
+            0.,
+        )
+        .handles;
+        interaction_chrome::paint_selection_frame(
+            frame_kind,
+            [north_west, north_east, south_east, south_west],
+            annotation.selected,
+            handle_state,
+            window,
+        );
+    }
     {
         // Stems precede resize handles: sideways-page projection can cross a corner.
         if annotation.selected
@@ -23661,6 +23751,7 @@ fn paint_ellipse_annotations(
             &annotation,
             true,
             true,
+            interaction_chrome::FrameKind::Ellipse,
             transform,
             page_bounds.origin,
             hovered_id,
@@ -23979,6 +24070,21 @@ fn paint_cloud_plus_annotation(
             .collect::<Vec<_>>();
         let state = interaction_chrome::handle_state(state, annotation.locked);
         {
+            // A thin frame through the caption box's corner handles, under
+            // them.
+            interaction_chrome::paint_selection_frame(
+                interaction_chrome::FrameKind::Caption,
+                caption_frame_corners(
+                    annotation.text_box,
+                    crate::annotation_model::caption_box_border_inset_pt(
+                        annotation.appearance.leader().stroke_width_pt(),
+                    ),
+                    &project,
+                ),
+                annotation.selected,
+                state,
+                window,
+            );
             let cloud_count = projected_cloud.len();
             let resize_end = cloud_count + RectangleResizeHandle::ALL.len();
             for (index, center) in projected_cloud.into_iter().enumerate() {
@@ -24022,6 +24128,22 @@ fn paint_cloud_plus_annotation(
             }
         }
     }
+}
+
+/// The corners of a Callout's or Cloud+'s caption box where its corner
+/// handles sit (upper left, upper right, lower right, lower left), on screen.
+fn caption_frame_corners(
+    text_box: PdfRect,
+    inset: f64,
+    project: &impl Fn(PdfPoint) -> Point<Pixels>,
+) -> [Point<Pixels>; 4] {
+    [
+        RectangleResizeHandle::NorthWest,
+        RectangleResizeHandle::NorthEast,
+        RectangleResizeHandle::SouthEast,
+        RectangleResizeHandle::SouthWest,
+    ]
+    .map(|handle| project(handle.inset_point(text_box, inset)))
 }
 
 fn paint_caption_leader(
@@ -24366,6 +24488,7 @@ fn paint_redact_annotations(
             },
             false,
             false,
+            interaction_chrome::FrameKind::Redact,
             transform,
             page_bounds.origin,
             hovered_id,
@@ -25999,7 +26122,7 @@ fn annotation_layer(
                                         .opacity(annotation.appearance.opacity() as f32);
                                     window.paint_path(path, color);
                                 }
-                                paint_shape_feedback(&annotation, false, true, &transform, page_bounds.origin,
+                                paint_shape_feedback(&annotation, false, true, interaction_chrome::FrameKind::Rectangle, &transform, page_bounds.origin,
                                     hovered_id, focused_id, annotation_candidate, hot_handle.as_ref(), window);
                                 continue;
                             }
@@ -26068,7 +26191,7 @@ fn annotation_layer(
                                     }
                                 }
                             }
-                            paint_shape_feedback(&annotation, false, true, &transform, page_bounds.origin,
+                            paint_shape_feedback(&annotation, false, true, interaction_chrome::FrameKind::Rectangle, &transform, page_bounds.origin,
                                 hovered_id, focused_id, annotation_candidate, hot_handle.as_ref(), window);
                         }
                         crate::annotation_model::SceneAnnotation::Ellipse(annotation) => paint_ellipse_annotations(
@@ -26350,6 +26473,22 @@ fn annotation_layer(
                                     } else {
                                         annotation.points.clone()
                                     };
+                                    // A rectangular cloud: a thin frame through its eight
+                                    // handles, which sit inside its scallops. A drawn
+                                    // cloud's handles sit on its own line: no frame.
+                                    if annotation.rectangular
+                                        && let [north_west, _, north_east, _, south_east, _, south_west, _] =
+                                            handle_points.as_slice()
+                                    {
+                                        interaction_chrome::paint_selection_frame(
+        interaction_chrome::FrameKind::Cloud { rectangular: true },
+                                            [*north_west, *north_east, *south_east, *south_west]
+                                                .map(project),
+                                            annotation.selected,
+                                            state,
+                                            window,
+                                        );
+                                    }
                                     for (index, center) in
                                         handle_points.into_iter().map(project).enumerate()
                                     {
@@ -26564,12 +26703,24 @@ fn annotation_layer(
                             {
                                 let state = interaction_chrome::handle_state(state, annotation.locked);
                                 {
+                                    let caption_inset = crate::annotation_model::caption_box_border_inset_pt(
+                                        annotation.appearance.line().stroke_width_pt(),
+                                    );
+                                    // A thin frame through the caption box's corner handles,
+                                    // under them.
+                                    interaction_chrome::paint_selection_frame(
+        interaction_chrome::FrameKind::Caption,
+                                        caption_frame_corners(annotation.text_box, caption_inset, &project),
+                                        annotation.selected,
+                                        state,
+                                        window,
+                                    );
                                     for (index, handle) in
                                         RectangleResizeHandle::ALL.into_iter().enumerate()
                                     {
                                         if annotation.feedback.handle_visible(index) {
                                             interaction_chrome::paint_feedback_handle(
-                                                project(handle.inset_point(annotation.text_box, crate::annotation_model::caption_box_border_inset_pt(annotation.appearance.line().stroke_width_pt()))),
+                                                project(handle.inset_point(annotation.text_box, caption_inset)),
                                                 state,
                                                 hot_handle.as_ref().is_some_and(
                                                     |(id, hot_index)| {
@@ -26780,6 +26931,24 @@ fn annotation_layer(
                                 )
                             {
                                 let state = interaction_chrome::handle_state(state, annotation.locked);
+                                // A thin frame on the box around the ink, through its
+                                // handles; a stroke flat along an axis has no box.
+                                if resize_box.handles().len() == RectangleResizeHandle::ALL.len() {
+                                    let outer = resize_box.outer();
+                                    interaction_chrome::paint_selection_frame(
+        interaction_chrome::FrameKind::Pen { flat: false },
+                                        [
+                                            RectangleResizeHandle::NorthWest,
+                                            RectangleResizeHandle::NorthEast,
+                                            RectangleResizeHandle::SouthEast,
+                                            RectangleResizeHandle::SouthWest,
+                                        ]
+                                        .map(|handle| project(handle.point(outer))),
+                                        annotation.selected,
+                                        state,
+                                        window,
+                                    );
+                                }
                                 for (index, center) in resize_box.handles() {
                                     if annotation.feedback.handle_visible(index) {
                                         interaction_chrome::paint_feedback_handle(
@@ -26955,6 +27124,16 @@ fn annotation_layer(
                                 );
                                 {
                                     let state = interaction_chrome::handle_state(state, annotation.locked);
+                                    // A thin frame through its corner handles, under them.
+                                    let [north_west, _, north_east, _, south_east, _, south_west, _] =
+                                        geometry.handles;
+                                    interaction_chrome::paint_selection_frame(
+        interaction_chrome::FrameKind::TextBox,
+                                        [north_west, north_east, south_east, south_west],
+                                        annotation.selected,
+                                        state,
+                                        window,
+                                    );
                                     let rotation_index = RectangleResizeHandle::ALL.len();
                                     if annotation.selected
                                         && !annotation.locked
@@ -27172,6 +27351,16 @@ fn annotation_layer(
                                 );
                                 {
                                     let state = interaction_chrome::handle_state(state, annotation.locked);
+                                    // A thin frame through its corner handles, under them.
+                                    let [north_west, _, north_east, _, south_east, _, south_west, _] =
+                                        geometry.handles;
+                                    interaction_chrome::paint_selection_frame(
+        interaction_chrome::FrameKind::Snapshot,
+                                        [north_west, north_east, south_east, south_west],
+                                        annotation.selected,
+                                        state,
+                                        window,
+                                    );
                                     let rotation_index = RectangleResizeHandle::ALL.len();
                                     if annotation.selected
                                         && !annotation.locked
@@ -27271,6 +27460,16 @@ fn annotation_layer(
                                 );
                                 {
                                     let state = interaction_chrome::handle_state(state, annotation.locked);
+                                    // A thin frame through its corner handles, under them.
+                                    let [north_west, _, north_east, _, south_east, _, south_west, _] =
+                                        geometry.handles;
+                                    interaction_chrome::paint_selection_frame(
+        interaction_chrome::FrameKind::Image,
+                                        [north_west, north_east, south_east, south_west],
+                                        annotation.selected,
+                                        state,
+                                        window,
+                                    );
                                     let rotation_index = RectangleResizeHandle::ALL.len();
                                     if annotation.selected
                                         && !annotation.locked
@@ -27427,13 +27626,38 @@ fn annotation_layer(
             pending_text_box_overlay,
             |layer, (pending, bounds, scale)| {
                 let font_size = px(pending.style.font_size_pt() as f32 * scale);
-                let line_height = px(pending.style.line_height_pt() as f32 * scale);
+                // A Text Box, Callout or Cloud+ editor spaces its lines as the
+                // committed markup does; a Dimension's caption as its style says.
+                let line_height_pt = if pending.paper_backed {
+                    pending.style.line_height_pt()
+                } else {
+                    crate::text_fit::line_height_pt(&pending.style)
+                };
+                let line_height = px(line_height_pt as f32 * scale);
                 // Matches the committed text box, which draws text one inset
                 // in from the top.
                 let vertical_inset = px(pending.style.inset_pt() as f32 * scale);
                 let inset = px(pending.style.inset_pt() as f32 * scale);
                 let (content_width, right_padding) =
                     pending_text_editor_content_width(bounds.size.width, font_size, inset, pending.wraps);
+                // A box that keeps its size shows only whole lines, as the
+                // committed markup does: the text area between its insets is
+                // as many lines tall as fit whole, and clips at that edge, so
+                // its scrolled lines never show a part of a line.
+                let whole_lines = pending.wraps.then(|| {
+                    let inset_pt = pending.style.inset_pt();
+                    crate::text_fit::whole_even_lines_shown(
+                        usize::MAX,
+                        line_height_pt,
+                        inset_pt,
+                        pending.rect.height,
+                        inset_pt,
+                    )
+                });
+                // Rounded up to a whole pixel, as layout rounds it, so the
+                // last whole line is never cut.
+                let text_area_height =
+                    whole_lines.map(|lines| (line_height * lines as f32).ceil());
                 let text_colour = parse_markup_colour(pending.style.color())
                     .unwrap_or(gpui::black())
                     .opacity(pending.style.opacity() as f32);
@@ -27459,7 +27683,15 @@ fn annotation_layer(
                             gpui::div()
                                 .debug_selector(|| DOCUMENT_TEXT_BOX_EDITOR_CONTENT_ID.into())
                                 .w(content_width)
-                                .h_full()
+                                .map(|content| match text_area_height {
+                                    Some(height) => content
+                                        .absolute()
+                                        .left_0()
+                                        .top(vertical_inset)
+                                        .h(height)
+                                        .overflow_hidden(),
+                                    None => content.h_full(),
+                                })
                                 .child(
                             Textarea::new(&pending.input)
                                 .aria_label("Text box content")
@@ -27476,9 +27708,9 @@ fn annotation_layer(
                                 .line_height(line_height)
                                 .text_color(text_colour)
                                 .editor_paddings(Edges {
-                                    top: vertical_inset,
+                                    top: if text_area_height.is_some() { px(0.) } else { vertical_inset },
                                     right: right_padding,
-                                    bottom: vertical_inset,
+                                    bottom: if text_area_height.is_some() { px(0.) } else { vertical_inset },
                                     left: px(pending.style.inset_pt() as f32 * scale),
                                 }),
                                 ),
@@ -30970,6 +31202,7 @@ impl Render for DocumentWorkspace {
             .and_then(|session| session.read(cx).annotations.focused_id(document_id.value()));
         let hovered_annotation = self.hovered_annotation.clone();
         let hot_annotation_handle = self.hot_annotation_handle.clone();
+        self.sync_pending_text_editor_line_breaker(window.text_system(), cx);
         let pending_text_box_presentation = self
             .pending_text_box_editor
             .as_ref()

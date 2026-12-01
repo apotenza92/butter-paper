@@ -41,6 +41,13 @@ All notable Butter Paper changes are recorded here.
   pointer moved (gpui-kit 14bb3df).
 - The close button of the Properties panel with the Select tool is named
   "Close properties". Before, it was "Close Select properties".
+- After the window changes size (for example Win+Left), a tooltip opens
+  only when the pointer moves onto a button again, and it shows the
+  current text. Before, the window's new layout under a still pointer
+  opened a tooltip with old text, such as "Zoom 191%" for a zoom of 131%.
+- On Windows, a tooltip hides when the pointer leaves the window in one
+  move. Before, it stayed, because Windows reports this only as the window
+  no longer being under the pointer (gpui-kit 805d428).
 
 ### Views
 
@@ -115,6 +122,22 @@ All notable Butter Paper changes are recorded here.
 - A box with Auto fit to text off shows only the lines that fit whole, on
   the page and in the saved PDF. Before, a thin part of the next line could
   show at the bottom of the box.
+- The text editor on the page breaks the lines of a Text Box, Callout or
+  Cloud+ with Auto fit to text off at the same places as the box shows them
+  after you finish, at every zoom and in every font. Before, the editor
+  could break lines at different words or inside a word, mostly on
+  Windows. The editor also shows only whole lines, and scrolls by whole
+  lines. Before, a part of a line showed at its top or bottom.
+- A double-click anywhere in a selected Callout's or Cloud+'s caption box
+  edits its text with the word under the pointer selected, or the nearest
+  word when the pointer is above or below the text. Before, only a band at
+  the middle of the box opened the editor, and it always selected the
+  first word. Letters typed in the editor never run tool shortcuts.
+- A selected Text Box, Callout or Cloud+ caption box, Image, Snapshot,
+  Ellipse, Pen or Highlight stroke box and rectangular Cloud shows a thin
+  frame through its resize handles, in the colour of the handles, turned
+  with the markup. Markups whose handles sit on their own line (Rectangle,
+  Redact, lines, paths, measurements, Arc, a drawn Cloud) have no frame.
 - Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down on macOS) go to the start
   and end of the text in a markup's text editor on the page, and with
   Shift they select to there. Before, Ctrl+Home and Ctrl+End did nothing.

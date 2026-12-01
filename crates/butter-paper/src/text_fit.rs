@@ -239,93 +239,208 @@ pub fn caption_box_height(content: &str, style: &TextBoxStyle) -> f64 {
 /// The lines a box shows of `content` when its text area is `max_width_pt`
 /// wide, as `measure` gives the width of a line in points. A line wider than
 /// the area wraps after its last whole word that fits, and a word wider than
-/// the area wraps between its characters, as the in-place editor wraps. A
-/// box fitted to its text is never narrower than its lines, so its lines do
-/// not wrap. Lines below the box are not removed here: the box clips them.
+/// the area wraps between its characters. The in-place editor breaks its
+/// lines at the same places ([`line_breaks`]). A box fitted to its text is
+/// never narrower than its lines, so its lines do not wrap. Lines below the
+/// box are not removed here: the box clips them.
 pub fn wrapped_lines(
     content: &str,
     max_width_pt: f64,
     measure: impl Fn(&str) -> f64,
 ) -> Vec<String> {
     let content = content.replace("\r\n", "\n").replace('\r', "\n");
+    wrapped_line_ranges(&content, max_width_pt, measure)
+        .into_iter()
+        .map(|range| content[range].to_owned())
+        .collect()
+}
+
+/// Where the in-place editor breaks `paragraph`, one line of text with no
+/// line break, in a text area `max_width_pt` wide: the byte offset at which
+/// each of its lines after the first starts. These are the lines of
+/// [`wrapped_lines`], so the editor and the committed markup break the
+/// same text at the same places, whatever font the editor shows.
+pub fn line_breaks(
+    paragraph: &str,
+    max_width_pt: f64,
+    measure: impl Fn(&str) -> f64,
+) -> Vec<usize> {
+    let paragraph = paragraph.strip_suffix('\r').unwrap_or(paragraph);
+    wrapped_line_ranges(paragraph, max_width_pt, measure)
+        .into_iter()
+        .skip(1)
+        .map(|range| range.start)
+        .collect()
+}
+
+/// The byte range in `content` (lines ended by `\n`) of each line of
+/// [`wrapped_lines`]. A wrapped line's range leaves out the spaces at its
+/// end; the next line starts at the next word.
+fn wrapped_line_ranges(
+    content: &str,
+    max_width_pt: f64,
+    measure: impl Fn(&str) -> f64,
+) -> Vec<std::ops::Range<usize>> {
     let limit = max_width_pt + TEXT_FIT_TOLERANCE_PT;
     let fits = |line: &str| measure(line.trim_end()) <= limit;
-    let mut lines = Vec::new();
+    let trimmed =
+        |text: &str, start: usize, end: usize| start..start + text[start..end].trim_end().len();
+    let mut ranges = Vec::new();
+    let mut base = 0;
     for paragraph in content.split('\n') {
+        let offset = base;
+        base += paragraph.len() + 1;
+        let paragraph = paragraph.strip_suffix('\r').unwrap_or(paragraph);
         if !max_width_pt.is_finite() || fits(paragraph) {
-            lines.push(paragraph.to_owned());
+            ranges.push(offset..offset + paragraph.len());
             continue;
         }
-        let mut line = String::new();
-        for word in words_with_spaces(paragraph) {
-            let mut joined = line.clone();
-            joined.push_str(word);
-            if fits(&joined) {
-                line = joined;
+        let mut push = |range: std::ops::Range<usize>| {
+            ranges.push(offset + range.start..offset + range.end);
+        };
+        // The line being filled is `paragraph[start..end]`; it always ends
+        // where the next word starts.
+        let (mut start, mut end) = (0, 0);
+        for (word_start, word) in words_with_spaces(paragraph) {
+            let word_end = word_start + word.len();
+            if fits(&paragraph[start..word_end]) {
+                end = word_end;
                 continue;
             }
-            if !line.trim_end().is_empty() {
-                lines.push(line.trim_end().to_owned());
-                line.clear();
+            if !paragraph[start..end].trim_end().is_empty() {
+                push(trimmed(paragraph, start, end));
+                (start, end) = (word_start, word_start);
             }
+            let letters = word_end - word.trim_start().len();
             if fits(word) {
-                line.push_str(word.trim_start());
+                if start == end {
+                    start = letters;
+                }
+                end = word_end;
                 continue;
             }
             // A word wider than the box wraps between its characters, with
             // at least one character on each line.
-            for character in word.trim_start().chars() {
-                let mut joined = line.clone();
-                joined.push(character);
-                if line.is_empty() || fits(&joined) {
-                    line = joined;
+            for (index, character) in paragraph[letters..word_end].char_indices() {
+                let next = letters + index + character.len_utf8();
+                if start == end || fits(&paragraph[start..next]) {
+                    end = next;
                 } else {
-                    lines.push(line.trim_end().to_owned());
-                    line = character.to_string();
+                    push(trimmed(paragraph, start, end));
+                    (start, end) = (letters + index, next);
                 }
             }
         }
-        lines.push(line.trim_end().to_owned());
+        push(trimmed(paragraph, start, end));
     }
-    lines
+    ranges
 }
 
 /// `paragraph` cut after each run of spaces: every part is a word and the
-/// spaces after it.
-fn words_with_spaces(paragraph: &str) -> Vec<&str> {
+/// spaces after it, with its byte offset in `paragraph`.
+fn words_with_spaces(paragraph: &str) -> Vec<(usize, &str)> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut in_space = false;
     for (index, character) in paragraph.char_indices() {
         let space = character.is_whitespace();
         if in_space && !space {
-            parts.push(&paragraph[start..index]);
+            parts.push((start, &paragraph[start..index]));
             start = index;
         }
         in_space = space;
     }
     if start < paragraph.len() {
-        parts.push(&paragraph[start..]);
+        parts.push((start, &paragraph[start..]));
     }
     parts
+}
+
+/// Which markup's text a box holds: each kind measures its lines as its
+/// saved appearance draws them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextLayoutKind {
+    /// A Text Box's plain text, bold when its weight is 600 or more.
+    TextBox,
+    /// A Callout's or Cloud+'s caption, never bold.
+    Caption,
+}
+
+impl TextLayoutKind {
+    /// The width in points of one line of text at `style`.
+    pub fn line_width_pt(self, line: &str, style: &TextBoxStyle) -> f64 {
+        let bold = self == Self::TextBox && style.weight() >= 600;
+        crate::pdf_engine::appearance_line_width_pt(line, style, bold)
+    }
+
+    /// The lines of `content` in a box `box_width_pt` wide (see
+    /// [`wrapped_lines`]).
+    pub fn lines(self, content: &str, style: &TextBoxStyle, box_width_pt: f64) -> Vec<String> {
+        // `caption_box_width` adds 2 pt of slack that the text does not use.
+        wrapped_lines(content, box_width_pt - style.inset_pt() * 2., |line| {
+            self.line_width_pt(line, style)
+        })
+    }
+
+    /// The byte range in `content` of each line it shows in `text_box`,
+    /// and how far below the box's top the first starts: its lines wrapped
+    /// at the box width ([`Self::lines`]), only those that fit whole, from
+    /// one inset down in a Text Box and centred (or one inset down when
+    /// they do not fit) in a caption box.
+    pub fn shown_line_ranges(
+        self,
+        content: &str,
+        style: &TextBoxStyle,
+        text_box: PdfRect,
+    ) -> (Vec<std::ops::Range<usize>>, f64) {
+        let mut ranges =
+            wrapped_line_ranges(content, text_box.width - style.inset_pt() * 2., |line| {
+                self.line_width_pt(line, style)
+            });
+        let first_top = match self {
+            Self::TextBox => style.inset_pt(),
+            Self::Caption => caption_first_line_top(ranges.len(), style, text_box.height),
+        };
+        ranges.truncate(whole_even_lines_shown(
+            ranges.len(),
+            line_height_pt(style),
+            first_top,
+            text_box.height,
+            style.inset_pt(),
+        ));
+        (ranges, first_top)
+    }
+
+    /// Where the in-place editor breaks `paragraph` in a box `box_width_pt`
+    /// wide: the same places as [`Self::lines`] (see [`line_breaks`]).
+    pub fn line_breaks(
+        self,
+        paragraph: &str,
+        style: &TextBoxStyle,
+        box_width_pt: f64,
+    ) -> Vec<usize> {
+        line_breaks(paragraph, box_width_pt - style.inset_pt() * 2., |line| {
+            self.line_width_pt(line, style)
+        })
+    }
+}
+
+/// The height in points of one line of a Text Box, Callout or Cloud+, on the
+/// canvas, in its saved appearance and in its in-place editor.
+pub fn line_height_pt(style: &TextBoxStyle) -> f64 {
+    style.font_size_pt() * 1.15
 }
 
 /// The lines of a Text Box's plain text in its box (see [`wrapped_lines`]),
 /// measured as its saved appearance draws them.
 pub fn text_box_lines(content: &str, style: &TextBoxStyle, box_width_pt: f64) -> Vec<String> {
-    let bold = style.weight() >= 600;
-    wrapped_lines(content, box_width_pt - style.inset_pt() * 2., |line| {
-        crate::pdf_engine::appearance_line_width_pt(line, style, bold)
-    })
+    TextLayoutKind::TextBox.lines(content, style, box_width_pt)
 }
 
 /// The lines of a Callout or Cloud+ caption in its box (see
 /// [`wrapped_lines`]), measured as its saved appearance draws them.
 pub fn caption_lines(content: &str, style: &TextBoxStyle, box_width_pt: f64) -> Vec<String> {
-    // `caption_box_width` adds 2 pt of slack that the text does not use.
-    wrapped_lines(content, box_width_pt - style.inset_pt() * 2., |line| {
-        crate::pdf_engine::appearance_line_width_pt(line, style, false)
-    })
+    TextLayoutKind::Caption.lines(content, style, box_width_pt)
 }
 
 /// How many lines a box shows whole, of lines `heights` tall laid one
@@ -481,6 +596,40 @@ mod tests {
             wrapped_lines("abcde", 49.6, by_characters),
             vec!["abcde".to_owned()]
         );
+    }
+
+    #[test]
+    fn the_editor_breaks_a_paragraph_where_its_lines_wrap() {
+        // Each break is where the next wrapped line starts: after the
+        // spaces that end a line, or between a long word's characters.
+        assert_eq!(line_breaks("ab cd ef", 50., by_characters), vec![6]);
+        assert_eq!(line_breaks("abcdefgh ij", 40., by_characters), vec![4, 9]);
+        assert_eq!(line_breaks("ab   cd", 20., by_characters), vec![5]);
+        assert!(line_breaks("ab cd", 50., by_characters).is_empty());
+        for (content, width) in [
+            (
+                "Check before the pour and record the bar sizes in the site diary",
+                70.,
+            ),
+            (
+                "Short note more text that is much longer than its box",
+                150.,
+            ),
+            ("thickness at   the north edge", 60.),
+            ("  leading spaces then words", 80.),
+            ("façade über straße", 40.),
+        ] {
+            let lines = wrapped_lines(content, width, by_characters);
+            let mut starts = vec![0];
+            starts.extend(line_breaks(content, width, by_characters));
+            let ends = starts.iter().skip(1).copied().chain([content.len()]);
+            let from_breaks: Vec<String> = starts
+                .iter()
+                .zip(ends)
+                .map(|(&start, end)| content[start..end].trim_end().to_owned())
+                .collect();
+            assert_eq!(from_breaks, lines, "{content:?} at {width}");
+        }
     }
 
     #[test]

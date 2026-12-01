@@ -20,6 +20,38 @@ pub(super) struct MarkupTextHit {
     region: [PdfPoint; 4],
     content: String,
     style: TextBoxStyle,
+    /// How its lines wrap in its box `(kind, upright box)`, as the committed
+    /// markup shows them; `None` for a Dimension, whose caption never wraps.
+    wrap: Option<(crate::text_fit::TextLayoutKind, PdfRect)>,
+}
+
+impl MarkupTextHit {
+    /// The byte ranges of the lines the markup shows of `content`, how far
+    /// below its box's top the first starts, and its line height, in points.
+    fn lines(&self, content: &str) -> (Vec<std::ops::Range<usize>>, f64, f64) {
+        match self.wrap {
+            Some((kind, rect)) => {
+                let (ranges, first_top) = kind.shown_line_ranges(content, &self.style, rect);
+                (
+                    ranges,
+                    first_top,
+                    crate::text_fit::line_height_pt(&self.style),
+                )
+            }
+            None => {
+                let mut start = 0;
+                let ranges = content
+                    .split('\n')
+                    .map(|line| {
+                        let range = start..start + line.len();
+                        start += line.len() + 1;
+                        range
+                    })
+                    .collect();
+                (ranges, self.style.inset_pt(), self.style.line_height_pt())
+            }
+        }
+    }
 }
 
 /// A press in a markup's text, held: dragging selects from where it began,
@@ -43,6 +75,21 @@ impl DocumentWorkspace {
         page_index: u32,
         point: PdfPoint,
         transform: PageTransform,
+        cx: &App,
+    ) -> Option<MarkupTextHit> {
+        self.markup_text_hit_in(document_id, page_index, point, transform, false, cx)
+    }
+
+    /// [`Self::markup_text_hit`], where `caption_box` lets a point anywhere
+    /// in a Callout's or Cloud+'s caption box hit its text, as a
+    /// double-click does: the caption box holds nothing but its text.
+    fn markup_text_hit_in(
+        &self,
+        document_id: DocumentId,
+        page_index: u32,
+        point: PdfPoint,
+        transform: PageTransform,
+        caption_box: bool,
         cx: &App,
     ) -> Option<MarkupTextHit> {
         if self.pending_text_box_editor.is_some() || self.editing_content(document_id, cx) {
@@ -85,13 +132,18 @@ impl DocumentWorkspace {
                      rotation: f64,
                      content: &str,
                      style: &TextBoxStyle,
-                     fitted: bool| MarkupTextHit {
-            id: id.clone(),
-            target,
-            corners: rotated_rect_corners(rect, rotation),
-            region: glyph_region(rect, rotation, style, content, fitted, &text_system),
-            content: content.to_owned(),
-            style: style.clone(),
+                     kind: crate::text_fit::TextLayoutKind| {
+            let mut hit = MarkupTextHit {
+                id: id.clone(),
+                target,
+                corners: rotated_rect_corners(rect, rotation),
+                region: rotated_rect_corners(rect, rotation),
+                content: content.to_owned(),
+                style: style.clone(),
+                wrap: Some((kind, rect)),
+            };
+            hit.region = glyph_region(&hit, rect, rotation, &text_system);
+            hit
         };
         let hit = if let Some(text_box) = annotations.exact_selected_text_box(document) {
             if text_box.page_index != page_index || text_box.locked {
@@ -106,7 +158,7 @@ impl DocumentWorkspace {
                 text_box.rotation_degrees(),
                 text_box.content(),
                 text_box.style(),
-                false,
+                crate::text_fit::TextLayoutKind::TextBox,
             )
         } else if let Some(callout) = annotations.exact_selected_callout(document) {
             if callout.page_index != page_index || callout.locked {
@@ -121,7 +173,7 @@ impl DocumentWorkspace {
                 0.,
                 callout.content(),
                 callout.appearance.text(),
-                true,
+                crate::text_fit::TextLayoutKind::Caption,
             )
         } else if let Some(cloud_plus) = annotations.exact_selected_cloud_plus(document) {
             if cloud_plus.page_index != page_index || cloud_plus.locked {
@@ -136,7 +188,7 @@ impl DocumentWorkspace {
                 0.,
                 cloud_plus.content(),
                 cloud_plus.appearance.text(),
-                true,
+                crate::text_fit::TextLayoutKind::Caption,
             )
         } else {
             let dimension = annotations.exact_selected_dimension(document)?;
@@ -162,9 +214,14 @@ impl DocumentWorkspace {
                 region: corners,
                 content: dimension.content().to_owned(),
                 style: dimension.appearance.text().clone(),
+                wrap: None,
             }
         };
-        point_in_quad(point, &hit.region).then_some(hit)
+        let reach = match hit.wrap {
+            Some((crate::text_fit::TextLayoutKind::Caption, _)) if caption_box => &hit.corners,
+            _ => &hit.region,
+        };
+        point_in_quad(point, reach).then_some(hit)
     }
 
     /// The caption paths a press and hover test against: a selected
@@ -283,11 +340,12 @@ impl DocumentWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(hit) = self.markup_text_hit(
+        let Some(hit) = self.markup_text_hit_in(
             interaction.document_id,
             interaction.page_index,
             point,
             interaction.transform,
+            true,
             cx,
         ) else {
             return false;
@@ -686,59 +744,32 @@ fn rotated_rect_corners(rect: PdfRect, rotation_degrees: f64) -> [PdfPoint; 4] {
     })
 }
 
-/// The extent of a box's letters, turned with it: its lines from one inset
-/// in from the top (centred top to bottom in a caption box `fitted` to its
-/// text), each as wide as it is drawn and aligned as the style says. Empty
-/// text keeps one em where the caret goes.
+/// The extent of a box's letters, turned with it: the lines it shows, as
+/// the committed markup wraps them and lays them out (from one inset in
+/// from the top of a Text Box, centred in a caption box), each as wide as
+/// it is drawn and aligned as the style says. Empty text keeps one em where
+/// the caret goes.
 fn glyph_region(
+    hit: &MarkupTextHit,
     rect: PdfRect,
     rotation_degrees: f64,
-    style: &TextBoxStyle,
-    content: &str,
-    fitted: bool,
     text_system: &gpui::WindowTextSystem,
 ) -> [PdfPoint; 4] {
+    let style = &hit.style;
     let inset = style.inset_pt();
     let font_size = style.font_size_pt();
     let room = (rect.width - inset * 2.).max(0.);
-    let mut caption_font = font(display_annotation_font_family(style.font_family()).to_owned());
-    caption_font.weight = gpui::FontWeight(style.weight() as f32);
-    let lines: Vec<&str> = content.split('\n').collect();
+    let (lines, first_top, line_height) = hit.lines(&hit.content);
     let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
-    for line in &lines {
-        let run = TextRun {
-            len: line.len(),
-            font: caption_font.clone(),
-            color: gpui::black(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let width = f64::from(f32::from(
-            text_system
-                .shape_line(
-                    (*line).to_owned().into(),
-                    px(font_size as f32),
-                    &[run],
-                    None,
-                )
-                .width(),
-        ))
-        .max(font_size);
-        let start = match style.alignment() {
-            TextAlignment::Left => 0.,
-            TextAlignment::Center => (room - width) * 0.5,
-            TextAlignment::Right => room - width,
-        };
+    for range in &lines {
+        let shaped = shaped_markup_line(&hit.content[range.clone()], style, text_system);
+        let width = f64::from(f32::from(shaped.width())).max(font_size);
+        let start = aligned_line_start(style, room, width);
         left = left.min(start);
         right = right.max(start + width);
     }
-    let block = style.line_height_pt() * lines.len() as f64;
-    let top = if fitted {
-        rect.y + (rect.height + block) * 0.5
-    } else {
-        rect.y + rect.height - inset
-    };
+    let block = line_height * lines.len().max(1) as f64;
+    let top = rect.y + rect.height - first_top;
     let letters = PdfRect {
         x: rect.x + inset + left.max(-inset),
         y: (top - block).max(rect.y),
@@ -755,6 +786,40 @@ fn glyph_region(
             y: center_y + dx * sin + dy * cos,
         }
     })
+}
+
+/// One line of a markup's text shaped as the canvas shows it.
+fn shaped_markup_line(
+    line: &str,
+    style: &TextBoxStyle,
+    text_system: &gpui::WindowTextSystem,
+) -> gpui::ShapedLine {
+    let mut caption_font = font(display_annotation_font_family(style.font_family()).to_owned());
+    caption_font.weight = gpui::FontWeight(style.weight() as f32);
+    let run = TextRun {
+        len: line.len(),
+        font: caption_font,
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    text_system.shape_line(
+        line.to_owned().into(),
+        px(style.font_size_pt() as f32),
+        &[run],
+        None,
+    )
+}
+
+/// How far from the left of a text area `room` wide a line `width` wide
+/// starts, aligned as `style` says.
+fn aligned_line_start(style: &TextBoxStyle, room: f64, width: f64) -> f64 {
+    match style.alignment() {
+        TextAlignment::Left => 0.,
+        TextAlignment::Center => (room - width) * 0.5,
+        TextAlignment::Right => room - width,
+    }
 }
 
 /// The run of word characters, spaces or other characters around the byte
@@ -851,7 +916,9 @@ fn expanded_quad(corners: [PdfPoint; 4], margin: f64) -> [PdfPoint; 4] {
 }
 
 /// The byte offset in the text nearest `point`, laid out as the markup
-/// draws it: lines from the top of its box, one inset in, aligned.
+/// shows it: its lines wrapped and placed in its box as the committed markup
+/// draws them, aligned. A point above or below the lines takes the nearest
+/// line, and a point past a line's end its end.
 fn text_offset_at(
     hit: &MarkupTextHit,
     point: PdfPoint,
@@ -870,39 +937,23 @@ fn text_offset_at(
     let y = (relative.0 * down.0 + relative.1 * down.1) / height;
     let style = &hit.style;
     let inset = style.inset_pt();
-    let line_height = style.line_height_pt().max(f64::EPSILON);
-    let lines: Vec<&str> = hit.content.split('\n').collect();
-    let line_index = (((y - inset).max(0.) / line_height).floor() as usize).min(lines.len() - 1);
-    let line_start: usize = lines[..line_index].iter().map(|line| line.len() + 1).sum();
-    let line = lines[line_index];
-    let mut caption_font = font(display_annotation_font_family(style.font_family()).to_owned());
-    caption_font.weight = gpui::FontWeight(style.weight() as f32);
-    let run = TextRun {
-        len: line.len(),
-        font: caption_font,
-        color: gpui::black(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
+    let (lines, first_top, line_height) = hit.lines(&hit.content);
+    let Some(last) = lines.len().checked_sub(1) else {
+        return 0;
     };
-    let shaped = text_system.shape_line(
-        line.to_owned().into(),
-        px(style.font_size_pt() as f32),
-        &[run],
-        None,
-    );
-    let line_width = f64::from(f32::from(shaped.width()));
+    let line_index = (((y - first_top) / line_height.max(f64::EPSILON))
+        .floor()
+        .max(0.) as usize)
+        .min(last);
+    let range = lines[line_index].clone();
+    let shaped = shaped_markup_line(&hit.content[range.clone()], style, text_system);
     let room = (width - inset * 2.).max(0.);
-    let start = match style.alignment() {
-        TextAlignment::Left => 0.,
-        TextAlignment::Center => (room - line_width) * 0.5,
-        TextAlignment::Right => room - line_width,
-    };
+    let start = aligned_line_start(style, room, f64::from(f32::from(shaped.width())));
     let within = (x - inset - start).max(0.);
-    line_start
+    range.start
         + shaped
             .closest_index_for_x(px(within as f32))
-            .min(line.len())
+            .min(range.len())
 }
 
 #[cfg(test)]
