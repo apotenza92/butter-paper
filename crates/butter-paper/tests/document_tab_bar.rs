@@ -2,7 +2,6 @@ use std::{cell::RefCell, rc::Rc};
 
 use butter_paper::template_preview::PaperOrientation;
 use butter_paper::{
-    cad_view_control::{CadViewControl, CadViewOrganisation},
     continuous_view_control::{ContinuousViewControl, WheelBehavior},
     document_tab_bar::{
         BUILT_IN_TEMPLATES, DIRTY_CLOSE_CANCEL_ID, DIRTY_CLOSE_CONFIRMATION_ID,
@@ -111,7 +110,6 @@ struct HarnessEntities {
     continuous: Entity<ContinuousViewControl>,
     single_page: Entity<PageViewControl>,
     zoom: Entity<ZoomControl>,
-    cad: Entity<CadViewControl>,
 }
 
 fn open_harness(cx: &mut TestAppContext) -> (&mut gpui::VisualTestContext, HarnessEntities) {
@@ -128,13 +126,11 @@ fn open_harness(cx: &mut TestAppContext) -> (&mut gpui::VisualTestContext, Harne
             let continuous = cx.new(|_| ContinuousViewControl::new());
             let single_page = cx.new(|_| PageViewControl::single_page());
             let zoom = cx.new(|_| ZoomControl::new());
-            let cad = cx.new(|cx| CadViewControl::new(window, cx));
             let viewer_toolbar = cx.new(|cx| {
-                ViewerToolbarStrip::new_with_cad_view(
+                ViewerToolbarStrip::new_with_zoom(
                     continuous.clone(),
                     single_page.clone(),
                     zoom.clone(),
-                    cad.clone(),
                     cx,
                 )
             });
@@ -150,7 +146,6 @@ fn open_harness(cx: &mut TestAppContext) -> (&mut gpui::VisualTestContext, Harne
                 continuous,
                 single_page,
                 zoom,
-                cad,
             }));
             Root::new(harness, window, cx)
         }
@@ -1066,9 +1061,6 @@ fn pointer_release_reorders_both_directions_and_moves_complete_stable_identity(
         .single_page
         .read_with(cx, |control, _| control.wheel_behavior());
     let zoom_before = entities.zoom.read_with(cx, |zoom, _| zoom.zoom());
-    let cad_before = entities.cad.read_with(cx, |cad, _| {
-        (cad.is_active(), cad.organisation(), cad.pages_per_column())
-    });
     let site_focus = entities
         .document_tabs
         .read_with(cx, |tabs, _| tabs.tab_focus_handle("site-plan"))
@@ -1188,12 +1180,6 @@ fn pointer_release_reorders_both_directions_and_moves_complete_stable_identity(
     assert_eq!(
         entities.zoom.read_with(cx, |zoom, _| zoom.zoom()),
         zoom_before
-    );
-    assert_eq!(
-        entities.cad.read_with(cx, |cad, _| {
-            (cad.is_active(), cad.organisation(), cad.pages_per_column())
-        }),
-        cad_before
     );
 }
 
@@ -1489,9 +1475,6 @@ fn keyboard_reorder_preserves_identity_boundaries_modifiers_and_other_feature_st
         .single_page
         .read_with(cx, |control, _| control.wheel_behavior());
     let zoom_before = entities.zoom.read_with(cx, |zoom, _| zoom.zoom());
-    let cad_before = entities.cad.read_with(cx, |cad, _| {
-        (cad.is_active(), cad.organisation(), cad.pages_per_column())
-    });
 
     click_target(cx, TEMPLATE_PRIMARY_ID);
     draw(cx);
@@ -1648,12 +1631,6 @@ fn keyboard_reorder_preserves_identity_boundaries_modifiers_and_other_feature_st
         entities.zoom.read_with(cx, |zoom, _| zoom.zoom()),
         zoom_before
     );
-    assert_eq!(
-        entities.cad.read_with(cx, |cad, _| {
-            (cad.is_active(), cad.organisation(), cad.pages_per_column())
-        }),
-        cad_before
-    );
 }
 
 #[gpui::test]
@@ -1674,9 +1651,6 @@ fn keyboard_reorder_keeps_pending_dirty_confirmation_and_close_semantics_with_id
         (toolbar.fit_preset(), toolbar.page_view_mode())
     });
     let zoom_before = entities.zoom.read_with(cx, |zoom, _| zoom.zoom());
-    let cad_before = entities.cad.read_with(cx, |cad, _| {
-        (cad.is_active(), cad.organisation(), cad.pages_per_column())
-    });
 
     hover_target(cx, "document-tab-close-structural-details");
     click_target(cx, "document-tab-close-structural-details");
@@ -1754,12 +1728,6 @@ fn keyboard_reorder_keeps_pending_dirty_confirmation_and_close_semantics_with_id
         entities.zoom.read_with(cx, |zoom, _| zoom.zoom()),
         zoom_before
     );
-    assert_eq!(
-        entities.cad.read_with(cx, |cad, _| {
-            (cad.is_active(), cad.organisation(), cad.pages_per_column())
-        }),
-        cad_before
-    );
 }
 
 #[gpui::test]
@@ -1785,9 +1753,6 @@ fn document_tab_labels_cap_long_text_without_shrinking_targets_or_other_state(
             tabs.creation_events().len(),
             tabs.manage_requests(),
         )
-    });
-    let cad_before = entities.cad.read_with(cx, |cad, _| {
-        (cad.is_active(), cad.organisation(), cad.pages_per_column())
     });
 
     entities.document_tabs.update(cx, |tabs, cx| {
@@ -1896,12 +1861,6 @@ fn document_tab_labels_cap_long_text_without_shrinking_targets_or_other_state(
         }),
         template_before
     );
-    assert_eq!(
-        entities.cad.read_with(cx, |cad, _| {
-            (cad.is_active(), cad.organisation(), cad.pages_per_column())
-        }),
-        cad_before
-    );
 }
 
 #[gpui::test]
@@ -1970,9 +1929,6 @@ fn dirty_close_confirmation_traces_actions_dismissal_busy_focus_and_target_ident
         (toolbar.fit_preset(), toolbar.page_view_mode())
     });
     let initial_zoom = entities.zoom.read_with(cx, |zoom, _| zoom.zoom());
-    let initial_cad = entities.cad.read_with(cx, |cad, _| {
-        (cad.is_active(), cad.organisation(), cad.pages_per_column())
-    });
     let site_focus = entities
         .document_tabs
         .read_with(cx, |tabs, _| tabs.tab_focus_handle("site-plan"))
@@ -2187,12 +2143,6 @@ fn dirty_close_confirmation_traces_actions_dismissal_busy_focus_and_target_ident
         entities.zoom.read_with(cx, |zoom, _| zoom.zoom()),
         initial_zoom
     );
-    assert_eq!(
-        entities.cad.read_with(cx, |cad, _| {
-            (cad.is_active(), cad.organisation(), cad.pages_per_column())
-        }),
-        initial_cad
-    );
 }
 
 #[gpui::test]
@@ -2275,9 +2225,6 @@ fn document_tabs_trace_pointer_selection_clean_close_and_dirty_boundary(cx: &mut
         (toolbar.fit_preset(), toolbar.page_view_mode())
     });
     let zoom_before = entities.zoom.read_with(cx, |zoom, _| zoom.zoom());
-    let cad_before = entities.cad.read_with(cx, |cad, _| {
-        (cad.is_active(), cad.organisation(), cad.pages_per_column())
-    });
 
     click_target(cx, "document-tab-structural-details");
     draw(cx);
@@ -2386,12 +2333,6 @@ fn document_tabs_trace_pointer_selection_clean_close_and_dirty_boundary(cx: &mut
     assert_eq!(
         entities.zoom.read_with(cx, |zoom, _| zoom.zoom()),
         zoom_before
-    );
-    assert_eq!(
-        entities.cad.read_with(cx, |cad, _| {
-            (cad.is_active(), cad.organisation(), cad.pages_per_column())
-        }),
-        cad_before
     );
 }
 
@@ -2505,9 +2446,6 @@ fn template_split_traces_pointer_keyboard_dismissal_disabled_and_independence(
         .single_page
         .read_with(cx, |control, _| control.wheel_behavior());
     let zoom_before = entities.zoom.read_with(cx, |zoom, _| zoom.zoom());
-    let cad_before = entities.cad.read_with(cx, |cad, _| {
-        (cad.is_active(), cad.organisation(), cad.pages_per_column())
-    });
 
     click_target(cx, TEMPLATE_PRIMARY_ID);
     draw(cx);
@@ -2816,13 +2754,6 @@ fn template_split_traces_pointer_keyboard_dismissal_disabled_and_independence(
         zoom_before
     );
     assert_eq!(zoom_before, DEFAULT_VIEWER_ZOOM);
-    assert_eq!(
-        entities.cad.read_with(cx, |cad, _| {
-            (cad.is_active(), cad.organisation(), cad.pages_per_column())
-        }),
-        cad_before
-    );
-    assert_eq!(cad_before.1, CadViewOrganisation::Columns);
 }
 
 #[gpui::test]

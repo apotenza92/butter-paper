@@ -392,15 +392,6 @@ impl DocumentWorkspace {
             let view = &other.view_state;
             other.viewer.configure(view.mode(), view.zoom_percent());
             other.viewer.configure_cover_alone(view.cover_alone());
-            other.viewer.configure_cad(view.cad_view_active().then(|| {
-                (
-                    match view.cad_organisation() {
-                        CadViewOrganisation::Columns => PlannerCadOrganisation::Columns,
-                        CadViewOrganisation::Rows => PlannerCadOrganisation::Rows,
-                    },
-                    view.pages_per_lane(),
-                )
-            }));
             let (mut scroll_x, mut scroll_y) = other.viewer.logical_scroll();
             let viewport = (viewport_width, viewport_height);
             let plan_at = |other: &mut crate::document_session::PaneView,

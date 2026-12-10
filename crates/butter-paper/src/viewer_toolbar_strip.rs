@@ -13,7 +13,6 @@ use gpui_component::{
 };
 
 use crate::accessible_button::{accessible_described_icon_button, accessible_icon_button};
-use crate::cad_view_control::{CadViewControl, CadViewControlEvent};
 use crate::continuous_view_control::ContinuousViewControl;
 use crate::page_navigator::{PageNavigator, PageNavigatorFit};
 use crate::page_view_control::{
@@ -420,7 +419,6 @@ pub struct ViewerToolbarStrip {
     /// The digits of the active document's page count, which size the page
     /// field.
     page_digits: u32,
-    cad_view_control: Option<Entity<CadViewControl>>,
     focus_handle: FocusHandle,
     fit_preset: FitPreset,
     fit_selected: bool,
@@ -459,7 +457,6 @@ impl ViewerToolbarStrip {
             zoom_control: None,
             page_navigator: None,
             page_digits: 1,
-            cad_view_control: None,
             focus_handle: cx.focus_handle(),
             fit_preset: FitPreset::Width,
             fit_selected: true,
@@ -545,7 +542,6 @@ impl ViewerToolbarStrip {
             zoom_control: None,
             page_navigator: None,
             page_digits: 1,
-            cad_view_control: None,
             focus_handle: cx.focus_handle(),
             fit_preset: FitPreset::Width,
             fit_selected: true,
@@ -575,66 +571,6 @@ impl ViewerToolbarStrip {
         toolbar
     }
 
-    pub fn new_with_cad_view(
-        continuous_control: Entity<ContinuousViewControl>,
-        single_page_control: Entity<PageViewControl>,
-        zoom_control: Entity<ZoomControl>,
-        cad_view_control: Entity<CadViewControl>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let cad_for_continuous = cad_view_control.clone();
-        cx.subscribe(
-            &continuous_control,
-            move |_, _, event: &PageViewControlEvent, cx| {
-                if *event == PageViewControlEvent::Activated(PageViewMode::Continuous) {
-                    cad_for_continuous.update(cx, |control, cx| {
-                        control.set_active(false, cx);
-                    });
-                }
-            },
-        )
-        .detach();
-
-        let cad_for_single_page = cad_view_control.clone();
-        cx.subscribe(
-            &single_page_control,
-            move |_, _, event: &PageViewControlEvent, cx| {
-                if *event == PageViewControlEvent::Activated(PageViewMode::SinglePage) {
-                    cad_for_single_page.update(cx, |control, cx| {
-                        control.set_active(false, cx);
-                    });
-                }
-            },
-        )
-        .detach();
-
-        let continuous_for_cad = continuous_control.clone();
-        let single_page_for_cad = single_page_control.clone();
-        cx.subscribe(
-            &cad_view_control,
-            move |toolbar, _, event: &CadViewControlEvent, cx| {
-                if *event != CadViewControlEvent::Activated {
-                    return;
-                }
-                toolbar.page_view_mode = PageViewMode::Continuous;
-                toolbar.fit_selected = false;
-                continuous_for_cad.update(cx, |control, cx| {
-                    control.set_selected(false, cx);
-                });
-                single_page_for_cad.update(cx, |control, cx| {
-                    control.set_selected(false, cx);
-                });
-                cx.notify();
-            },
-        )
-        .detach();
-
-        let mut toolbar =
-            Self::new_with_zoom(continuous_control, single_page_control, zoom_control, cx);
-        toolbar.cad_view_control = Some(cad_view_control);
-        toolbar
-    }
-
     /// Shows the two-page views after Single Page: Two Pages Continuous,
     /// then Two Pages. The four page views select one another out.
     pub fn set_two_pages_controls(
@@ -647,7 +583,7 @@ impl ViewerToolbarStrip {
         self.two_pages_control = Some(two_pages_control.clone());
         // Each view's activation selects it and clears the others; the
         // existing Continuous and Single Page subscriptions keep their own
-        // work (the fit, CAD View).
+        // work (the fit).
         for control in self.page_view_controls() {
             cx.subscribe(&control, |toolbar, _, event: &PageViewControlEvent, cx| {
                 let mode = match event {
@@ -1130,24 +1066,12 @@ impl ViewerToolbarStrip {
                 control.set_disabled(disabled, cx);
             });
         }
-        if let Some(cad_view_control) = &self.cad_view_control {
-            cad_view_control.update(cx, |control, cx| {
-                control.set_disabled(disabled, cx);
-            });
-        }
         if let Some(navigator) = &self.page_navigator {
             navigator.update(cx, |navigator, cx| navigator.set_disabled(disabled, cx));
         }
         if !disabled {
-            let cad_view_active = self
-                .cad_view_control
-                .as_ref()
-                .is_some_and(|control| control.read(cx).is_active());
             self.continuous_control.update(cx, |control, cx| {
-                control.set_selected(
-                    self.page_view_mode == PageViewMode::Continuous && !cad_view_active,
-                    cx,
-                );
+                control.set_selected(self.page_view_mode == PageViewMode::Continuous, cx);
             });
             if let Some(single_page_control) = &self.single_page_control {
                 single_page_control.update(cx, |control, cx| {
@@ -1222,21 +1146,6 @@ impl ViewerToolbarStrip {
         self.set_disabled(disabled, cx);
         if changed {
             cx.notify();
-        }
-    }
-
-    pub fn sync_cad_document_state(
-        &mut self,
-        active: bool,
-        organisation: crate::cad_view_control::CadViewOrganisation,
-        pages_per_lane: usize,
-        cx: &mut Context<Self>,
-    ) {
-        // The control notifies on change, which re-renders this toolbar too.
-        if let Some(control) = &self.cad_view_control {
-            control.update(cx, |control, cx| {
-                control.sync_retained_state(active, organisation, pages_per_lane, cx);
-            });
         }
     }
 
@@ -1412,11 +1321,7 @@ impl ViewerToolbarStrip {
     }
 
     fn handle_fit_click(&mut self, preset: FitPreset, event: &ClickEvent, cx: &mut Context<Self>) {
-        let cad_active = self
-            .cad_view_control
-            .as_ref()
-            .is_some_and(|control| control.read(cx).is_active());
-        if self.disabled || cad_active {
+        if self.disabled {
             return;
         }
 
@@ -1488,12 +1393,8 @@ impl ViewerToolbarStrip {
     /// the fit in use, and a click again switches to the other fit.
     fn render_fit(&self, compact: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let selected = self.fit_preset;
-        let cad_active = self
-            .cad_view_control
-            .as_ref()
-            .is_some_and(|control| control.read(cx).is_active());
-        let fit_disabled = self.disabled || cad_active;
-        let fit_selected = self.fit_selected && !cad_active;
+        let fit_disabled = self.disabled;
+        let fit_selected = self.fit_selected;
         let icon_color = if fit_disabled {
             cx.theme().muted_foreground.opacity(0.5)
         } else {
@@ -1644,10 +1545,7 @@ impl ViewerToolbarStrip {
                     .items_center()
                     .child(fit_slot)
                     .children(page_views)
-                    .children(split_slot)
-                    .when_some(self.cad_view_control.clone(), |layout, control| {
-                        layout.child(h_flex().flex_shrink_0().child(control))
-                    }),
+                    .children(split_slot),
             )
             .into_any_element()
     }

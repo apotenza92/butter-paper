@@ -179,11 +179,9 @@ pub use crate::document_session::{
 pub use crate::document_viewer::{DocumentViewerSnapshot, ViewerFitPreset, ViewerRenderQuality};
 use crate::property_controls::PropertyPreviewEvent;
 use crate::text_fit::FitsText as _;
-use crate::viewer::CadOrganisation as PlannerCadOrganisation;
 use crate::{
     accessible_button::{accessible_disclosure_button, accessible_icon_button, close_icon_button},
     adaptive_performance::{AdaptivePerformanceSnapshot, ViewerRenderDiagnostics},
-    cad_view_control::CadViewOrganisation as ControlCadOrganisation,
     caption_property_inspector::{
         CaptionPropertyEvent, CaptionPropertyInspector, CaptionPropertyPatch,
         CaptionPropertySnapshot, CaptionPropertyValues,
@@ -224,7 +222,7 @@ use crate::{
         MeasurementPropertySnapshot,
     },
     native_document_view_state::{
-        CadViewOrganisation, DiscreteWheel, DocumentNavigationAction, DocumentNavigationOutcome,
+        DiscreteWheel, DocumentNavigationAction, DocumentNavigationOutcome,
         NativeDocumentViewState, PreciseScroll, RestartView, ViewerZoomPreset, WheelOutcome,
     },
     page_scale_control::{
@@ -5592,7 +5590,6 @@ impl DocumentWorkspace {
         let path = session.path.clone();
         let current_page = session.current_page;
         let page_views = session.view_state.page_views_for_memory(current_page);
-        // CAD View is Continuous's own arrangement; it reopens as Continuous.
         let layout = crate::page_memory::FileLayout {
             mode: session.view_state.mode(),
             cover_alone: session.view_state.cover_alone(),
@@ -12861,16 +12858,6 @@ impl DocumentWorkspace {
                 return Err("document session is not ready".into());
             }
             session.viewer.configure(mode, zoom_percent);
-            let cad_layout = session.view_state.cad_view_active().then(|| {
-                (
-                    match session.view_state.cad_organisation() {
-                        CadViewOrganisation::Columns => PlannerCadOrganisation::Columns,
-                        CadViewOrganisation::Rows => PlannerCadOrganisation::Rows,
-                    },
-                    session.view_state.pages_per_lane(),
-                )
-            });
-            session.viewer.configure_cad(cad_layout);
             session
                 .viewer
                 .configure_cover_alone(session.view_state.cover_alone());
@@ -13357,7 +13344,7 @@ impl DocumentWorkspace {
             toolbar.sync_spreads(
                 state
                     .as_ref()
-                    .filter(|state| state.mode().pairs() && !state.cad_view_active())
+                    .filter(|state| state.mode().pairs())
                     .map(|state| state.cover_alone()),
                 cx,
             );
@@ -13402,15 +13389,6 @@ impl DocumentWorkspace {
                 state.wheel_behavior(PageViewMode::SinglePage),
                 f64::from(zoom_percent) / 100.,
                 false,
-                cx,
-            );
-            toolbar.sync_cad_document_state(
-                state.cad_view_active(),
-                match state.cad_organisation() {
-                    CadViewOrganisation::Columns => ControlCadOrganisation::Columns,
-                    CadViewOrganisation::Rows => ControlCadOrganisation::Rows,
-                },
-                state.pages_per_lane(),
                 cx,
             );
         });
@@ -14297,16 +14275,6 @@ impl DocumentWorkspace {
                 return Err("document session is not ready".into());
             }
             let rotations = session.page_rotation_quarter_turns();
-            let cad_layout = session.view_state.cad_view_active().then(|| {
-                (
-                    match session.view_state.cad_organisation() {
-                        CadViewOrganisation::Columns => PlannerCadOrganisation::Columns,
-                        CadViewOrganisation::Rows => PlannerCadOrganisation::Rows,
-                    },
-                    session.view_state.pages_per_lane(),
-                )
-            });
-            session.viewer.configure_cad(cad_layout);
             session
                 .viewer
                 .configure_cover_alone(session.view_state.cover_alone());
@@ -14428,9 +14396,6 @@ impl DocumentWorkspace {
                     };
                     scroll_x = within(scroll_x, plan.total_width, viewport_width);
                     scroll_y = within(scroll_y, plan.total_height, viewport_height);
-                }
-                if cad_layout.is_some() {
-                    scroll_x = (layout.logical_rect.x - PAGE_EDGE_ROOM).max(0.);
                 }
                 if keep_target && !session.view_state.mode().pairs() {
                     picked_target = Some(target);
@@ -15487,10 +15452,7 @@ impl DocumentWorkspace {
                 }
                 return;
             }
-            if mode != PageViewMode::SinglePage
-                || session.view_state.cad_view_active()
-                || session.current_page == page_index
-            {
+            if mode != PageViewMode::SinglePage || session.current_page == page_index {
                 return;
             }
             session.remember_shown_page_view();

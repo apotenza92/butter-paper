@@ -33,7 +33,6 @@ use butter_paper::annotation_model::{
     TextBoxRichTextRun, TextBoxStyle, VertexPathAnnotation, VertexPathKind,
     ellipse_cubic_bezier_points,
 };
-use butter_paper::cad_view_control::{CAD_VIEW_PRIMARY_ID, CAD_VIEW_SETTINGS_ID};
 use butter_paper::canvas_cursors::move_cursor;
 use butter_paper::caption_property_inspector::{
     CaptionPropertyEvent, CaptionPropertyPatch, CaptionPropertyValues, CaptionStyleEdit,
@@ -36016,7 +36015,7 @@ fn up_and_down_move_among_template_rows_inside_the_workspace(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn workspace_template_split_is_joined_and_cad_controls_are_absent(cx: &mut TestAppContext) {
+fn workspace_template_split_is_joined(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         // Behaviour tests check end states; motion has its own tests.
@@ -36048,16 +36047,6 @@ fn workspace_template_split_is_joined_and_cad_controls_are_absent(cx: &mut TestA
     assert_eq!(primary.right(), picker.left());
     assert_eq!(primary.top(), picker.top());
     assert_eq!(primary.size.height, picker.size.height);
-    for id in [
-        "viewer-cad-view",
-        "viewer-cad-view-settings",
-        "viewer-cad-view-controls",
-    ] {
-        assert!(
-            cx.debug_bounds(id).is_none(),
-            "removed control rendered: {id}"
-        );
-    }
     assert!(cx.debug_bounds("continuous-view-primary").is_some());
     assert!(cx.debug_bounds("single-page-view-primary").is_some());
     cx.simulate_click(picker.center(), Modifiers::default());
@@ -37738,8 +37727,6 @@ fn viewer_controls_preserve_independent_session_modes_and_responsive_layouts(
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
 
-    assert!(cx.debug_bounds(CAD_VIEW_PRIMARY_ID).is_none());
-    assert!(cx.debug_bounds(CAD_VIEW_SETTINGS_ID).is_none());
     let single = cx.debug_bounds(SINGLE_PAGE_PRIMARY_ID).unwrap();
     cx.simulate_click(single.center(), Modifiers::default());
     assert_eq!(

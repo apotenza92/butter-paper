@@ -223,16 +223,6 @@ fn quit_shortcuts_remain_platform_correct() {
 }
 
 #[test]
-fn active_workspace_has_zoom_and_page_modes_without_cad_activation() {
-    let source = workspace_source();
-    assert!(source.contains("ViewerToolbarStrip::new_with_zoom("));
-    assert!(!matches(
-        r"ViewerToolbarStrip::new_with_cad_view\(|CadViewControl::|handle_cad_view_control_event",
-        &source
-    ));
-}
-
-#[test]
 fn both_workspace_tab_paths_use_stock_segmented_tabs_without_visual_overrides() {
     let source = workspace_source();
     let bars: Vec<String> = Regex::new(

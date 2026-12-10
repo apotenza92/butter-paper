@@ -7,8 +7,8 @@ use std::{
 };
 
 use crate::viewer::{
-    CachePolicy, CadOrganisation, PageGeometry, PageLayout, Rect, RenderInput, RenderLayout,
-    RenderPlanner, RenderSource, TileCache, TileRequest, ViewportGeometry,
+    CachePolicy, PageGeometry, PageLayout, Rect, RenderInput, RenderLayout, RenderPlanner,
+    RenderSource, TileCache, TileRequest, ViewportGeometry,
 };
 use gpui::{Bounds, Pixels, Point, RenderImage, ScrollHandle, Size, point, px, size};
 use gpui_component::scroll::ScrollbarHandle;
@@ -258,7 +258,6 @@ pub(crate) struct DocumentViewerState {
     /// that image's width in pixels.
     covered_page: Option<(usize, u32)>,
     viewport_key: Option<ViewportKey>,
-    cad_layout: Option<(CadOrganisation, usize)>,
     /// The two-page views' "Cover Page Alone".
     cover_alone: bool,
     /// The painted viewport, which sizes the pan margin.
@@ -396,7 +395,6 @@ impl Default for DocumentViewerState {
             thumbnail_navigation_target: None,
             covered_page: None,
             viewport_key: None,
-            cad_layout: None,
             cover_alone: false,
         }
     }
@@ -451,20 +449,10 @@ impl DocumentViewerState {
         self.cancel_plan();
     }
 
-    /// Two Pages view (one pair at a time), outside CAD View: only the
-    /// spread holding the current page is laid out, as Single Page view
-    /// lays out one page.
+    /// Two Pages view (one pair at a time): only the spread holding the
+    /// current page is laid out, as Single Page view lays out one page.
     fn shows_one_spread(&self) -> bool {
-        self.mode == PageViewMode::TwoPages && self.cad_layout.is_none()
-    }
-
-    pub fn configure_cad(&mut self, layout: Option<(CadOrganisation, usize)>) {
-        let layout = layout.map(|(organisation, count)| (organisation, count.clamp(1, 100)));
-        if self.cad_layout == layout {
-            return;
-        }
-        self.cad_layout = layout;
-        self.cancel_plan();
+        self.mode == PageViewMode::TwoPages
     }
 
     /// Renders every page again. Each page shown now that `kept` maps to a
@@ -872,15 +860,7 @@ impl DocumentViewerState {
                 visible_rect: Rect::new(0., 0., viewport_width, viewport_height),
             },
         };
-        let mut plan = if let Some((organisation, pages_per_lane)) = self.cad_layout {
-            self.planner.plan_with_layout(
-                input,
-                RenderLayout::Cad {
-                    organisation,
-                    pages_per_lane,
-                },
-            )
-        } else if self.mode.pairs() {
+        let mut plan = if self.mode.pairs() {
             // A spread's pages make one row: the first is in the left slot
             // and a lone page is centred.
             self.planner.plan_with_layout(

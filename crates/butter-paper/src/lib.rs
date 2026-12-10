@@ -12,7 +12,6 @@ pub mod application_assets;
 pub mod application_close;
 pub mod application_close_workspace;
 pub mod application_shell;
-pub mod cad_view_control;
 pub mod canvas_cursors;
 pub mod caption_property_inspector;
 pub mod cloud_plus_routing;

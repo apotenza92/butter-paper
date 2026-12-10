@@ -1,8 +1,4 @@
 use butter_paper::{
-    cad_view_control::{
-        CadViewControl, CadViewControlEvent, CadViewOrganisation, MAX_PAGES_PER_COLUMN,
-        MIN_PAGES_PER_COLUMN, clamp_pages_per_column,
-    },
     page_view_control::{PageViewControl, PageViewControlEvent, PageViewMode, WheelBehavior},
     viewer_toolbar_strip::{FitPreset, ViewerToolbarStrip},
     zoom_control::{
@@ -14,7 +10,7 @@ use gpui::{AppContext as _, TestAppContext};
 use std::{cell::RefCell, rc::Rc};
 
 #[test]
-fn zoom_and_cad_inputs_use_the_same_clamped_values_as_the_controls() {
+fn zoom_inputs_use_the_same_clamped_values_as_the_control() {
     assert_eq!(clamp_viewer_zoom(f64::NAN), MIN_VIEWER_ZOOM);
     assert_eq!(clamp_viewer_zoom(f64::INFINITY), MIN_VIEWER_ZOOM);
     assert_eq!(clamp_viewer_zoom(-1.), MIN_VIEWER_ZOOM);
@@ -22,11 +18,6 @@ fn zoom_and_cad_inputs_use_the_same_clamped_values_as_the_controls() {
     assert_eq!(clamp_viewer_zoom(1.23456), 1.235);
     assert_eq!(format_zoom_percent(DEFAULT_VIEWER_ZOOM), "100%");
     assert_eq!(format_zoom_percent(MIN_VIEWER_ZOOM), "6.25%");
-
-    assert_eq!(clamp_pages_per_column(f64::NAN), 10);
-    assert_eq!(clamp_pages_per_column(0.), MIN_PAGES_PER_COLUMN);
-    assert_eq!(clamp_pages_per_column(1000.), MAX_PAGES_PER_COLUMN);
-    assert_eq!(clamp_pages_per_column(4.6), 5);
 }
 
 #[gpui::test]
@@ -205,60 +196,4 @@ fn toolbar_keeps_page_modes_exclusive_and_syncs_document_state(cx: &mut TestAppC
     assert!(!toolbar.read_with(cx, |toolbar, _| toolbar.is_disabled()));
     assert!(continuous.read_with(cx, |page, _| page.is_selected()));
     assert!(!single_page.read_with(cx, |page, _| page.is_selected()));
-}
-
-#[gpui::test]
-fn cad_activation_and_retained_sync_are_disabled_safe(cx: &mut TestAppContext) {
-    let cad = cx.new(CadViewControl::new_deferred);
-    let events = Rc::new(RefCell::new(Vec::new()));
-    let captured_events = events.clone();
-    cx.update(|app| {
-        app.subscribe(&cad, move |_, event: &CadViewControlEvent, _| {
-            captured_events.borrow_mut().push(*event)
-        })
-        .detach();
-    });
-
-    cad.update(cx, |cad, cx| {
-        cad.activate(cx);
-        cad.set_organisation(CadViewOrganisation::Rows, cx);
-    });
-    assert!(cad.read_with(cx, |cad, _| cad.is_active()));
-    assert_eq!(
-        cad.read_with(cx, |cad, _| cad.organisation()),
-        CadViewOrganisation::Rows
-    );
-    assert_eq!(cad.read_with(cx, |cad, _| cad.organisation_changes()), 1);
-    assert_eq!(
-        *events.borrow(),
-        vec![
-            CadViewControlEvent::Activated,
-            CadViewControlEvent::OrganisationChanged(CadViewOrganisation::Rows)
-        ]
-    );
-
-    cad.update(cx, |cad, cx| cad.set_disabled(true, cx));
-    assert!(!cad.read_with(cx, |cad, _| cad.is_active()));
-    cad.update(cx, |cad, cx| {
-        cad.set_active(true, cx);
-        cad.set_organisation(CadViewOrganisation::Columns, cx);
-        cad.sync_retained_state(true, CadViewOrganisation::Columns, 0, cx);
-    });
-    assert!(!cad.read_with(cx, |cad, _| cad.is_active()));
-    assert_eq!(
-        cad.read_with(cx, |cad, _| cad.organisation()),
-        CadViewOrganisation::Columns
-    );
-    assert_eq!(
-        cad.read_with(cx, |cad, _| cad.pages_per_column()),
-        MIN_PAGES_PER_COLUMN
-    );
-    assert_eq!(cad.read_with(cx, |cad, _| cad.organisation_changes()), 1);
-    assert_eq!(
-        *events.borrow(),
-        vec![
-            CadViewControlEvent::Activated,
-            CadViewControlEvent::OrganisationChanged(CadViewOrganisation::Rows)
-        ]
-    );
 }

@@ -228,12 +228,6 @@ fn bounded_page_views(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CadViewOrganisation {
-    Columns,
-    Rows,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DocumentNavigationAction {
     Home,
     End,
@@ -333,9 +327,6 @@ pub struct NativeDocumentViewState {
     scroll: (f32, f32),
     wheel_turns: WheelTurns,
     single_page_swipe: SinglePageSwipe,
-    cad_view_active: bool,
-    cad_organisation: CadViewOrganisation,
-    pages_per_lane: usize,
     /// Single Page view's remembered pages, the oldest visit first.
     page_views: Vec<(u32, RememberedPageView)>,
 }
@@ -353,9 +344,6 @@ impl Default for NativeDocumentViewState {
             scroll: (0., 0.),
             wheel_turns: WheelTurns::default(),
             single_page_swipe: SinglePageSwipe::default(),
-            cad_view_active: false,
-            cad_organisation: CadViewOrganisation::Columns,
-            pages_per_lane: 10,
             page_views: Vec::new(),
         }
     }
@@ -430,9 +418,9 @@ impl NativeDocumentViewState {
         }
     }
 
-    /// Single Page view, outside CAD View, remembers each page's view.
+    /// Single Page view remembers each page's view.
     fn remembers_pages(&self) -> bool {
-        self.mode == PageViewMode::SinglePage && !self.cad_view_active
+        self.mode == PageViewMode::SinglePage
     }
 
     fn shown_page_view(&self) -> RememberedPageView {
@@ -526,14 +514,10 @@ impl NativeDocumentViewState {
         remembered.map(RememberedPageView::scroll)
     }
 
-    pub const fn cad_view_active(&self) -> bool {
-        self.cad_view_active
-    }
-
     /// The discrete mouse wheel zooms without a modifier in the current view:
-    /// CAD View, or a view whose wheel is set to Zoom.
+    /// a view whose wheel is set to Zoom.
     pub const fn wheel_zooms(&self) -> bool {
-        self.cad_view_active || matches!(self.wheel_behavior(self.mode), WheelBehavior::Zoom)
+        matches!(self.wheel_behavior(self.mode), WheelBehavior::Zoom)
     }
 
     /// The status bar's navigation hint. Control (Ctrl) with the wheel does the
@@ -549,11 +533,6 @@ impl NativeDocumentViewState {
             (false, false) => {
                 "Hold Space + drag: pan · Two fingers: scroll · Pinch to zoom · Hold Ctrl while scrolling to zoom"
             }
-            // CAD View zooms with Control too: the scroll hint then names
-            // the trackpad alone.
-            (true, _) if self.cad_view_active => {
-                "Hold Space + drag: pan · Two fingers: scroll · Pinch or wheel to zoom"
-            }
             (true, true) => {
                 "Hold Space + drag: pan · Two fingers: scroll · Pinch to zoom · Hold Control while using the wheel to scroll"
             }
@@ -561,33 +540,6 @@ impl NativeDocumentViewState {
                 "Hold Space + drag: pan · Two fingers: scroll · Pinch to zoom · Hold Ctrl while using the wheel to scroll"
             }
         }
-    }
-
-    pub const fn cad_organisation(&self) -> CadViewOrganisation {
-        self.cad_organisation
-    }
-
-    pub const fn pages_per_lane(&self) -> usize {
-        self.pages_per_lane
-    }
-
-    pub fn activate_cad_view(&mut self) {
-        self.mode = PageViewMode::Continuous;
-        self.zoom_preset = ViewerZoomPreset::Manual;
-        self.cad_view_active = true;
-        self.wheel_turns.reset();
-    }
-
-    pub fn set_cad_organisation(&mut self, organisation: CadViewOrganisation) {
-        self.cad_organisation = organisation;
-    }
-
-    pub fn set_pages_per_lane(&mut self, count: f64) {
-        self.pages_per_lane = if count.is_finite() {
-            (count.round() as isize).clamp(1, 100) as usize
-        } else {
-            10
-        };
     }
 
     /// The mouse-wheel setting of `mode`, which it shares with the other
@@ -609,7 +561,7 @@ impl NativeDocumentViewState {
     /// page on, or in a two-page view the first page of the row before or
     /// after. `None` at either end.
     pub fn page_step(&self, page: u32, page_count: usize, forward: bool) -> Option<u32> {
-        if self.mode.pairs() && !self.cad_view_active {
+        if self.mode.pairs() {
             return crate::viewer::two_page_spread_step(
                 page as usize,
                 self.cover_alone,
@@ -630,7 +582,7 @@ impl NativeDocumentViewState {
     /// page of the last row.
     pub fn last_page_target(&self, page_count: usize) -> u32 {
         let last = page_count.saturating_sub(1);
-        if self.mode.pairs() && !self.cad_view_active {
+        if self.mode.pairs() {
             crate::viewer::two_page_row_first(last, self.cover_alone) as u32
         } else {
             last as u32
@@ -641,9 +593,9 @@ impl NativeDocumentViewState {
         self.cover_alone = cover_alone;
     }
 
-    /// Two Pages view, outside CAD View: one spread shows at a time.
+    /// Two Pages view: one spread shows at a time.
     pub const fn shows_one_spread(&self) -> bool {
-        matches!(self.mode, PageViewMode::TwoPages) && !self.cad_view_active
+        matches!(self.mode, PageViewMode::TwoPages)
     }
 
     /// Whether the view scrolls through every page or pair (Continuous and
@@ -655,7 +607,7 @@ impl NativeDocumentViewState {
 
     /// The view shows one page or one spread at a time, and turns it.
     pub const fn turns_pages(&self) -> bool {
-        !self.cad_view_active && !self.scrolls()
+        !self.scrolls()
     }
 
     pub fn set_mode(&mut self, mode: PageViewMode) {
@@ -663,9 +615,6 @@ impl NativeDocumentViewState {
             self.mode = mode;
             self.wheel_turns.reset();
             self.single_page_swipe = SinglePageSwipe::default();
-        }
-        if mode != PageViewMode::Continuous {
-            self.cad_view_active = false;
         }
     }
 
@@ -722,11 +671,10 @@ impl NativeDocumentViewState {
             zoom_speed,
         } = wheel;
         let behavior = self.wheel_behavior(self.mode);
-        let should_scroll = !self.cad_view_active
-            && match behavior {
-                WheelBehavior::Scroll => !control,
-                WheelBehavior::Zoom => control,
-            };
+        let should_scroll = match behavior {
+            WheelBehavior::Scroll => !control,
+            WheelBehavior::Zoom => control,
+        };
         if !should_scroll {
             self.wheel_turns.reset();
             // A wheel movement that would scroll up zooms in (Maps, Revu), so
@@ -863,7 +811,7 @@ impl NativeDocumentViewState {
         }
         // The two-page views turn a spread: to the first page of the row
         // before or after, and End to the first page of the last row.
-        if self.mode.pairs() && !self.cad_view_active {
+        if self.mode.pairs() {
             let spread = |forward| {
                 crate::viewer::two_page_spread_step(
                     current_page,
@@ -1213,17 +1161,11 @@ mod tests {
             (ZoomSpeed::Coarse, 1.35),
         ] {
             // Ctrl and the wheel in Continuous view, and the plain wheel
-            // where it zooms (Single Page set to Zoom, and CAD View).
+            // where it zooms (Single Page set to Zoom).
             let mut continuous = NativeDocumentViewState::default();
             let mut single_page = NativeDocumentViewState::default();
             single_page.set_mode(PageViewMode::SinglePage);
-            let mut cad = NativeDocumentViewState::default();
-            cad.activate_cad_view();
-            for (view, control) in [
-                (&mut continuous, true),
-                (&mut single_page, false),
-                (&mut cad, false),
-            ] {
+            for (view, control) in [(&mut continuous, true), (&mut single_page, false)] {
                 view.set_manual_zoom(100.);
                 let outcome = view.wheel(DiscreteWheel {
                     zoom_speed: speed,
@@ -1259,7 +1201,7 @@ mod tests {
     }
 
     #[test]
-    fn precise_scroll_is_independent_of_mouse_preferences_and_cad() {
+    fn precise_scroll_is_independent_of_mouse_preferences() {
         let mut view = NativeDocumentViewState::default();
         let at = Instant::now();
         for mode in [PageViewMode::Continuous, PageViewMode::SinglePage] {
@@ -1277,18 +1219,6 @@ mod tests {
                 );
             }
         }
-        view.activate_cad_view();
-        assert_eq!(
-            view.precise_scroll(precise(-120., false, at)),
-            WheelOutcome::NativeScroll
-        );
-        assert!(matches!(
-            view.wheel(DiscreteWheel {
-                page_count: 5,
-                ..notch(2, NOTCH, false, at)
-            }),
-            WheelOutcome::Zoom(_)
-        ));
     }
 
     /// A scroll in Single Page at the page's edge.
@@ -1509,16 +1439,13 @@ mod tests {
     }
 
     #[test]
-    fn continuous_and_cad_views_remember_no_page_and_keep_the_memory() {
+    fn continuous_view_remembers_no_page_and_keeps_the_memory() {
         let mut view = single_page_view();
         view.set_manual_zoom(300.);
         view.set_scroll(5., 6.);
         view.remember_page_view(2);
         view.set_mode(PageViewMode::Continuous);
         view.set_manual_zoom(100.);
-        view.remember_page_view(3);
-        assert_eq!(remembered(&view, 3), None);
-        view.activate_cad_view();
         view.remember_page_view(3);
         assert_eq!(remembered(&view, 3), None);
         view.set_mode(PageViewMode::SinglePage);
@@ -1627,29 +1554,5 @@ mod tests {
             view.keyboard(DocumentNavigationAction::PageDown, 4, 2, 600.),
             DocumentNavigationOutcome::Scroll { x: 0., y: 540. }
         );
-    }
-
-    #[test]
-    fn cad_view_state_is_document_owned_clamped_and_forces_continuous_manual_zoom() {
-        let mut view = NativeDocumentViewState::default();
-        view.set_mode(PageViewMode::SinglePage);
-        view.set_fit_preset(ViewerFitPreset::Page);
-
-        view.activate_cad_view();
-        assert!(view.cad_view_active());
-        assert_eq!(view.mode(), PageViewMode::Continuous);
-        assert_eq!(view.zoom_preset(), ViewerZoomPreset::Manual);
-        assert_eq!(view.cad_organisation(), CadViewOrganisation::Columns);
-        assert_eq!(view.pages_per_lane(), 10);
-
-        view.set_cad_organisation(CadViewOrganisation::Rows);
-        view.set_pages_per_lane(0.);
-        assert_eq!(view.cad_organisation(), CadViewOrganisation::Rows);
-        assert_eq!(view.pages_per_lane(), 1);
-        view.set_pages_per_lane(101.);
-        assert_eq!(view.pages_per_lane(), 100);
-
-        view.set_mode(PageViewMode::SinglePage);
-        assert!(!view.cad_view_active());
     }
 }

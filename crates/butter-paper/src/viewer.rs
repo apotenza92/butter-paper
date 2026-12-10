@@ -140,21 +140,11 @@ pub struct PageLayout {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CadOrganisation {
-    Columns,
-    Rows,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RenderLayout {
     Continuous,
     /// Pages side by side in pairs, scrolled as rows (Two Pages view).
     TwoPages {
         cover_alone: bool,
-    },
-    Cad {
-        organisation: CadOrganisation,
-        pages_per_lane: usize,
     },
 }
 
@@ -811,79 +801,6 @@ fn build_page_layouts_without_room(
             let total_height = if row_count == 0 { 0. } else { top - gap };
             (layouts, total_width, total_height)
         }
-        RenderLayout::Cad {
-            organisation,
-            pages_per_lane,
-        } => {
-            let pages_per_lane = pages_per_lane.clamp(1, 100);
-            let column_count = match organisation {
-                CadOrganisation::Columns => pages.len().div_ceil(pages_per_lane).max(1),
-                CadOrganisation::Rows => pages.len().clamp(1, pages_per_lane),
-            };
-            let row_count = match organisation {
-                CadOrganisation::Columns => pages.len().clamp(1, pages_per_lane),
-                CadOrganisation::Rows => pages.len().div_ceil(pages_per_lane).max(1),
-            };
-            let mut column_widths = vec![1_f32; column_count];
-            let mut row_heights = vec![1_f32; row_count];
-            let scaled = pages
-                .iter()
-                .enumerate()
-                .map(|(position, page)| {
-                    let (column, row) = match organisation {
-                        CadOrganisation::Columns => {
-                            (position / pages_per_lane, position % pages_per_lane)
-                        }
-                        CadOrganisation::Rows => {
-                            (position % pages_per_lane, position / pages_per_lane)
-                        }
-                    };
-                    let width = finite_positive(page.width_points, 1.) * zoom;
-                    let height = finite_positive(page.height_points, 1.) * zoom;
-                    column_widths[column] = column_widths[column].max(width);
-                    row_heights[row] = row_heights[row].max(height);
-                    (page, width, height, column, row)
-                })
-                .collect::<Vec<_>>();
-            let grid_width = column_widths.iter().sum::<f32>() + gap * (column_count + 1) as f32;
-            let grid_height = row_heights.iter().sum::<f32>() + gap * (row_count + 1) as f32;
-            let base_left = ((viewport_width - grid_width) / 2.).max(0.);
-            let mut column_lefts = Vec::with_capacity(column_count);
-            let mut left = base_left + gap;
-            for width in &column_widths {
-                column_lefts.push(left);
-                left += *width + gap;
-            }
-            let mut row_tops = Vec::with_capacity(row_count);
-            let mut top = gap;
-            for height in &row_heights {
-                row_tops.push(top);
-                top += *height + gap;
-            }
-            let layouts = scaled
-                .into_iter()
-                .map(
-                    |(page, width, height, column_index, row_index)| PageLayout {
-                        page: page.page,
-                        logical_rect: Rect::new(
-                            column_lefts[column_index] + (column_widths[column_index] - width) / 2.,
-                            row_tops[row_index],
-                            width,
-                            height,
-                        ),
-                        device_width: (width * device_scale).ceil() as usize,
-                        device_height: (height * device_scale).ceil() as usize,
-                        column_index,
-                        row_index,
-                    },
-                )
-                .collect();
-            (
-                layouts,
-                viewport_width.max(base_left + grid_width),
-                grid_height,
-            )
-        }
     }
 }
 
@@ -1173,17 +1090,6 @@ mod tests {
             layout(1_000., RenderLayout::Continuous).0[0].1,
             (1_000. - 612.) / 2.
         );
-        // CAD keeps its gap round the grid, inside the room.
-        let (cad, width, height) = layout(
-            100.,
-            RenderLayout::Cad {
-                organisation: CadOrganisation::Rows,
-                pages_per_lane: 2,
-            },
-        );
-        assert_eq!(cad[0], (0, R + 24., R + 24., 612., 792.));
-        assert_eq!(width, 612. * 2. + 24. * 3. + 2. * R);
-        assert_eq!(height, 792. + 24. * 2. + 2. * R);
     }
 
     #[test]

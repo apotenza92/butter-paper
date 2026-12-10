@@ -1635,14 +1635,14 @@ with it.
 ## Viewing
 
 - Trackpads and other precise scroll devices always scroll with two fingers,
-  including Single Page and CAD View. In Single Page, a swipe that finds the
+  including Single Page. In Single Page, a swipe that finds the
   page's edge already in view (always, for a page that fits) turns the page
   once it has travelled 40 points: one page a swipe, however long it or its
   momentum goes on, the next swipe turning the next. A swipe that scrolled the
   page to its edge stops there. Pinch and Ctrl+trackpad scroll zoom about
   the pointer. The mouse-wheel settings apply only to discrete mouse wheels;
-  Ctrl+wheel reverses their Scroll/Zoom choice. CAD View always zooms with a
-  discrete mouse wheel. Scrolling up zooms in; Reverse Scroll Zoom flips it.
+  Ctrl+wheel reverses their Scroll/Zoom choice. Scrolling up zooms in;
+  Reverse Scroll Zoom flips it.
   The two views that scroll (Continuous, Two Pages Continuous) share one
   mouse-wheel setting, Scroll by default, and the two views that show one
   page or pair at a time (Single Page, Two Pages) share another, Zoom by
@@ -1711,8 +1711,8 @@ with it.
 - Settings ▸ Mouse wheel ▸ Zoom speed sets how far one notch zooms: Fine
   ×1.10, Standard (default) ×1.20, Coarse ×1.35, part of a notch by part
   of the ratio, two notches an event at most. It applies to every
-  discrete-wheel zoom (Ctrl+wheel, and the plain wheel where it zooms: CAD
-  View, or a wheel set to Zoom), about the pointer. The zoom moves over
+  discrete-wheel zoom (Ctrl+wheel, and the plain wheel where it zooms: a
+  wheel set to Zoom), about the pointer. The zoom moves over
   200 ms, a notch during the motion going on from where the motion heads;
   with reduce motion set it is there at once. Trackpad pinch and Ctrl+swipe
   follow the fingers and ignore Zoom speed. The page groups Reverse scroll
