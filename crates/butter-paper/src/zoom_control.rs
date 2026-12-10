@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
 
 use gpui::{
     Anchor, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable as _,
@@ -40,39 +40,21 @@ pub enum ZoomControlEvent {
 }
 
 /// What a narrow viewer toolbar moves into the zoom menu: Zoom In and Zoom
-/// Out, and the fit presets, as Acrobat's and Revu's zoom menus hold them.
-#[derive(Clone, Default)]
+/// Out, as Acrobat's and Revu's zoom menus hold them.
+#[derive(Clone, Copy, Default)]
 pub struct ZoomMenuExtras {
     /// Zoom In and Zoom Out show in the menu, not as buttons.
     pub steps: bool,
-    /// Fit Width and Fit Page show in the menu, with the one in use ticked.
-    pub fit: Option<ZoomMenuFit>,
     /// The menu button shows a magnifier for the zoom; its tooltip, its
     /// accessible name and the menu's tick still give the zoom. Only the
     /// narrowest toolbar form needs it.
     pub icon_only: bool,
 }
 
-#[derive(Clone)]
-pub struct ZoomMenuFit {
-    pub selected: Option<crate::viewer_toolbar_strip::FitPreset>,
-    pub on_fit: Rc<dyn Fn(crate::viewer_toolbar_strip::FitPreset, &mut gpui::App)>,
-}
-
 impl ZoomMenuExtras {
     /// What decides how the control and its menu look.
-    fn shape(
-        &self,
-    ) -> (
-        bool,
-        Option<Option<crate::viewer_toolbar_strip::FitPreset>>,
-        bool,
-    ) {
-        (
-            self.steps,
-            self.fit.as_ref().map(|fit| fit.selected),
-            self.icon_only,
-        )
+    fn shape(&self) -> (bool, bool) {
+        (self.steps, self.icon_only)
     }
 }
 
@@ -277,7 +259,7 @@ impl Render for ZoomControl {
         let menu_cache = window.use_keyed_state("viewer-zoom-menu-cache", cx, |_, _| {
             ZoomMenuCache::default()
         });
-        let menu_extras = self.menu_extras.clone();
+        let menu_extras = self.menu_extras;
         let steps_in_menu = menu_extras.steps;
         let icon_only = menu_extras.icon_only;
 
@@ -373,7 +355,7 @@ impl Render for ZoomControl {
                     }
 
                     let control_for_rows = control_for_menu.clone();
-                    let extras = menu_extras.clone();
+                    let extras = menu_extras;
                     let menu = PopupMenu::build(window, cx, move |menu, _, _| {
                         let menu = if extras.steps {
                             let zoom_in = control_for_rows.clone();
@@ -388,7 +370,7 @@ impl Render for ZoomControl {
                         } else {
                             menu
                         };
-                        let menu = ZOOM_PRESETS.iter().copied().fold(menu, |menu, preset| {
+                        ZOOM_PRESETS.iter().copied().fold(menu, |menu, preset| {
                             let control = control_for_rows.clone();
                             menu.item(
                                 PopupMenuItem::new(format_zoom_percent(preset))
@@ -399,29 +381,7 @@ impl Render for ZoomControl {
                                         });
                                     }),
                             )
-                        });
-                        match extras.fit.clone() {
-                            Some(fit) => {
-                                use crate::viewer_toolbar_strip::FitPreset;
-                                [
-                                    (FitPreset::Width, "Fit Width"),
-                                    (FitPreset::Page, "Fit Page"),
-                                ]
-                                .into_iter()
-                                .fold(
-                                    menu.separator(),
-                                    |menu, (preset, label)| {
-                                        let on_fit = fit.on_fit.clone();
-                                        menu.item(
-                                            PopupMenuItem::new(label)
-                                                .checked(fit.selected == Some(preset))
-                                                .on_click(move |_, _, cx| on_fit(preset, cx)),
-                                        )
-                                    },
-                                )
-                            }
-                            None => menu,
-                        }
+                        })
                     });
                     menu_cache.read(cx).menu.replace(Some(menu.clone()));
                     menu.focus_handle(cx).focus(window, cx);

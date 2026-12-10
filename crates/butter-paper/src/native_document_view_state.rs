@@ -321,10 +321,12 @@ pub struct NativeDocumentViewState {
     mode: PageViewMode,
     zoom_preset: ViewerZoomPreset,
     zoom_percent: f32,
-    continuous_wheel: WheelBehavior,
-    single_page_wheel: WheelBehavior,
-    two_pages_continuous_wheel: WheelBehavior,
-    two_pages_wheel: WheelBehavior,
+    /// The mouse-wheel setting the views that scroll share (Continuous and
+    /// Two Pages Continuous).
+    scrolling_wheel: WheelBehavior,
+    /// The mouse-wheel setting the views that show one page or pair at a
+    /// time share (Single Page and Two Pages).
+    paged_wheel: WheelBehavior,
     /// The two-page views show the first page alone, as a book's cover.
     cover_alone: bool,
     viewport_size: Option<(f32, f32)>,
@@ -344,10 +346,8 @@ impl Default for NativeDocumentViewState {
             mode: PageViewMode::Continuous,
             zoom_preset: ViewerZoomPreset::FitWidth,
             zoom_percent: 100.,
-            continuous_wheel: PageViewMode::Continuous.default_wheel(),
-            single_page_wheel: PageViewMode::SinglePage.default_wheel(),
-            two_pages_continuous_wheel: PageViewMode::TwoPagesContinuous.default_wheel(),
-            two_pages_wheel: PageViewMode::TwoPages.default_wheel(),
+            scrolling_wheel: PageViewMode::Continuous.default_wheel(),
+            paged_wheel: PageViewMode::SinglePage.default_wheel(),
             cover_alone: false,
             viewport_size: None,
             scroll: (0., 0.),
@@ -590,12 +590,13 @@ impl NativeDocumentViewState {
         };
     }
 
+    /// The mouse-wheel setting of `mode`, which it shares with the other
+    /// view that scrolls, or with the other view that does not.
     pub const fn wheel_behavior(&self, mode: PageViewMode) -> WheelBehavior {
-        match mode {
-            PageViewMode::Continuous => self.continuous_wheel,
-            PageViewMode::SinglePage => self.single_page_wheel,
-            PageViewMode::TwoPagesContinuous => self.two_pages_continuous_wheel,
-            PageViewMode::TwoPages => self.two_pages_wheel,
+        if mode.scrolls() {
+            self.scrolling_wheel
+        } else {
+            self.paged_wheel
         }
     }
 
@@ -668,12 +669,13 @@ impl NativeDocumentViewState {
         }
     }
 
+    /// Sets the mouse-wheel setting of `mode` and of the view that shares
+    /// it.
     pub fn set_wheel_behavior(&mut self, mode: PageViewMode, behavior: WheelBehavior) {
-        match mode {
-            PageViewMode::Continuous => self.continuous_wheel = behavior,
-            PageViewMode::SinglePage => self.single_page_wheel = behavior,
-            PageViewMode::TwoPagesContinuous => self.two_pages_continuous_wheel = behavior,
-            PageViewMode::TwoPages => self.two_pages_wheel = behavior,
+        if mode.scrolls() {
+            self.scrolling_wheel = behavior;
+        } else {
+            self.paged_wheel = behavior;
         }
         self.wheel_turns.reset();
     }
@@ -957,17 +959,23 @@ mod tests {
             view.wheel_behavior(PageViewMode::SinglePage),
             WheelBehavior::Zoom
         );
-        // Both two-page views zoom with the wheel by default, as 0.6.9's
-        // Two Pages and Single Page do.
-        for mode in [PageViewMode::TwoPagesContinuous, PageViewMode::TwoPages] {
-            assert_eq!(view.wheel_behavior(mode), WheelBehavior::Zoom);
-        }
+        // The views that scroll scroll with the wheel by default, the
+        // others zoom.
+        assert_eq!(
+            view.wheel_behavior(PageViewMode::TwoPagesContinuous),
+            WheelBehavior::Scroll
+        );
+        assert_eq!(
+            view.wheel_behavior(PageViewMode::TwoPages),
+            WheelBehavior::Zoom
+        );
     }
 
-    /// Each of the four views keeps its own mouse-wheel setting.
+    /// The two views that scroll share one mouse-wheel setting, and the two
+    /// views that show one page or pair at a time share another.
     #[test]
-    fn each_view_has_its_own_wheel_setting() {
-        let mut view = NativeDocumentViewState::default();
+    fn each_pair_of_views_shares_one_wheel_setting() {
+        let view = NativeDocumentViewState::default();
         for changed in PageViewMode::ALL {
             let mut view = view.clone();
             let flipped = match changed.default_wheel() {
@@ -976,7 +984,7 @@ mod tests {
             };
             view.set_wheel_behavior(changed, flipped);
             for mode in PageViewMode::ALL {
-                let expected = if mode == changed {
+                let expected = if mode.scrolls() == changed.scrolls() {
                     flipped
                 } else {
                     mode.default_wheel()
@@ -984,12 +992,18 @@ mod tests {
                 assert_eq!(view.wheel_behavior(mode), expected, "{changed:?} {mode:?}");
             }
         }
-        // The view in use reads its own setting.
+        // The view in use reads its group's setting.
+        let mut view = view;
         view.set_mode(PageViewMode::TwoPages);
-        view.set_wheel_behavior(PageViewMode::TwoPagesContinuous, WheelBehavior::Scroll);
+        view.set_wheel_behavior(PageViewMode::TwoPagesContinuous, WheelBehavior::Zoom);
         assert!(view.wheel_zooms(), "Two Pages keeps Zoom");
         view.set_mode(PageViewMode::TwoPagesContinuous);
-        assert!(!view.wheel_zooms(), "Two Pages Continuous scrolls");
+        assert!(
+            view.wheel_zooms(),
+            "Two Pages Continuous zooms with Continuous"
+        );
+        view.set_mode(PageViewMode::Continuous);
+        assert!(view.wheel_zooms(), "Continuous shares it");
     }
 
     #[test]
@@ -1005,11 +1019,8 @@ mod tests {
             view.navigation_hint(true, true)
                 .ends_with("Hold Control while scrolling to zoom")
         );
-        for mode in [
-            PageViewMode::SinglePage,
-            PageViewMode::TwoPagesContinuous,
-            PageViewMode::TwoPages,
-        ] {
+        for mode in [PageViewMode::SinglePage, PageViewMode::TwoPages] {
+            let mut view = view.clone();
             view.set_mode(mode);
             assert!(view.wheel_zooms());
             assert!(

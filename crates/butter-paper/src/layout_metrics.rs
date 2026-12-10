@@ -17,8 +17,10 @@ pub const CONTROL: f32 = 32.;
 /// A bar that holds controls: the tab row, the viewer toolbar, and the
 /// rails' widths: one unit, a control, one unit.
 pub const BAR: f32 = SPACE + CONTROL + SPACE;
-/// The status bar: one unit, its 20px extra-small controls, one unit.
-pub const STATUS_BAR: f32 = SPACE + 20. + SPACE;
+/// The status bar: half a unit, its 20px extra-small controls, half a
+/// unit. It holds one line of text, so it needs less room than a bar of
+/// controls.
+pub const STATUS_BAR: f32 = SPACE / 2. + 20. + SPACE / 2.;
 /// The room a clipping region (a scrolling dialog body) leaves inside its
 /// edge, taken back with a negative margin so the layout does not move:
 /// GPUI Component paints a focused control's 3px ring outside its border,
@@ -68,7 +70,7 @@ mod tests {
     #[test]
     fn sizes_are_whole_units_of_the_grid() {
         assert_eq!(BAR, 48.);
-        assert_eq!(STATUS_BAR, 36.);
+        assert_eq!(STATUS_BAR, 28.);
         for value in [SPACE, GROUP_SPACE, CONTROL, BAR] {
             assert_eq!(value % 8., 0., "{value} is on the 8pt grid");
         }

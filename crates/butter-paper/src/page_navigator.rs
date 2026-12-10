@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_component::tooltip::ManagedTooltipExt as _;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Escape, Input, InputEvent, InputState},
@@ -40,12 +40,14 @@ pub const PAGE_INPUT_ID: &str = "viewer-page-input";
 /// The field a page number is typed into.
 pub const PAGE_INPUT_FIELD_ID: &str = "viewer-page-input-field";
 
-/// How much of the navigator the toolbar has room for. A compact toolbar
-/// drops the page buttons; the page field always shows (Home, End and the
-/// arrow keys still turn pages).
+/// How much of the navigator the toolbar has room for. A narrower toolbar
+/// drops First and Last page, then Previous and Next page; the page field
+/// always shows (Home, End and the arrow keys still turn pages).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PageNavigatorFit {
     Full,
+    /// Previous page, the page field and Next page.
+    Steps,
     Indicator,
     /// The page field shows the page in view alone; its tooltip, and the
     /// field while a page is typed, name the page count. Only the narrowest
@@ -56,9 +58,10 @@ pub enum PageNavigatorFit {
 /// The room one digit takes in the page field, in rems: a little wider than
 /// the widest digit at the field's text size.
 const PAGE_DIGIT_REMS: f32 = 0.5625;
-/// The page field's frame, in rems: its 8px padding each side, its 1px
-/// border each side and 2px for the caret.
-const PAGE_INPUT_FRAME_REMS: f32 = 1.25;
+/// The page field's frame, in rems: its 10px padding each side (a stock
+/// input of the toolbar's 32px height, as the zoom menu is), its 1px border
+/// each side and 2px for the caret.
+const PAGE_INPUT_FRAME_REMS: f32 = 1.5;
 /// The room each side of the page field, in rems: the 3px focus ring and a
 /// pixel more, so the group's frame does not cut the ring.
 const PAGE_INPUT_RING_REMS: f32 = 0.25;
@@ -117,16 +120,14 @@ pub const fn indicator_min_rems(digits: u32) -> f32 {
         + page_count_text_rems(digits)
 }
 
-/// The toolbar room the page field takes, with the gap before it.
-pub const fn indicator_room_rems(digits: u32) -> f32 {
-    indicator_min_rems(digits) + 0.375
-}
-
 /// The most page-count digits the toolbar's least width is planned for.
 pub const PAGE_NAVIGATOR_MAX_DIGITS: u32 = 4;
 /// The room Previous and Next page take, and again First and Last page, each
 /// with the divider between it and the next member.
-pub const PAGE_NAVIGATOR_BUTTON_PAIR_REMS: f32 = 4.125;
+pub const PAGE_NAVIGATOR_BUTTON_PAIR_REMS: f32 = 4.1875;
+/// The room Previous and Next page take on their own, each in its own frame,
+/// with the gaps beside the page field.
+pub const PAGE_NAVIGATOR_STEPS_REMS: f32 = 4.25;
 
 /// The digits of a page count, for sizing the page field.
 pub fn page_count_digits(page_count: u32) -> u32 {
@@ -537,10 +538,11 @@ impl Render for PageNavigator {
                     .flex_shrink_0()
                     .w(rems(page_input_rems(digits)))
                     .child(
+                        // The stock input at its default size: the toolbar's
+                        // 32px height and the zoom menu's text size.
                         Input::new(&input)
                             .accessibility_id(PAGE_INDICATOR_ID)
                             .aria_label("Page")
-                            .small()
                             .text_center()
                             .readonly(!editing)
                             .disabled(unavailable),
@@ -561,14 +563,25 @@ impl Render for PageNavigator {
             })
             .into_any_element();
 
-        let buttons = self.fit == PageNavigatorFit::Full;
+        let fit = self.fit;
         h_flex()
             .id(PAGE_NAVIGATOR_ID)
             .debug_selector(|| PAGE_NAVIGATOR_ID.into())
             .tab_group()
             .flex_shrink_0()
             .items_center()
-            .children(if buttons {
+            .children(if fit == PageNavigatorFit::Steps {
+                // Previous and Next page alone, each in its own frame.
+                vec![
+                    crate::toolbar_group::toolbar_group(cx)
+                        .child(previous)
+                        .into_any_element(),
+                    indicator,
+                    crate::toolbar_group::toolbar_group(cx)
+                        .child(next)
+                        .into_any_element(),
+                ]
+            } else if fit == PageNavigatorFit::Full {
                 // The buttons keep a frame in two joined pairs; the page
                 // field and "/ 12" between them have no frame of their
                 // own, only the field's input box.

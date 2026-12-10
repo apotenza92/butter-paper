@@ -96,8 +96,8 @@ changes it; history is in git.
 
 - Capitalisation (decided 2026-11-30 by the owner): follow Apple's Human
   Interface Guidelines. Every menu item uses title case: the native menu bar,
-  the in-window application menu, the toolbar dropdown menus, the narrow
-  toolbar View menu and its submenus, context menus, and the section labels
+  the in-window application menu, the toolbar dropdown menus, context
+  menus, and the section labels
   inside menus. Buttons use title case. Capitalise every
   word except articles (a, an, the), coordinating conjunctions (and, but, or,
   nor, for, so, yet) and prepositions of four letters or fewer (with, from,
@@ -136,10 +136,10 @@ changes it; history is in git.
   keep the real colours. Paper-relative colours follow the dark pages
   setting, never the app theme, and annotation colours stay document data
   (AGENTS.md). Dark pages have a one-pixel grey ring outside the page edge.
-- Two Pages view (decided 2026-11-27 by the owner): a third page view, a
-  split button after Continuous and Single Page with its own ▾ menu:
-  "Cover Page Alone" (a check item) and its mouse-wheel setting (Zoom by
-  default, as Single Page; decided 2026-11-28 by the owner). Pages
+- Two Pages view (decided 2026-11-27 by the owner): a third page view, with
+  "Cover Page Alone" (a check item) and a mouse-wheel setting (Zoom by
+  default, as Single Page; decided 2026-11-28 by the owner; its toolbar
+  place changed 2026-12-10, see Four page views). Pages
   show side by side in pairs (1–2, 3–4; with the cover alone, 1, then 2–3,
   4–5) and scroll continuously as rows. It works with Fit Width and Fit
   Page (each fits the row), zoom, each page's own rotation, mixed page
@@ -158,18 +158,24 @@ changes it; history is in git.
   first and last rows; the page field still goes to any page and shows its
   row.
 - Four page views (decided 2026-12-01 by the owner): Continuous, Single
-  Page, Two Pages Continuous and Two Pages, each its own toolbar split
-  button and View menu item, in that order. Two Pages Continuous is the
+  Page, Two Pages Continuous and Two Pages, each a View menu item. The view
+  bar below the toolbar joins them in two groups (decided 2026-12-10 by the
+  owner): Continuous and Two Pages Continuous, then Single Page and Two
+  Pages, each group ending in its mouse-wheel button. The mouse-wheel
+  button shows the setting by its icon (a mouse and a magnifier for Zoom,
+  a mouse and up and down arrows for Scroll), and a click switches it.
+  Two Pages Continuous is the
   Two Pages view above. Two Pages shows one spread (a pair, or a page alone
   in its row) at a time, as Single Page view shows one page: only that
   spread is laid out; the keys, the wheel and a swipe past its edge turn
   spreads with Single Page's rules; a fit fits the spread shown and fits
   each spread turned to again. Single Page's per-page memory does not
   apply. These views replace Two Pages' "Continuous Scroll" option
-  (requested 2026-11-30, removed 2026-12-01). Each view has its own
-  mouse-wheel setting (both two-page views Zoom by default, as Two Pages
-  was). "Cover Page Alone" is one setting for both two-page views, in both
-  their ▾ menus. The view is kept per Split View pane, in the session and
+  (requested 2026-11-30, removed 2026-12-01). The two views that scroll
+  share one mouse-wheel setting (Scroll by default), and the two views that
+  show one page or pair at a time share another (Zoom by default; decided
+  2026-12-10 by the owner, replacing one setting for each view). "Cover
+  Page Alone" is one setting for both two-page views, in the View menu. The view is kept per Split View pane, in the session and
   in the file's memory. Both two-page views are written as 0.6.9 wrote Two
   Pages: Two Pages Continuous as `twoPages`, and Two Pages as `twoPages`
   with `continuousScroll` false, so a stored Two Pages with Continuous
@@ -316,72 +322,81 @@ changes it; history is in git.
   tools. No licensing code until that is decided.
 
 - A window filling half a 1920-pixel screen shows the whole interface with
-  its sidebars collapsed: Undo and Redo, the page navigator's page field,
-  every view control, Edit PDF, the page's Scale and a signed document's
-  signatures button, for documents of up to 9,999 pages. (Its First,
-  Previous, Next and Last buttons showed there too until the Scale joined
-  the toolbar, 2026-11-11; the page keys and menu still turn pages.)
-  Changes to the view toolbar keep to that. Every toolbar control shows at
-  every window size and with every side panel open or closed, in one row
-  (decided 2026-11-23); it never scrolls. The toolbar has three forms
-  (simplified 2026-12-01 by the owner from seven), and the whole toolbar
-  changes form at once, not control by control; every function stays
-  reachable by pointer and keyboard:
-  - Full: every control, with the whole page navigator and the page's
-    scale beside the Scale's ruler. While it fits, only the empty gap
-    between the left and right groups shrinks. The inline "Edit:" and
-    "Scale:" texts go first, when keeping them would leave less than the
-    normal gap between buttons (8 points).
-  - Compact: when the gap between the groups would become smaller than
-    the normal gap between buttons, everything collapses in one step. The
-    First, Previous, Next and Last buttons go (the page field and page keys
-    turn pages); Zoom Out, Zoom In, Fit Width and Fit Page move into the
-    zoom menu, as Acrobat and Revu keep them; the four page views, their
-    mouse-wheel menus and the Split View toggle merge into one View menu
-    button showing the view in use (the four views as checked items, each
-    with its options indented under it, then Split View as a check item;
-    each two-page view has Cover Page Alone; each view has its "Mouse
-    Wheel" submenu, Zoom or Scroll, enabled only while that view is in use,
-    decided 2026-11-27 and 2026-11-30 by the owner); and the scale shown
-    beside the ruler goes (the Scale's tooltip and the status bar name it).
-    The full form needs a toolbar 1,148 to 1,224 points wide with Edit PDF
-    and the Scale (two-digit unsigned to four-digit signed), so a 960-point
-    window, and the least document window (918 points), show the compact
-    form.
-  - Narrowest: only while side panels are open and the compact form still
-    does not fit. The zoom menu shows a magnifier for the zoom (its tooltip
-    and menu give the zoom), the page field the page in view alone (its
-    tooltip gives the page count), the gaps are halved, and Redo is hidden:
-    Shift+click on Undo redoes, which Undo's tooltip says in this form
-    only (decided 2026-11-27 by the owner). It shows only
-    between side panels in a narrow band of widths: the panels keep it 383
-    points wide for a signed document of a four-digit page count, the
-    widest case.
-  Every form lays its groups out alike (decided 2026-12-01): two groups.
-  The left group, from the left edge, holds Undo, Redo, Edit PDF and the
-  Scale. The right group, flush with the right edge, holds the page
-  navigator, the zoom, Fit, the page views and Split View, then the
-  signatures button. The free space is between the groups. The Page item has
-  no frame: only its page field has an input box, and "/ 12" is plain text.
-  Its First and Previous page buttons, and its Next and Last page buttons,
-  each sit in a joined frame. Each other group of toolbar controls sits in
-  its own frame. The signatures button is always the shield alone, coloured
-  by the verdict; its tooltip says the verdict, and a click lists the
+  its sidebars collapsed: Undo, the page navigator's page field, every
+  view control, Edit PDF, the page's Scale and a signed document's
+  signatures button, for documents of up to 9,999 pages. Changes to the
+  view toolbar and the view bar keep to that. Every control of the two
+  bars shows at every window size and with every side panel open or
+  closed, each bar in one row (decided 2026-11-23); they never scroll.
+- Two bars above the pages (decided 2026-12-10 by the owner): the toolbar
+  has the controls used all the time and the ones that change the
+  document; the view bar directly below it has the controls that set how
+  the pages show, which are set once and left. While Edit PDF is on, its
+  format bar is below the view bar.
+- The toolbar has three columns in every form (decided 2026-12-10 by the
+  owner): Undo and Redo at the left edge; the page navigator and the zoom;
+  and Edit PDF, the Scale and the signatures button at the right edge.
+  While the toolbar is wider than its form needs, the free space is shared
+  between the columns. The Page item has no frame: only its page field has an input
+  box, the stock input at the toolbar's 32-point height and the zoom
+  menu's text size, and "/ 12" is plain text. Its page buttons sit in
+  frames of their own. Each other group of toolbar controls sits in its
+  own frame. The signatures button is always the shield alone, coloured by
+  the verdict; its tooltip says the verdict, and a click lists the
   signatures.
+- The toolbar has five forms (decided 2026-12-10 by the owner, adding
+  three steps between the 2026-12-01 Full and Compact forms). The whole
+  toolbar changes form at once, and every function stays reachable by
+  pointer and keyboard:
+  - Full: every control, with the page's scale beside the Scale's ruler.
+  - Wide: the scale beside the ruler goes (the Scale's tooltip and the
+    status bar name it), and so do First and Last page.
+  - Medium: Zoom Out and Zoom In move into the zoom menu, as Acrobat and
+    Revu keep them.
+  - Compact: Previous and Next page go (the page field and page keys turn
+    pages), and Redo goes: Shift+click on Undo redoes, which Undo's
+    tooltip says in this form and the next only (decided 2026-11-27 by the
+    owner).
+  - Narrowest: the zoom menu shows a magnifier for the zoom (its tooltip
+    and menu give the zoom), the page field the page in view alone (its
+    tooltip gives the page count), and the gaps are halved. Side panels
+    keep the page column at least as wide as this form for a signed
+    document of a four-digit page count, the widest case.
+  With the side panels closed, a 960-point window shows the full form for
+  every document of up to 9,999 pages. The least document window (918
+  points) shows the full form too, except for a signed document of four
+  digits, which gets the wide form.
+- The view bar centres its controls in four groups, 16 points apart: Fit
+  Width and Fit Page, the two groups of page views, and Split View
+  (decided 2026-12-10 by the owner). It has three forms, and it steps down
+  as the page column narrows, not only when a form no longer fits:
+  - Full, from 720 points: every button.
+  - Compact, from 512 points: one fit button, which shows the fit in use
+    (a click again switches to the other fit), and one view button in
+    each group with its mouse-wheel button. The view button shows its
+    group's view with as many pages across as the view in use, and a click
+    again switches between one page and two pages across.
+  - Very compact, narrower: the one fit button, and in each group the view
+    button and a chevron. The chevron's menu holds the group's two views
+    and its Mouse Wheel setting.
+  In the least window, the page column shows the full form with no side
+  panel open, and a narrower form beside a side panel. Cover Page Alone is
+  in the menu bar's View menu only.
 - No toolbar labels: removed in 0.7.0 as visually noisy; tooltips name each
   item. (0.6.9 had a label under each control and View ▸ Show Toolbar
   Labels. The toolbar is 48 points high again, and the stored
-  `toolbar_labels` value is ignored.) While the toolbar is in its widest
-  form and has the room, a plain muted "Edit:" and "Scale:" text stands
-  before the Edit PDF and Scale buttons. It is not a Tab stop and does
-  nothing when clicked. It goes before any button collapses.
+  `toolbar_labels` value is ignored.) The inline "Edit:" and "Scale:" texts
+  of 0.7.0 are removed too (decided 2026-12-10 by the owner).
 - Spacing is an 8pt grid (decided 2026-11-18; `layout_metrics.rs`).
   Controls are 32px. Every edge and every gap between controls is 8px;
   groups of controls are 16px apart. A bar's stated size includes its 1px
   line, drawn inside it without taking layout space: the tab row, the viewer
   toolbar and the panel headers are 48px high (8 + 32 + 8), the left rail is
   48px wide and the two-column tool rail 88px (8 + 32 + 8 + 32 + 8). The
-  status bar is 36px (8 + its 20px controls + 8). Panels have 8px margins.
+  view bar below the toolbar is 48px high too. The status bar is 28px (4 +
+  its 20px controls + 4, decided 2026-12-10 by the owner: it holds one line
+  of text), with 16px at each end, clear of the window's rounded corners
+  on macOS. Panels have 8px margins.
   Stock dialogs and menus keep gpui-component's own spacing.
 - Motion is stock (decided 2026-11-18). Every control is the stock
   gpui-component control with its default motion. Where the app has its own

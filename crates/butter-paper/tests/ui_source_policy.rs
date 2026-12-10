@@ -319,7 +319,7 @@ fn a_tab_is_drawn_by_the_row_buttons_stock_outline_button() {
     let fit = between(
         &toolbar,
         "ButtonGroup::new(FIT_BUTTON_GROUP_ID)",
-        "let signed",
+        ".into_any_element()",
     );
     assert!(fit.contains(".outline()"));
     assert!(!fit.contains(".bg("));

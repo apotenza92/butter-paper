@@ -169,11 +169,16 @@ fn open_harness(cx: &mut TestAppContext) -> (&mut gpui::VisualTestContext, Harne
 /// start to the last group, and the edge inset after it.
 fn viewer_toolbar_required_width(cx: &mut gpui::VisualTestContext) -> Pixels {
     let content = bounds(cx, VIEWER_TOOLBAR_CONTENT_ID);
-    // The right group, with its edge inset, ends the toolbar's content.
-    let last = bounds(
-        cx,
-        butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_RIGHT_ID,
-    );
+    // The last column ends the toolbar's content: the right column, or
+    // the pages and zoom of a toolbar without Edit PDF and the Scale.
+    let last = cx
+        .debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_RIGHT_ID)
+        .unwrap_or_else(|| {
+            bounds(
+                cx,
+                butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_CONTROLS_ID,
+            )
+        });
     bounds(cx, VIEWER_TOOLBAR_ID)
         .size
         .width

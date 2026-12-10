@@ -1,7 +1,6 @@
 use gpui::{
-    ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
+    App, ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, Window,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Selectable as _,
@@ -12,71 +11,27 @@ use gpui_component::{
 
 use crate::accessible_button::accessible_described_icon_button;
 
-pub const CONTINUOUS_SPLIT_ID: &str = "continuous-view-split";
 pub const CONTINUOUS_PRIMARY_ID: &str = "continuous-view-primary";
-pub const SINGLE_PAGE_SPLIT_ID: &str = "single-page-view-split";
 pub const SINGLE_PAGE_PRIMARY_ID: &str = "single-page-view-primary";
-pub const TWO_PAGES_CONTINUOUS_SPLIT_ID: &str = "two-pages-continuous-view-split";
 pub const TWO_PAGES_CONTINUOUS_PRIMARY_ID: &str = "two-pages-continuous-view-primary";
-pub const TWO_PAGES_SPLIT_ID: &str = "two-pages-view-split";
 pub const TWO_PAGES_PRIMARY_ID: &str = "two-pages-view-primary";
-/// The label of the indented "Cover Page Alone" item in a View menu.
-pub const COVER_ALONE_SUB_OPTION_ID: &str = "cover-page-alone-sub-option";
-
-/// A checked sub-option of a two-page view as a menu item. It is disabled
-/// unless its view is the view (`enabled`): the setting keeps its value and
-/// applies again in a two-page view. `indented` shows it as a sub-option
-/// under the menu's view item: a stock element item, inset by one icon
-/// column, that keeps the keyboard selection, the check mark and the name.
-/// Its element carries the `id` debug selector.
-fn sub_option_menu_item(
-    id: &'static str,
-    label: &'static str,
-    checked: bool,
-    enabled: bool,
-    indented: bool,
-    on_click: impl Fn(&mut gpui::App) + 'static,
-) -> PopupMenuItem {
-    let item = if indented {
-        PopupMenuItem::element(move |_, _| {
-            div()
-                .id(id)
-                .debug_selector(move || id.into())
-                .role(gpui::accesskit::Role::Label)
-                .aria_label(label)
-                .flex_1()
-                .child(label)
-        })
-        .inset(true)
-    } else {
-        PopupMenuItem::new(label)
-    };
-    item.checked(checked)
-        .disabled(!enabled)
-        .on_click(move |_, _, cx| on_click(cx))
-}
-
-/// "Cover Page Alone", the two-page views' shared option, as a menu item
-/// that turns it on or off on `control` (see [`sub_option_menu_item`]).
-pub(crate) fn cover_alone_menu_item(
-    control: Entity<PageViewControl>,
-    cover_alone: bool,
-    enabled: bool,
-    indented: bool,
-) -> PopupMenuItem {
-    sub_option_menu_item(
-        COVER_ALONE_SUB_OPTION_ID,
-        "Cover Page Alone",
-        cover_alone,
-        enabled,
-        indented,
-        move |cx| {
-            control.update(cx, |control, cx| {
-                control.set_cover_alone(!cover_alone, cx);
-            });
-        },
-    )
-}
+/// The two joined groups of page views in the view bar: the views that
+/// scroll (Continuous and Two Pages Continuous), and the views that show one
+/// page or pair at a time (Single Page and Two Pages). Each group ends in a
+/// mouse-wheel button that both of its views share.
+pub const SCROLLING_VIEWS_GROUP_ID: &str = "viewer-scrolling-views";
+pub const PAGED_VIEWS_GROUP_ID: &str = "viewer-paged-views";
+pub const SCROLLING_VIEWS_WHEEL_ID: &str = "viewer-scrolling-views-wheel";
+pub const PAGED_VIEWS_WHEEL_ID: &str = "viewer-paged-views-wheel";
+/// The one view button of each group in the view bar's compact form. It
+/// shows the group's view with as many pages across as the view in use.
+pub const SCROLLING_VIEWS_VIEW_ID: &str = "viewer-scrolling-views-view";
+pub const PAGED_VIEWS_VIEW_ID: &str = "viewer-paged-views-view";
+/// Each group's split button in the view bar's very compact form: the view
+/// button and a chevron. The chevron's menu holds the group's views and
+/// its mouse-wheel setting.
+pub const SCROLLING_VIEWS_MENU_ID: &str = "viewer-scrolling-views-menu";
+pub const PAGED_VIEWS_MENU_ID: &str = "viewer-paged-views-menu";
 
 /// The four page views. Two of them show one page across (Continuous and
 /// Single Page) and two show pairs (Two Pages Continuous and Two Pages).
@@ -149,11 +104,24 @@ impl PageViewMode {
         }
     }
 
-    /// The default mouse-wheel setting of the view.
+    /// The second line of the compact view button's tooltip while the view
+    /// is in use: a click shows the other view of its group.
+    pub const fn compact_click_hint(self) -> &'static str {
+        if self.pairs() {
+            "Click again to show one page across"
+        } else {
+            "Click again to show two pages across"
+        }
+    }
+
+    /// The default mouse-wheel setting of the view: the views that scroll
+    /// scroll with the wheel, the others zoom. The two views of a group
+    /// (see [`Self::scrolls`]) share one setting.
     pub const fn default_wheel(self) -> WheelBehavior {
-        match self {
-            Self::Continuous => WheelBehavior::Scroll,
-            _ => WheelBehavior::Zoom,
+        if self.scrolls() {
+            WheelBehavior::Scroll
+        } else {
+            WheelBehavior::Zoom
         }
     }
 }
@@ -344,15 +312,6 @@ impl PageViewControl {
         cx.notify();
     }
 
-    fn split_id(&self) -> &'static str {
-        match self.mode {
-            PageViewMode::Continuous => CONTINUOUS_SPLIT_ID,
-            PageViewMode::SinglePage => SINGLE_PAGE_SPLIT_ID,
-            PageViewMode::TwoPagesContinuous => TWO_PAGES_CONTINUOUS_SPLIT_ID,
-            PageViewMode::TwoPages => TWO_PAGES_SPLIT_ID,
-        }
-    }
-
     fn primary_id(&self) -> &'static str {
         match self.mode {
             PageViewMode::Continuous => CONTINUOUS_PRIMARY_ID,
@@ -360,10 +319,6 @@ impl PageViewControl {
             PageViewMode::TwoPagesContinuous => TWO_PAGES_CONTINUOUS_PRIMARY_ID,
             PageViewMode::TwoPages => TWO_PAGES_PRIMARY_ID,
         }
-    }
-
-    fn label(&self) -> &'static str {
-        self.mode.label()
     }
 }
 
@@ -377,101 +332,257 @@ impl EventEmitter<PageViewControlEvent> for PageViewControl {}
 
 impl Render for PageViewControl {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let current_behavior = self.wheel_behavior;
-        let disabled = self.disabled;
-        let icon_color = if disabled {
-            cx.theme().muted_foreground.opacity(0.5)
-        } else {
-            cx.theme().button_foreground
-        };
-        let selected = self.selected && !disabled;
-        let split_id = self.split_id();
-        let primary_id = self.primary_id();
-        let probe_id = match self.mode {
-            PageViewMode::Continuous => "continuous-view-split-probe",
-            PageViewMode::SinglePage => "single-page-view-split-probe",
-            PageViewMode::TwoPagesContinuous => "two-pages-continuous-view-split-probe",
-            PageViewMode::TwoPages => "two-pages-view-split-probe",
-        };
-        let label = self.label();
-        let icon = crate::viewer_icons::page_view_icon(self.mode, icon_color);
-        let zoom_control = cx.entity().clone();
-        let scroll_control = cx.entity().clone();
-        let cover_control = cx.entity().clone();
-        let mode = self.mode;
-        let cover_alone = self.cover_alone;
+        view_button_of(self, cx.entity(), cx)
+    }
+}
 
-        h_flex()
-            .id(probe_id)
-            .debug_selector(move || split_id.into())
-            .relative()
-            .child(
-                DropdownButton::new(split_id)
-                    .outline()
-                    .button(accessible_described_icon_button(
-                        Button::new(primary_id)
-                            .debug_selector(move || primary_id.into())
-                            .accessibility_id(primary_id)
-                            .tooltip_with_description(label, mode.double_click_hint(), None)
-                            .child(icon)
-                            .selected(selected)
-                            .toggled(selected)
-                            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                                if event.click_count() == 2 {
-                                    this.activate_fit(cx);
-                                } else {
-                                    this.activate(cx);
-                                }
-                            })),
-                        label,
-                        mode.double_click_hint(),
-                    ))
-                    .selected(selected)
-                    .disabled(disabled)
-                    .dropdown_menu(move |menu, _, _| {
-                        let zoom_control = zoom_control.clone();
-                        let scroll_control = scroll_control.clone();
-                        let cover_control = cover_control.clone();
-                        menu.check_side(gpui_component::Side::Right)
-                            .when(mode.pairs(), |menu| {
-                                // Disabled until this view is the view, and
-                                // then indented as the view's sub-option, so
-                                // it does not look like a heading.
-                                menu.item(cover_alone_menu_item(
-                                    cover_control,
-                                    cover_alone,
-                                    selected,
-                                    !selected,
-                                ))
-                                .separator()
-                            })
-                            .label("Mouse Wheel")
-                            .item(
-                                PopupMenuItem::new("Zoom")
-                                    .icon(IconName::Search)
-                                    .checked(current_behavior == WheelBehavior::Zoom)
-                                    .on_click(move |_, _, cx| {
-                                        zoom_control.update(cx, |control, cx| {
-                                            control.set_wheel_behavior(WheelBehavior::Zoom, cx);
-                                        });
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new("Scroll")
-                                    .icon(IconName::ChevronsUpDown)
-                                    .checked(current_behavior == WheelBehavior::Scroll)
-                                    .on_click(move |_, _, cx| {
-                                        scroll_control.update(cx, |control, cx| {
-                                            control.set_wheel_behavior(WheelBehavior::Scroll, cx);
-                                        });
-                                    }),
-                            )
-                    }),
+/// The toolbar button of `control`'s view: its icon, selected while it is
+/// the view. A click switches to the view; a double-click also applies the
+/// view's fit.
+pub fn view_button(control: &Entity<PageViewControl>, cx: &App) -> Button {
+    view_button_of(control.read(cx), control.clone(), cx)
+}
+
+/// [`view_button`] from the control's state, for its own render.
+fn view_button_of(state: &PageViewControl, control: Entity<PageViewControl>, cx: &App) -> Button {
+    let disabled = state.disabled;
+    let icon_color = if disabled {
+        cx.theme().muted_foreground.opacity(0.5)
+    } else {
+        cx.theme().button_foreground
+    };
+    let selected = state.selected && !disabled;
+    let primary_id = state.primary_id();
+    let mode = state.mode;
+    let label = mode.label();
+    accessible_described_icon_button(
+        Button::new(primary_id)
+            .debug_selector(move || primary_id.into())
+            .accessibility_id(primary_id)
+            .outline()
+            .tooltip_with_description(label, mode.double_click_hint(), None)
+            .child(crate::viewer_icons::page_view_icon(mode, icon_color))
+            .selected(selected)
+            .toggled(selected)
+            .disabled(disabled)
+            .on_click(move |event: &ClickEvent, _, cx| {
+                control.update(cx, |this, cx| {
+                    if event.click_count() == 2 {
+                        this.activate_fit(cx);
+                    } else {
+                        this.activate(cx);
+                    }
+                });
+            }),
+        label,
+        mode.double_click_hint(),
+    )
+}
+
+/// The one view button of a group of page views in the view bar's compact
+/// form (`id`). It shows `shown`, the group's view with as many pages
+/// across as the view in use. A click on it switches to `shown`; a click
+/// while `shown` is the view switches to `other`, the group's other view.
+/// A double-click also applies the fit of the view it shows then.
+pub fn compact_view_button(
+    id: &'static str,
+    shown: Entity<PageViewControl>,
+    other: Option<Entity<PageViewControl>>,
+    cx: &App,
+) -> Button {
+    let state = shown.read(cx);
+    let disabled = state.disabled;
+    let icon_color = if disabled {
+        cx.theme().muted_foreground.opacity(0.5)
+    } else {
+        cx.theme().button_foreground
+    };
+    let selected = state.selected && !disabled;
+    let mode = state.mode;
+    let label = mode.label();
+    let hint = if selected && other.is_some() {
+        mode.compact_click_hint()
+    } else {
+        mode.double_click_hint()
+    };
+    accessible_described_icon_button(
+        Button::new(id)
+            .debug_selector(move || id.into())
+            .accessibility_id(id)
+            .outline()
+            .tooltip_with_description(label, hint, None)
+            .child(crate::viewer_icons::page_view_icon(mode, icon_color))
+            .selected(selected)
+            .toggled(selected)
+            .disabled(disabled)
+            .on_click(move |event: &ClickEvent, _, cx| {
+                if event.click_count() == 2 {
+                    // The first click switched the view: fit the view in
+                    // use in this group.
+                    let in_use = other
+                        .iter()
+                        .find(|control| control.read(cx).is_selected())
+                        .cloned()
+                        .unwrap_or_else(|| shown.clone());
+                    in_use.update(cx, |this, cx| this.activate_fit(cx));
+                } else if shown.read(cx).is_selected()
+                    && let Some(other) = &other
+                {
+                    other.update(cx, |this, cx| this.activate(cx));
+                } else {
+                    shown.update(cx, |this, cx| this.activate(cx));
+                }
+            }),
+        label,
+        hint,
+    )
+}
+
+/// A group of page views in the view bar's very compact form (`id`): the
+/// view button of `shown` (see [`compact_view_button`]; here a click on it
+/// only switches to `shown`) and a chevron. The chevron's menu holds the
+/// group's views (`controls`), with the check on the view in use, then the
+/// group's "Mouse Wheel" setting, Zoom or Scroll.
+pub fn very_compact_view_group(
+    id: &'static str,
+    view_id: &'static str,
+    shown: Entity<PageViewControl>,
+    controls: Vec<Entity<PageViewControl>>,
+    cx: &App,
+) -> DropdownButton {
+    let state = shown.read(cx);
+    let disabled = state.disabled;
+    let selected = state.selected && !disabled;
+    let views: Vec<(PageViewMode, bool, Entity<PageViewControl>)> = controls
+        .iter()
+        .map(|control| {
+            let control_state = control.read(cx);
+            (
+                control_state.mode,
+                control_state.selected && !disabled,
+                control.clone(),
             )
-            // Both halves are selected, so the divider between them is
-            // drawn in a visible colour, over the buttons.
-            .when(selected, |split| {
-                split.child(crate::toolbar_group::selected_seam(cx))
-            })
+        })
+        .collect();
+    let behavior = controls[0].read(cx).wheel_behavior;
+    DropdownButton::new(id)
+        .outline()
+        .button(compact_view_button(view_id, shown, None, cx))
+        .selected(selected)
+        .disabled(disabled)
+        .dropdown_menu(move |menu, _, _| {
+            let mut menu = menu.check_side(gpui_component::Side::Right);
+            for (mode, checked, control) in &views {
+                let control = control.clone();
+                menu = menu.item(PopupMenuItem::new(mode.label()).checked(*checked).on_click(
+                    move |_, _, cx| {
+                        control.update(cx, |control, cx| control.activate(cx));
+                    },
+                ));
+            }
+            menu = menu.separator().label("Mouse Wheel");
+            for (label, icon, value) in [
+                ("Zoom", IconName::Search, WheelBehavior::Zoom),
+                ("Scroll", IconName::ChevronsUpDown, WheelBehavior::Scroll),
+            ] {
+                let controls = controls.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label)
+                        .icon(icon)
+                        .checked(behavior == value)
+                        .on_click(move |_, _, cx| {
+                            for control in &controls {
+                                control.update(cx, |control, cx| {
+                                    control.set_wheel_behavior(value, cx);
+                                });
+                            }
+                        }),
+                );
+            }
+            menu
+        })
+}
+
+/// The mouse-wheel button of a group of page views (`controls`, the
+/// group's first view first): a mouse and what the wheel does in the
+/// group's views, a magnifier for Zoom or up and down arrows for Scroll.
+/// A click switches the setting of both views.
+pub fn wheel_button(id: &'static str, controls: Vec<Entity<PageViewControl>>, cx: &App) -> Button {
+    let first = controls[0].read(cx);
+    let behavior = first.wheel_behavior;
+    let disabled = first.disabled;
+    let scrolls = first.mode.scrolls();
+    let icon_color = if disabled {
+        cx.theme().muted_foreground.opacity(0.5)
+    } else {
+        cx.theme().button_foreground
+    };
+    let (name, hint, accessible) = wheel_button_text(behavior, scrolls);
+    let next = match behavior {
+        WheelBehavior::Zoom => WheelBehavior::Scroll,
+        WheelBehavior::Scroll => WheelBehavior::Zoom,
+    };
+    let glyph = match behavior {
+        WheelBehavior::Zoom => IconName::Search,
+        WheelBehavior::Scroll => IconName::ChevronsUpDown,
+    };
+    accessible_described_icon_button(
+        Button::new(id)
+            .debug_selector(move || id.into())
+            .accessibility_id(id)
+            .outline()
+            .compact()
+            .child(
+                h_flex()
+                    .gap_0p5()
+                    .items_center()
+                    .text_color(icon_color)
+                    .child(
+                        gpui_component::Icon::default()
+                            .path(crate::application_assets::MOUSE_WHEEL_ICON)
+                            .text_color(icon_color),
+                    )
+                    .child(gpui_component::Icon::new(glyph).text_color(icon_color)),
+            )
+            .tooltip_with_description(name, hint, None)
+            .disabled(disabled)
+            .on_click(move |_, _, cx| {
+                for control in &controls {
+                    control.update(cx, |control, cx| control.set_wheel_behavior(next, cx));
+                }
+            }),
+        accessible,
+        hint,
+    )
+}
+
+/// The wheel button's tooltip name, its second line and its accessible
+/// name, for `behavior` in the views that scroll (`scrolls`) or the views
+/// that show one page or pair at a time.
+pub const fn wheel_button_text(
+    behavior: WheelBehavior,
+    scrolls: bool,
+) -> (&'static str, &'static str, &'static str) {
+    match (behavior, scrolls) {
+        (WheelBehavior::Zoom, true) => (
+            "Mouse Wheel: Zoom",
+            "Click to scroll with the wheel in the continuous views",
+            "Mouse Wheel, Zoom",
+        ),
+        (WheelBehavior::Scroll, true) => (
+            "Mouse Wheel: Scroll",
+            "Click to zoom with the wheel in the continuous views",
+            "Mouse Wheel, Scroll",
+        ),
+        (WheelBehavior::Zoom, false) => (
+            "Mouse Wheel: Zoom",
+            "Click to scroll with the wheel in the page-at-a-time views",
+            "Mouse Wheel, Zoom",
+        ),
+        (WheelBehavior::Scroll, false) => (
+            "Mouse Wheel: Scroll",
+            "Click to zoom with the wheel in the page-at-a-time views",
+            "Mouse Wheel, Scroll",
+        ),
     }
 }

@@ -5926,6 +5926,17 @@ mod review_driver {
                         });
                         pause(cx, 800).await;
                     }
+                    "resize" => {
+                        // resize W WIDTH HEIGHT: window W's content size,
+                        // in points, as the user resizing it would.
+                        cx.update(|cx| {
+                            if let Some(entry) = document_window_entries(cx).get(number(1) as usize) {
+                                let size = gpui::size(gpui::px(number(2)), gpui::px(number(3)));
+                                let _ = entry.handle.update(cx, |_, window, _| window.resize(size));
+                            }
+                        });
+                        pause(cx, 600).await;
+                    }
                     "set-zoom" => {
                         // set-zoom W PERCENT: the active document's zoom.
                         cx.update(|cx| {

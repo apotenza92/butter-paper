@@ -10,7 +10,6 @@ use gpui_component::{
     button::{Button, ButtonGroup, ButtonVariants as _},
     h_flex,
     input::{Redo, Undo},
-    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 
 use crate::accessible_button::{accessible_described_icon_button, accessible_icon_button};
@@ -58,62 +57,61 @@ const HISTORY_BINDING_CONTEXT: &str = "DocumentWorkspace";
 const SCALE_VALUE_REMS: f32 = 5.75;
 /// A signed document's signatures button, at the trailing edge.
 pub const VIEWER_SIGNATURES_ID: &str = "viewer-signatures";
-/// The page navigator, zoom and page-layout controls, centred in the
-/// toolbar.
+/// The toolbar's three columns, from the left: Undo and Redo; the page
+/// navigator and the zoom; and Edit PDF, the Scale and the signatures
+/// button. The free space is shared between the columns.
+pub const VIEWER_TOOLBAR_LEFT_ID: &str = "viewer-toolbar-left";
 pub const VIEWER_TOOLBAR_CONTROLS_ID: &str = "viewer-toolbar-controls";
+pub const VIEWER_TOOLBAR_RIGHT_ID: &str = "viewer-toolbar-right";
+/// The view bar below the toolbar: the fit and the page views, centred.
+pub const VIEWER_VIEW_BAR_ID: &str = "viewer-view-bar";
+/// The view bar's controls: the fit, the page views and Split View.
+pub const VIEWER_PAGE_LAYOUT_ID: &str = "viewer-page-layout";
+/// The one fit button of the view bar's compact form: Fit Width or Fit
+/// Page.
+pub const FIT_TOGGLE_ID: &str = "viewer-fit";
 /// The frames of the page navigator and of the zoom controls.
 pub const VIEWER_PAGES_GROUP_ID: &str = "viewer-pages-group";
 pub const VIEWER_ZOOM_GROUP_ID: &str = "viewer-zoom-group";
-/// The slots Undo and Redo, and Edit PDF and the Scale, are pinned in, at
-/// the toolbar's left and right edges.
-pub const VIEWER_TOOLBAR_LEFT_ID: &str = "viewer-toolbar-left";
-pub const VIEWER_TOOLBAR_RIGHT_ID: &str = "viewer-toolbar-right";
-/// The fit and page-view controls, beside the zoom.
-pub const VIEWER_PAGE_LAYOUT_ID: &str = "viewer-page-layout";
-/// The left slot: its edge inset, Undo and Redo, and the gap before the
-/// page navigator, in rems.
-const HISTORY_SLOT_REMS: f32 = 4.5;
-/// The right slot without the scale shown: the gap after the page layout,
-/// Edit PDF, the Scale's ruler and caret, and the edge inset, in rems.
-const EDIT_SCALE_SLOT_REMS: f32 = 7.;
-/// The room the scale shown beside the ruler adds, in rems: the label at
-/// its greatest width, the gap before it and the button's padding.
-const SCALE_LABEL_REMS: f32 = 6.625;
-/// The inline texts before the Edit PDF and Scale buttons.
-pub const EDIT_INLINE_LABEL_ID: &str = "viewer-edit-inline-label";
-pub const SCALE_INLINE_LABEL_ID: &str = "viewer-scale-inline-label";
-/// The room the inline "Edit:" and "Scale:" texts take, each with the gap
-/// before its button, in rems: the texts at the toolbar's text size.
-const INLINE_LABELS_REMS: f32 = 6.5;
-/// The slot of the signatures button, a shield alone, in rems.
-pub const TOOLBAR_ICON_SLOT_REMS: f32 = 2.5;
-/// The zoom, fit and page-view controls other than the page navigator, with
-/// the frames of the zoom and page groups and the gap before the zoom:
-/// Continuous and Single Page, then the two two-page views and the Split
-/// View toggle.
-const VIEW_CONTROLS_REMS: f32 = 26.625 + VIEW_ADDITIONS_REMS;
-/// The room the two two-page views' split buttons and the Split View toggle
-/// take, each with its gap, in rems.
-const VIEW_ADDITIONS_REMS: f32 = 2. * TWO_PAGES_SPLIT_REMS + SPLIT_TOGGLE_REMS;
-const TWO_PAGES_SPLIT_REMS: f32 = 4.875;
-const SPLIT_TOGGLE_REMS: f32 = 2.875;
-/// The room Redo takes, which the narrowest form gives back.
-const REDO_REMS: f32 = 2.;
-/// The room Zoom Out and Zoom In take as buttons, in rems.
+/// The signatures button, a shield alone, in rems.
+pub const TOOLBAR_ICON_SLOT_REMS: f32 = 2.;
+
+// The room each control takes, in rems, without the gaps between them.
+/// Undo and Redo, joined.
+const UNDO_REDO_REMS: f32 = 4.;
+/// Undo alone, where Shift+click on Undo redoes.
+const UNDO_REMS: f32 = 2.;
+/// The zoom menu as a percentage, in its frame.
+const ZOOM_MENU_REMS: f32 = 5.625;
+/// What Zoom Out and Zoom In add to the zoom group, with their dividers.
 const ZOOM_STEPS_REMS: f32 = 4.625;
-/// The room the Fit Width and Fit Page group takes, with its gap, in rems.
-const FIT_GROUP_REMS: f32 = 5.1875;
-/// The room merging the four page-view controls and the Split View toggle
-/// into one menu button gives back, in rems.
-const PAGE_VIEW_MERGE_REMS: f32 = 5.375 + VIEW_ADDITIONS_REMS;
-/// The room the zoom menu gives back showing a magnifier for the zoom, in
-/// rems.
-const ZOOM_ICON_SAVING_REMS: f32 = 2.125;
-/// The room halving the gaps between groups and the edge insets gives back,
-/// in rems: the left and right insets, the centre controls' two insets and
-/// their gaps either side of the zoom, and the gap between Edit PDF and the
-/// Scale.
-const HALF_GAPS_SAVING_REMS: f32 = 1.75;
+/// The zoom menu as a magnifier, in its frame.
+const ZOOM_ICON_REMS: f32 = 3.625;
+/// Fit Width and Fit Page, joined.
+const FIT_GROUP_REMS: f32 = 4.6875;
+/// A group of two page views and its mouse-wheel button, joined.
+const VIEW_GROUP_REMS: f32 = 7.875;
+/// The one fit button of the view bar's compact form.
+const FIT_TOGGLE_REMS: f32 = 2.375;
+/// A group of one view button and its mouse-wheel button, joined.
+const COMPACT_VIEW_GROUP_REMS: f32 = 5.5625;
+/// A group's view button and chevron, joined.
+const VERY_COMPACT_VIEW_GROUP_REMS: f32 = 4.375;
+/// The Split View toggle.
+const SPLIT_TOGGLE_REMS: f32 = 2.375;
+/// Edit PDF.
+const EDIT_PDF_REMS: f32 = 2.;
+/// The Scale's ruler and caret, joined.
+const SCALE_REMS: f32 = 4.;
+/// What the scale shown beside the ruler adds: the label at its greatest
+/// width, the gap before it and the button's padding.
+const SCALE_LABEL_REMS: f32 = 6.625;
+
+/// The gap between two controls in a column, between columns at the least,
+/// and at each edge, in rems; the narrowest form halves it.
+const fn unit_rems(fit: ViewerToolbarFit) -> f32 {
+    if fit.narrowest() { 0.25 } else { 0.5 }
+}
 
 /// The second line of Fit Width's tooltip: a double-click also turns on the
 /// view that scrolls, with the same number of pages across.
@@ -129,133 +127,192 @@ pub const fn fit_page_double_click_hint(mode: PageViewMode) -> &'static str {
     }
 }
 
-/// The merged View menu button of the compact and narrowest forms.
-pub const VIEWER_PAGE_VIEW_MENU_ID: &str = "viewer-page-view-menu";
-/// The label of each view's indented "Mouse Wheel" submenu in the narrow
-/// View menu. The menu item's inset gives the indent, not the label.
-pub const MOUSE_WHEEL_SUB_OPTION_LABEL: &str = "Mouse Wheel";
 /// The Split View toggle, after the page views.
 pub const VIEWER_SPLIT_VIEW_ID: &str = "viewer-split-view";
 
-/// What a toolbar of a given width has room for. The whole toolbar changes
-/// form at once, and every function stays reachable by pointer and
-/// keyboard:
-/// - Full: every control. While it fits, only the empty gap between the
-///   left group (Undo, Redo, Edit PDF, the Scale) and the right group
-///   shrinks; the inline "Edit:" and "Scale:" texts go first, when keeping
-///   them would leave less than the normal gap between buttons.
-/// - Compact: when the gap between the two groups would become smaller
-///   than the normal gap between buttons, everything collapses in one
-///   step. The First, Previous, Next and Last page buttons go (the page
-///   field and the page keys turn pages), Zoom Out, Zoom In and the fits
-///   move into the zoom menu, the four page views and Split View merge into
-///   one View menu button, and the scale shown beside the ruler goes (the
-///   status bar and the Scale's tooltip name it). Redo goes too:
-///   Shift+click on Undo redoes.
-/// - Narrowest: only while side panels are open and Compact still does not
-///   fit. The zoom menu shows a magnifier for the zoom, the page field the
-///   page in view alone, and the gaps are halved. Side panels give way
-///   before the toolbar gets narrower than this form for the widest
-///   document (signed, four digits).
+/// What a toolbar of a given width has room for. The toolbar has three
+/// columns in every form (see [`VIEWER_TOOLBAR_LEFT_ID`]); while it is wider
+/// than a form needs, the free space is shared between the columns. As it
+/// gets narrower, it goes through these forms, and every function stays
+/// reachable by pointer and keyboard:
+/// - Full: every control, with the page's scale beside the Scale's ruler.
+/// - Wide: the scale beside the ruler goes (the status bar and the Scale's
+///   tooltip name it), and so do First and Last page.
+/// - Medium: Zoom Out and Zoom In move into the zoom menu.
+/// - Compact: Previous and Next page go (the page field and the page keys
+///   turn pages), and Redo goes: Shift+click on Undo redoes.
+/// - Narrowest: the zoom menu shows a magnifier for the zoom, the page
+///   field the page in view alone, and the gaps are halved. Side panels
+///   give way before the toolbar gets narrower than this form for the
+///   widest document (signed, four digits).
+///
+/// The fit and the page views are in the view bar below the toolbar, which
+/// has forms of its own ([`ViewBarFit`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 pub enum ViewerToolbarFit {
     Full,
+    Wide,
+    Medium,
     Compact,
     Narrowest,
 }
 
 impl ViewerToolbarFit {
     /// Every form, from the widest to the narrowest.
-    pub const ALL: [Self; 3] = [Self::Full, Self::Compact, Self::Narrowest];
+    pub const ALL: [Self; 5] = [
+        Self::Full,
+        Self::Wide,
+        Self::Medium,
+        Self::Compact,
+        Self::Narrowest,
+    ];
 
-    fn navigator(self) -> PageNavigatorFit {
+    const fn navigator(self) -> PageNavigatorFit {
         match self {
             Self::Full => PageNavigatorFit::Full,
-            Self::Narrowest => PageNavigatorFit::Current,
+            Self::Wide | Self::Medium => PageNavigatorFit::Steps,
             Self::Compact => PageNavigatorFit::Indicator,
+            Self::Narrowest => PageNavigatorFit::Current,
         }
     }
 
     /// Whether the Scale shows the page's scale beside its ruler.
-    pub fn scale_shown(self) -> bool {
-        self == Self::Full
+    pub const fn scale_shown(self) -> bool {
+        matches!(self, Self::Full)
     }
 
     /// Whether Zoom Out and Zoom In are in the zoom menu.
-    pub fn steps_in_menu(self) -> bool {
-        self != Self::Full
-    }
-
-    /// Whether Fit Width and Fit Page are in the zoom menu.
-    pub fn fit_in_menu(self) -> bool {
-        self != Self::Full
-    }
-
-    /// Whether the page-view controls are one menu button.
-    pub fn view_menu(self) -> bool {
-        self != Self::Full
+    pub const fn steps_in_menu(self) -> bool {
+        matches!(self, Self::Medium | Self::Compact | Self::Narrowest)
     }
 
     /// Whether the zoom menu shows a magnifier, the page field the page in
-    /// view alone, and the gaps between groups are halved.
-    pub fn narrowest(self) -> bool {
-        self == Self::Narrowest
+    /// view alone, and the gaps are halved.
+    pub const fn narrowest(self) -> bool {
+        matches!(self, Self::Narrowest)
     }
 
     /// Whether Redo is hidden, and Shift+click on Undo redoes.
-    pub fn redo_in_undo(self) -> bool {
-        self != Self::Full
+    pub const fn redo_in_undo(self) -> bool {
+        matches!(self, Self::Compact | Self::Narrowest)
     }
 }
 
-/// The right slot's room in `fit`, in rems: Edit PDF and the Scale, with
-/// the scale shown where `fit` shows it.
-const fn edit_scale_slot_rems(fit: ViewerToolbarFit) -> f32 {
-    match fit {
-        ViewerToolbarFit::Compact | ViewerToolbarFit::Narrowest => EDIT_SCALE_SLOT_REMS,
-        ViewerToolbarFit::Full => EDIT_SCALE_SLOT_REMS + SCALE_LABEL_REMS,
-    }
+/// The room of the right column in `fit`, in rems: Edit PDF and the Scale,
+/// with the scale shown where `fit` shows it, and the gap between them.
+const fn edit_column_rems(fit: ViewerToolbarFit) -> f32 {
+    let label = if fit.scale_shown() {
+        SCALE_LABEL_REMS
+    } else {
+        0.
+    };
+    EDIT_PDF_REMS + unit_rems(fit) + SCALE_REMS + label
 }
 
 /// The toolbar width, in rems, that shows the toolbar as `fit` says (the
-/// full form with the scale shown beside the ruler), with
-/// the signatures button for a signed document, for a document of `digits`
-/// page-count digits.
+/// full form with the scale shown beside the ruler), with Edit PDF and the
+/// Scale, with the signatures button for a signed document, for a document
+/// of `digits` page-count digits.
 pub const fn viewer_toolbar_rems(fit: ViewerToolbarFit, signed: bool, digits: u32) -> f32 {
-    use crate::page_navigator::{PAGE_NAVIGATOR_BUTTON_PAIR_REMS, indicator_room_rems};
-    let (pairs, view_controls) = match fit {
-        ViewerToolbarFit::Full => (2., VIEW_CONTROLS_REMS),
-        ViewerToolbarFit::Compact => (
-            0.,
-            VIEW_CONTROLS_REMS - ZOOM_STEPS_REMS - FIT_GROUP_REMS - PAGE_VIEW_MERGE_REMS,
-        ),
-        ViewerToolbarFit::Narrowest => (
-            0.,
-            VIEW_CONTROLS_REMS
-                - ZOOM_STEPS_REMS
-                - FIT_GROUP_REMS
-                - PAGE_VIEW_MERGE_REMS
-                - ZOOM_ICON_SAVING_REMS
-                - HALF_GAPS_SAVING_REMS,
-        ),
+    use crate::page_navigator::{
+        PAGE_NAVIGATOR_BUTTON_PAIR_REMS, PAGE_NAVIGATOR_STEPS_REMS, current_indicator_min_rems,
+        indicator_min_rems,
     };
-    let signatures = if signed { TOOLBAR_ICON_SLOT_REMS } else { 0. };
-    let page_field = if matches!(fit, ViewerToolbarFit::Narrowest) {
-        crate::page_navigator::current_indicator_min_rems(digits) + 0.375
+    let unit = unit_rems(fit);
+    // Two edges and two gaps between the columns.
+    let gaps = 4. * unit;
+    let history = if fit.redo_in_undo() {
+        UNDO_REMS
     } else {
-        indicator_room_rems(digits)
+        UNDO_REDO_REMS
     };
-    let history = if !matches!(fit, ViewerToolbarFit::Full) {
-        HISTORY_SLOT_REMS - REDO_REMS
+    let pages = match fit {
+        ViewerToolbarFit::Full => indicator_min_rems(digits) + 2. * PAGE_NAVIGATOR_BUTTON_PAIR_REMS,
+        ViewerToolbarFit::Wide | ViewerToolbarFit::Medium => {
+            indicator_min_rems(digits) + PAGE_NAVIGATOR_STEPS_REMS
+        }
+        ViewerToolbarFit::Compact => indicator_min_rems(digits),
+        ViewerToolbarFit::Narrowest => current_indicator_min_rems(digits),
+    };
+    let zoom = if fit.narrowest() {
+        ZOOM_ICON_REMS
+    } else if fit.steps_in_menu() {
+        ZOOM_MENU_REMS
     } else {
-        HISTORY_SLOT_REMS
+        ZOOM_MENU_REMS + ZOOM_STEPS_REMS
     };
-    history
-        + edit_scale_slot_rems(fit)
-        + view_controls
-        + page_field
-        + pairs * PAGE_NAVIGATOR_BUTTON_PAIR_REMS
-        + signatures
+    let signatures = if signed {
+        unit + TOOLBAR_ICON_SLOT_REMS
+    } else {
+        0.
+    };
+    gaps + history + pages + unit + zoom + edit_column_rems(fit) + signatures
+}
+
+/// What the view bar below the toolbar has room for. Its controls are
+/// centred in it, in four groups, 16 points apart: the fit, the two groups
+/// of page views, and Split View.
+/// - Full: Fit Width and Fit Page, the two groups of page views (each two
+///   views and their mouse-wheel button), and Split View.
+/// - Compact: one fit button, which shows the fit in use, and one view
+///   button in each group, which shows the group's view with as many pages
+///   across as the view in use. A click again on either button switches to
+///   the other fit or view.
+/// - Very compact: each group is its view button and a chevron, whose menu
+///   holds the group's two views and its mouse-wheel setting.
+///
+/// The bar steps down while it is narrower than the width each form starts
+/// at ([`ViewBarFit::from_rems`]), not only when the form no longer fits: a
+/// side panel open beside the pages makes it simpler.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
+pub enum ViewBarFit {
+    Full,
+    Compact,
+    VeryCompact,
+}
+
+impl ViewBarFit {
+    /// Every form, from the widest to the narrowest.
+    pub const ALL: [Self; 3] = [Self::Full, Self::Compact, Self::VeryCompact];
+
+    /// The least view bar width, in rems, that shows the form: the page
+    /// column with no side panel open in the least window (48.875 rems)
+    /// shows the full form, and the page column beside one side panel
+    /// there shows the compact form or the very compact form.
+    pub const fn from_rems(self) -> f32 {
+        let start = match self {
+            Self::Full => 45.,
+            Self::Compact => 32.,
+            Self::VeryCompact => 0.,
+        };
+        let room = view_bar_rems(self);
+        if start > room { start } else { room }
+    }
+}
+
+/// The view bar width, in rems, that shows `fit`, with the four page
+/// views and Split View.
+pub const fn view_bar_rems(fit: ViewBarFit) -> f32 {
+    let unit = unit_rems(ViewerToolbarFit::Full);
+    // Two edges, and three gaps of two units between the groups.
+    let gaps = 2. * unit + 3. * 2. * unit;
+    match fit {
+        ViewBarFit::Full => gaps + FIT_GROUP_REMS + 2. * VIEW_GROUP_REMS + SPLIT_TOGGLE_REMS,
+        ViewBarFit::Compact => {
+            gaps + FIT_TOGGLE_REMS + 2. * COMPACT_VIEW_GROUP_REMS + SPLIT_TOGGLE_REMS
+        }
+        ViewBarFit::VeryCompact => {
+            gaps + FIT_TOGGLE_REMS + 2. * VERY_COMPACT_VIEW_GROUP_REMS + SPLIT_TOGGLE_REMS
+        }
+    }
+}
+
+/// The form of a view bar `width` wide.
+pub fn view_bar_fit(width: Pixels, rem: Pixels) -> ViewBarFit {
+    ViewBarFit::ALL
+        .into_iter()
+        .find(|fit| width >= rem * fit.from_rems())
+        .unwrap_or(ViewBarFit::VeryCompact)
 }
 
 /// The toolbar width the least document window gives with no side panel
@@ -264,14 +321,25 @@ pub const fn viewer_toolbar_rems(fit: ViewerToolbarFit, signed: bool, digits: u3
 /// the icon toggles came.
 pub const VIEWER_TOOLBAR_MIN_REMS: f32 = 48.875;
 
-/// The narrowest toolbar any document needs, in rems: the narrowest form
-/// for a signed document of a four-digit page count. Side panels give way
-/// before the toolbar gets narrower.
-pub const VIEWER_TOOLBAR_NARROWEST_REMS: f32 = viewer_toolbar_rems(
-    ViewerToolbarFit::Narrowest,
-    true,
-    crate::page_navigator::PAGE_NAVIGATOR_MAX_DIGITS,
-);
+/// The narrowest toolbar any document needs, in rems: the widest of the
+/// narrowest form for a signed document of a four-digit page count, the
+/// Edit PDF format bar's narrowest form below it, and the view bar's
+/// very compact form. Side panels give way before the toolbar gets narrower.
+pub const VIEWER_TOOLBAR_NARROWEST_REMS: f32 = {
+    let toolbar = viewer_toolbar_rems(
+        ViewerToolbarFit::Narrowest,
+        true,
+        crate::page_navigator::PAGE_NAVIGATOR_MAX_DIGITS,
+    );
+    let format_bar = crate::edit_pdf_format_bar::FormatBarFit::Narrow.rems();
+    let view_bar = view_bar_rems(ViewBarFit::VeryCompact);
+    let widest = if toolbar > format_bar {
+        toolbar
+    } else {
+        format_bar
+    };
+    if widest > view_bar { widest } else { view_bar }
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FitPreset {
@@ -374,6 +442,8 @@ pub struct ViewerToolbarStrip {
     scale_handler: Option<ScaleHandler>,
     /// The toolbar's width as last laid out.
     width: Rc<Cell<Pixels>>,
+    /// The view bar's width as last laid out.
+    view_bar_width: Rc<Cell<Pixels>>,
     /// The window's rem as last laid out.
     rem: Rc<Cell<Pixels>>,
 }
@@ -403,6 +473,7 @@ impl ViewerToolbarStrip {
             scale_bounds: Rc::new(Cell::new(None)),
             scale_handler: None,
             width: Rc::new(Cell::new(Pixels::MAX)),
+            view_bar_width: Rc::new(Cell::new(Pixels::MAX)),
             rem: Rc::new(Cell::new(gpui::px(16.))),
         }
     }
@@ -488,6 +559,7 @@ impl ViewerToolbarStrip {
             scale_bounds: Rc::new(Cell::new(None)),
             scale_handler: None,
             width: Rc::new(Cell::new(Pixels::MAX)),
+            view_bar_width: Rc::new(Cell::new(Pixels::MAX)),
             rem: Rc::new(Cell::new(gpui::px(16.))),
         }
     }
@@ -1168,137 +1240,107 @@ impl ViewerToolbarStrip {
         }
     }
 
-    /// The narrow forms' one View button: the view in use, and a menu of
-    /// the four page views, each with its options indented under it (the
-    /// two-page views' Cover Page Alone, and each view's Mouse Wheel), then
-    /// Split View.
-    fn render_page_view_menu(&self, disabled: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if self.single_page_control.is_none() {
-            return div().into_any_element();
-        }
-        let mode = self.page_view_mode;
-        let icon_color = if disabled {
-            cx.theme().muted_foreground.opacity(0.5)
-        } else {
-            cx.theme().button_foreground
-        };
-        let icon = crate::viewer_icons::page_view_icon(mode, icon_color);
-        let label = mode.label();
-        let controls = self.page_view_modes();
-        let selected = controls
-            .iter()
-            .any(|(_, control)| control.read(cx).is_selected());
-        let cover_alone = controls
-            .iter()
-            .find(|(view_mode, _)| view_mode.pairs())
-            .is_some_and(|(_, control)| control.read(cx).cover_alone());
-        let split_view = self.split_view;
-        let tooltip: SharedString = match split_view {
-            Some(true) => format!("View: {label}, Split View on"),
-            _ => format!("View: {label}"),
-        }
-        .into();
-        let accessible: SharedString = match split_view {
-            Some(true) => format!("View, {label}, Split View on"),
-            _ => format!("View, {label}"),
-        }
-        .into();
-        let toolbar = cx.entity().downgrade();
-        let button = accessible_icon_button(
-            Button::new(VIEWER_PAGE_VIEW_MENU_ID)
-                .debug_selector(|| VIEWER_PAGE_VIEW_MENU_ID.into())
-                .accessibility_id(VIEWER_PAGE_VIEW_MENU_ID)
-                .outline()
-                .child(icon)
-                .dropdown_caret(true)
-                .tooltip(tooltip)
-                .disabled(disabled),
-            accessible,
-        );
-        if disabled {
-            return button.into_any_element();
-        }
-        button
-            .dropdown_menu(move |menu, window, cx| {
-                let view = |control: Entity<PageViewControl>| {
-                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                        control.update(cx, |control, cx| control.activate(cx));
-                    }
-                };
-                let mut menu = menu.check_side(gpui_component::Side::Right);
-                for (view_mode, control) in controls.iter() {
-                    let current = selected && mode == *view_mode;
-                    menu = menu.item(
-                        PopupMenuItem::new(view_mode.label())
-                            .checked(current)
-                            .on_click(view(control.clone())),
-                    );
-                    // The view's options, indented under it, disabled in
-                    // the other views.
-                    if view_mode.pairs() {
-                        menu = menu.item(crate::page_view_control::cover_alone_menu_item(
-                            control.clone(),
-                            cover_alone,
-                            current,
-                            true,
-                        ));
-                    }
-                    menu = menu.item(Self::mouse_wheel_submenu(
-                        control.clone(),
-                        current,
-                        window,
-                        cx,
-                    ));
-                }
-                menu = menu.separator();
-                if let Some(on) = split_view {
-                    let toolbar = toolbar.clone();
-                    menu = menu.item(PopupMenuItem::new("Split View").checked(on).on_click(
-                        move |_, _, cx| {
-                            let _ = toolbar.update(cx, |_, cx| {
-                                cx.emit(ViewerToolbarStripEvent::SplitViewToggled);
-                            });
-                        },
-                    ));
-                }
-                menu
+    /// The page views in their two toolbar groups: the views that scroll
+    /// (Continuous, then Two Pages Continuous) and the views that show one
+    /// page or pair at a time (Single Page, then Two Pages). A toolbar
+    /// without the two-page views has one view in each group.
+    fn page_view_groups(&self) -> Vec<Vec<(PageViewMode, Entity<PageViewControl>)>> {
+        let modes = self.page_view_modes();
+        [true, false]
+            .into_iter()
+            .map(|scrolls| {
+                modes
+                    .iter()
+                    .filter(|(mode, _)| mode.scrolls() == scrolls)
+                    .cloned()
+                    .collect::<Vec<_>>()
             })
-            .into_any_element()
+            .filter(|group| !group.is_empty())
+            .collect()
     }
 
-    /// A view's "Mouse Wheel" submenu (Zoom or Scroll) in the narrow View
-    /// menu, indented under the view's item. It is disabled, and does not
-    /// open, unless that view is the current view (`enabled`). It is inset
-    /// by one icon column, as the sub-options above it are.
-    fn mouse_wheel_submenu(
-        control: Entity<PageViewControl>,
-        enabled: bool,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> PopupMenuItem {
-        let behavior = control.read(cx).wheel_behavior();
-        let submenu = PopupMenu::build(window, cx, move |submenu, _, _| {
-            let wheel = |control: Entity<PageViewControl>, behavior| {
-                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                    control.update(cx, |control, cx| control.set_wheel_behavior(behavior, cx));
+    /// The view bar's page views: two joined groups. In the full form each
+    /// group has its two views and the mouse-wheel button they share. In the
+    /// compact form each group has one view button, which shows the group's
+    /// view with as many pages across as the view in use, and the
+    /// mouse-wheel button. In the very compact form each group is that view
+    /// button and a chevron with the group's views and mouse-wheel setting.
+    fn render_page_view_groups(&self, fit: ViewBarFit, cx: &App) -> Vec<gpui::AnyElement> {
+        use crate::page_view_control as views;
+        let pairs = self.page_view_mode.pairs();
+        self.page_view_groups()
+            .into_iter()
+            .map(|group| {
+                let scrolls = group[0].0.scrolls();
+                let (group_id, wheel_id, view_id, menu_id) = if scrolls {
+                    (
+                        views::SCROLLING_VIEWS_GROUP_ID,
+                        views::SCROLLING_VIEWS_WHEEL_ID,
+                        views::SCROLLING_VIEWS_VIEW_ID,
+                        views::SCROLLING_VIEWS_MENU_ID,
+                    )
+                } else {
+                    (
+                        views::PAGED_VIEWS_GROUP_ID,
+                        views::PAGED_VIEWS_WHEEL_ID,
+                        views::PAGED_VIEWS_VIEW_ID,
+                        views::PAGED_VIEWS_MENU_ID,
+                    )
+                };
+                let wrapper = h_flex()
+                    .id(group_id)
+                    .debug_selector(move || group_id.into())
+                    .flex_shrink_0();
+                if fit == ViewBarFit::VeryCompact {
+                    let shown = group
+                        .iter()
+                        .find(|(mode, _)| mode.pairs() == pairs)
+                        .unwrap_or(&group[0])
+                        .1
+                        .clone();
+                    let controls = group.into_iter().map(|(_, control)| control).collect();
+                    return wrapper
+                        .child(
+                            h_flex()
+                                .id(menu_id)
+                                .debug_selector(move || menu_id.into())
+                                .child(views::very_compact_view_group(
+                                    menu_id, view_id, shown, controls, cx,
+                                )),
+                        )
+                        .into_any_element();
                 }
-            };
-            submenu
-                .check_side(gpui_component::Side::Right)
-                .item(
-                    PopupMenuItem::new("Zoom")
-                        .checked(behavior == WheelBehavior::Zoom)
-                        .on_click(wheel(control.clone(), WheelBehavior::Zoom)),
-                )
-                .item(
-                    PopupMenuItem::new("Scroll")
-                        .checked(behavior == WheelBehavior::Scroll)
-                        .on_click(wheel(control.clone(), WheelBehavior::Scroll)),
-                )
-        });
-        PopupMenuItem::submenu(MOUSE_WHEEL_SUB_OPTION_LABEL, submenu)
-            .inset(true)
-            .disabled(!enabled)
+                let mut buttons: Vec<Button> = if fit == ViewBarFit::Compact {
+                    let (shown, other): (Vec<_>, Vec<_>) = group
+                        .iter()
+                        .cloned()
+                        .partition(|(mode, _)| mode.pairs() == pairs);
+                    // A group without the two-page views shows its one view.
+                    let (shown, other) = match shown.into_iter().next() {
+                        Some((_, shown)) => (shown, other.into_iter().next()),
+                        None => (other[0].1.clone(), None),
+                    };
+                    vec![views::compact_view_button(
+                        view_id,
+                        shown,
+                        other.map(|(_, control)| control),
+                        cx,
+                    )]
+                } else {
+                    group
+                        .iter()
+                        .map(|(_, control)| views::view_button(control, cx))
+                        .collect()
+                };
+                let controls: Vec<_> = group.into_iter().map(|(_, control)| control).collect();
+                buttons.push(views::wheel_button(wheel_id, controls, cx));
+                wrapper
+                    // `children` keeps each button's own selected and
+                    // disabled state.
+                    .child(ButtonGroup::new(group_id).outline().children(buttons))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// The Split View toggle: an icon button, selected while the document
@@ -1418,29 +1460,6 @@ pub fn viewer_toolbar_fit(
         .unwrap_or(ViewerToolbarFit::Narrowest)
 }
 
-/// Whether the toolbar shows the inline "Edit:" and "Scale:" texts: only
-/// in the widest form, and only while the free space between the two
-/// groups holds them. They go before any button collapses.
-pub fn viewer_toolbar_inline_labels(
-    width: Pixels,
-    rem: Pixels,
-    signed: bool,
-    digits: u32,
-    edit_and_scale: bool,
-    scale_label: bool,
-) -> bool {
-    edit_and_scale
-        && width
-            >= viewer_toolbar_form_width(
-                ViewerToolbarFit::Full,
-                rem,
-                signed,
-                digits,
-                true,
-                scale_label,
-            ) + rem * INLINE_LABELS_REMS
-}
-
 /// The least toolbar width that shows `fit` (see [`viewer_toolbar_fit`]).
 pub fn viewer_toolbar_form_width(
     fit: ViewerToolbarFit,
@@ -1450,36 +1469,86 @@ pub fn viewer_toolbar_form_width(
     edit_and_scale: bool,
     scale_label: bool,
 ) -> Pixels {
-    let slot = if !edit_and_scale {
-        edit_scale_slot_rems(fit)
+    let less = if !edit_and_scale {
+        // No Edit PDF and Scale: their column and the gap before it.
+        edit_column_rems(fit) + unit_rems(fit)
     } else if fit.scale_shown() && !scale_label {
         SCALE_LABEL_REMS
     } else {
         0.
     };
-    rem * (viewer_toolbar_rems(fit, signed, digits) - slot)
+    rem * (viewer_toolbar_rems(fit, signed, digits) - less)
 }
 
 impl EventEmitter<ViewerToolbarStripEvent> for ViewerToolbarStrip {}
 
-impl Render for ViewerToolbarStrip {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ViewerToolbarStrip {
+    /// The fit controls: in the view bar's full form, Fit Width and Fit
+    /// Page joined; in its narrower forms (`compact`), one button that shows
+    /// the fit in use, and a click again switches to the other fit.
+    fn render_fit(&self, compact: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let selected = self.fit_preset;
-        let disabled = self.disabled;
         let cad_active = self
             .cad_view_control
             .as_ref()
             .is_some_and(|control| control.read(cx).is_active());
-        let fit_disabled = disabled || cad_active;
+        let fit_disabled = self.disabled || cad_active;
         let fit_selected = self.fit_selected && !cad_active;
-        let icon_color = if disabled || cad_active {
+        let icon_color = if fit_disabled {
             cx.theme().muted_foreground.opacity(0.5)
         } else {
             cx.theme().button_foreground
         };
-
         let fit_page_hint = fit_page_double_click_hint(self.page_view_mode);
-        let fit_controls = ButtonGroup::new(FIT_BUTTON_GROUP_ID)
+        if compact {
+            let (label, icon, hint) = match (selected, fit_selected) {
+                (FitPreset::Width, true) => (
+                    "Fit Width",
+                    fit_width_icon(icon_color).into_any_element(),
+                    "Click again to fit the page",
+                ),
+                (FitPreset::Width, false) => (
+                    "Fit Width",
+                    fit_width_icon(icon_color).into_any_element(),
+                    FIT_WIDTH_DOUBLE_CLICK_HINT,
+                ),
+                (FitPreset::Page, true) => (
+                    "Fit Page",
+                    fit_page_icon(icon_color).into_any_element(),
+                    "Click again to fit the width",
+                ),
+                (FitPreset::Page, false) => (
+                    "Fit Page",
+                    fit_page_icon(icon_color).into_any_element(),
+                    fit_page_hint,
+                ),
+            };
+            return accessible_described_icon_button(
+                Button::new(FIT_TOGGLE_ID)
+                    .debug_selector(|| FIT_TOGGLE_ID.into())
+                    .accessibility_id(FIT_TOGGLE_ID)
+                    .outline()
+                    .tooltip_with_description(label, hint, None)
+                    .child(icon)
+                    .selected(fit_selected)
+                    .toggled(fit_selected)
+                    .disabled(fit_disabled)
+                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                        let preset = match (this.fit_selected, this.fit_preset) {
+                            // A double-click: the first click chose the fit.
+                            _ if event.click_count() == 2 => this.fit_preset,
+                            (true, FitPreset::Width) => FitPreset::Page,
+                            (true, FitPreset::Page) => FitPreset::Width,
+                            (false, preset) => preset,
+                        };
+                        this.handle_fit_click(preset, event, cx);
+                    })),
+                label,
+                hint,
+            )
+            .into_any_element();
+        }
+        ButtonGroup::new(FIT_BUTTON_GROUP_ID)
             .outline()
             // This revision propagates disabled state only to children added
             // after `disabled`, so the order is part of the compatibility seam.
@@ -1509,8 +1578,105 @@ impl Render for ViewerToolbarStrip {
                     })),
                 "Fit Page",
                 fit_page_hint,
-            ));
+            ))
+            .into_any_element()
+    }
 
+    /// The view bar below the toolbar, the full width of the page column:
+    /// the fit, the two groups of page views and Split View, centred, in
+    /// the form its width has room for ([`ViewBarFit`]). The
+    /// [`ViewerViewBar`] entity shows it.
+    pub fn render_view_bar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let fit = view_bar_fit(self.view_bar_width.get(), window.rem_size());
+        let fit_slot = h_flex()
+            .flex_shrink_0()
+            .child(self.render_fit(fit != ViewBarFit::Full, cx));
+        let page_views = self.render_page_view_groups(fit, cx);
+        let split_slot = self.split_view.map(|on| {
+            h_flex()
+                .flex_shrink_0()
+                .child(self.render_split_view(on, self.disabled, cx))
+        });
+        let width = self.view_bar_width.clone();
+        let toolbar = cx.entity().downgrade();
+        h_flex()
+            .on_prepaint(move |bounds, window, cx| {
+                // The form follows the width laid out.
+                let rem = window.rem_size();
+                let previous = view_bar_fit(width.replace(bounds.size.width), rem);
+                if previous != view_bar_fit(bounds.size.width, rem) {
+                    let toolbar = toolbar.clone();
+                    window.defer(cx, move |_, cx| {
+                        toolbar.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            })
+            .id(VIEWER_VIEW_BAR_ID)
+            .debug_selector(|| VIEWER_VIEW_BAR_ID.into())
+            .tab_group()
+            .w_full()
+            // A bar: 8 + 32 + 8, its line drawn inside, at the bottom.
+            .h(crate::layout_metrics::scaled(crate::layout_metrics::BAR))
+            .flex_shrink_0()
+            .min_w_0()
+            .overflow_hidden()
+            .justify_center()
+            .bg(cx.theme().background)
+            .relative()
+            .child(crate::layout_metrics::inside_line(
+                crate::layout_metrics::Edge::Bottom,
+                cx.theme().border,
+            ))
+            .child(
+                h_flex()
+                    .id(VIEWER_PAGE_LAYOUT_ID)
+                    .debug_selector(|| VIEWER_PAGE_LAYOUT_ID.into())
+                    // Room for the focus rings above and below.
+                    .h_10()
+                    .px_2()
+                    // Groups of controls are 16 points apart.
+                    .gap_4()
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(fit_slot)
+                    .children(page_views)
+                    .children(split_slot)
+                    .when_some(self.cad_view_control.clone(), |layout, control| {
+                        layout.child(h_flex().flex_shrink_0().child(control))
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
+/// The view bar below the toolbar. Its controls and their state belong to
+/// the viewer toolbar ([`ViewerToolbarStrip::render_view_bar`]); this
+/// entity shows them in their own place in the page column.
+pub struct ViewerViewBar {
+    toolbar: Entity<ViewerToolbarStrip>,
+}
+
+impl ViewerViewBar {
+    pub fn new(toolbar: Entity<ViewerToolbarStrip>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&toolbar, |_, _, cx| cx.notify()).detach();
+        Self { toolbar }
+    }
+}
+
+impl Render for ViewerViewBar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.toolbar
+            .update(cx, |toolbar, cx| toolbar.render_view_bar(window, cx))
+    }
+}
+
+impl Render for ViewerToolbarStrip {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let disabled = self.disabled;
         let signed = self.signatures.is_some();
         let edit_and_scale = self.edit_pdf.is_some();
         let scale_label = self.scale_label();
@@ -1524,91 +1690,29 @@ impl Render for ViewerToolbarStrip {
             edit_and_scale,
             scale_label,
         );
-        let inline_labels = viewer_toolbar_inline_labels(
-            self.width.get(),
-            window.rem_size(),
-            signed,
-            self.page_digits,
-            edit_and_scale,
-            scale_label,
-        );
         let row_height = crate::layout_metrics::BAR;
-        // The narrowest form halves the gaps between groups and the edge
-        // insets.
+        // The narrowest form halves the gaps and the edge insets.
         let half = fit.narrowest();
+        let gap = |row: gpui::Stateful<gpui::Div>| if half { row.gap_1() } else { row.gap_2() };
         if let Some(navigator) = &self.page_navigator {
             navigator.update(cx, |navigator, cx| navigator.set_fit(fit.navigator(), cx));
         }
         if let Some(zoom) = &self.zoom_control {
-            let toolbar = cx.entity().downgrade();
             let extras = crate::zoom_control::ZoomMenuExtras {
                 steps: fit.steps_in_menu(),
                 icon_only: fit == ViewerToolbarFit::Narrowest,
-                fit: (fit.fit_in_menu() && !fit_disabled).then(|| {
-                    crate::zoom_control::ZoomMenuFit {
-                        selected: fit_selected.then_some(selected),
-                        on_fit: Rc::new(move |preset, cx| {
-                            let _ = toolbar.update(cx, |toolbar, cx| {
-                                toolbar.select_fit_preset(preset, cx);
-                            });
-                        }),
-                    }
-                }),
             };
             zoom.update(cx, |zoom, cx| zoom.set_menu_extras(extras, cx));
         }
-        let page_view_menu = (fit.view_menu() && self.single_page_control.is_some())
-            .then(|| self.render_page_view_menu(disabled || cad_active, cx));
-        let split_toggle = self
-            .split_view
-            .filter(|_| page_view_menu.is_none())
-            .map(|on| self.render_split_view(on, disabled, cx));
 
-        // Edit PDF and the page's Scale sit at the leading edge, after
-        // Undo and Redo. While the toolbar is wide, a short text names each.
-        let edit_pdf = self.edit_pdf.map(|on| {
-            let muted = cx.theme().muted_foreground;
-            let inline_text = |id: &'static str, text: &'static str| {
-                div()
-                    .debug_selector(|| id.into())
-                    .text_sm()
-                    .text_color(muted)
-                    .whitespace_nowrap()
-                    .child(text)
-            };
-            let control = h_flex()
-                .gap_1()
-                .items_center()
-                .flex_shrink_0()
-                .when(inline_labels, |group| {
-                    group.child(inline_text(EDIT_INLINE_LABEL_ID, "Edit:"))
-                })
-                .child(self.render_edit_pdf(on, disabled, cx));
-            let scale = self.scale.clone().map(|scale| {
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .flex_shrink_0()
-                    .when(inline_labels, |group| {
-                        group.child(inline_text(SCALE_INLINE_LABEL_ID, "Scale:"))
-                    })
-                    .child(self.render_scale_control(scale, fit, disabled, cx))
-            });
-            h_flex()
-                .map(|slot| {
-                    if fit.narrowest() {
-                        slot.gap_1()
-                    } else {
-                        slot.gap_2()
-                    }
-                })
-                .flex_shrink_0()
-                .whitespace_nowrap()
-                .items_center()
-                .child(control)
-                .children(scale)
-        });
-        let has_signatures = self.signatures.is_some();
+        // Edit PDF and the page's Scale, in the right column.
+        let edit_pdf = self
+            .edit_pdf
+            .map(|on| self.render_edit_pdf(on, disabled, cx));
+        let scale = self
+            .edit_pdf
+            .and(self.scale.clone())
+            .map(|scale| self.render_scale_control(scale, fit, disabled, cx));
         let history = self.render_history(fit);
         // The shield alone, coloured by the verdict; its tooltip says what
         // it means, and a click lists the signatures.
@@ -1680,8 +1784,9 @@ impl Render for ViewerToolbarStrip {
         let pages_slot = self.page_navigator.clone().map(|navigator| {
             // No frame: only the page field has its input box, and the
             // page buttons, when shown, have frames of their own.
+            // 40px: the page field's focus ring stays inside.
             h_flex()
-                .h_8()
+                .h_10()
                 .items_center()
                 .id(VIEWER_PAGES_GROUP_ID)
                 .debug_selector(|| VIEWER_PAGES_GROUP_ID.into())
@@ -1695,55 +1800,30 @@ impl Render for ViewerToolbarStrip {
                 .flex_shrink_0()
                 .child(control)
         });
-        let fit_slot = (!fit.fit_in_menu()).then(|| h_flex().flex_shrink_0().child(fit_controls));
-        let page_views = page_view_menu.is_none().then(|| {
-            let view = |control: Entity<PageViewControl>| {
-                h_flex().flex_shrink_0().child(control).into_any_element()
-            };
-            let mut slots = vec![
-                h_flex()
-                    .flex_shrink_0()
-                    .child(self.continuous_control.clone())
-                    .into_any_element(),
-            ];
-            for control in [
-                self.single_page_control.clone(),
-                self.two_pages_continuous_control.clone(),
-                self.two_pages_control.clone(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                slots.push(view(control));
-            }
-            if let Some(toggle) = split_toggle {
-                slots.push(h_flex().flex_shrink_0().child(toggle).into_any_element());
-            }
-            slots
+        let column = |id: &'static str| {
+            gap(h_flex()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex_shrink_0()
+                .items_center())
+        };
+        let right_column = (edit_pdf.is_some() || signatures.is_some()).then(|| {
+            column(VIEWER_TOOLBAR_RIGHT_ID)
+                .children(edit_pdf)
+                .children(scale)
+                .children(signatures)
         });
-
         h_flex()
             .on_prepaint(move |bounds, window, cx| {
-                // Whether the toolbar is compact follows the width laid
-                // out.
+                // The form follows the width laid out.
                 let band = |width: Pixels| {
-                    (
-                        viewer_toolbar_fit(
-                            width,
-                            window.rem_size(),
-                            signed,
-                            page_digits,
-                            edit_and_scale,
-                            scale_label,
-                        ),
-                        viewer_toolbar_inline_labels(
-                            width,
-                            window.rem_size(),
-                            signed,
-                            page_digits,
-                            edit_and_scale,
-                            scale_label,
-                        ),
+                    viewer_toolbar_fit(
+                        width,
+                        window.rem_size(),
+                        signed,
+                        page_digits,
+                        edit_and_scale,
+                        scale_label,
                     )
                 };
                 let previous = band(width.replace(bounds.size.width));
@@ -1781,103 +1861,28 @@ impl Render for ViewerToolbarStrip {
                     // panel slides in or out.
                     .overflow_hidden()
                     .child(
-                        h_flex()
+                        gap(h_flex()
                             .id(VIEWER_TOOLBAR_CONTENT_ID)
                             .debug_selector(|| VIEWER_TOOLBAR_CONTENT_ID.into())
                             .w_auto()
                             .min_w_full()
+                            // Room for the focus rings above and below.
+                            .h_10()
                             .flex_shrink_0()
-                            .justify_center()
-                            .items_center()
-                            // Alike in every form: two groups. The left
-                            // group holds Undo, Redo, Edit PDF and the
-                            // Scale; the right group holds the page
-                            // navigator, zoom, fit and page layout, then
-                            // the signatures button, flush with the right
-                            // edge. The free space is between the groups.
-                            .justify_between()
-                            .child(
-                                h_flex()
-                                    .id(VIEWER_TOOLBAR_LEFT_ID)
-                                    .debug_selector(|| VIEWER_TOOLBAR_LEFT_ID.into())
-                                    .flex_shrink_0()
-                                    .items_center()
-                                    .map(|slot| {
-                                        if half {
-                                            slot.pl_1().gap_1()
-                                        } else {
-                                            slot.pl_2().gap_2()
-                                        }
-                                    })
-                                    .child(history_slot)
-                                    .children(edit_pdf),
-                            )
-                            .child(
-                                h_flex()
-                                    .id(VIEWER_TOOLBAR_RIGHT_ID)
-                                    .debug_selector(|| VIEWER_TOOLBAR_RIGHT_ID.into())
-                                    .flex_shrink_0()
-                                    .items_center()
-                                    // The controls' own inset is the gap before the signatures.
-                                    // The edge inset, unless the controls'
-                                    // own inset ends the toolbar.
-                                    .when(has_signatures, |slot| {
-                                        if half { slot.pr_1() } else { slot.pr_2() }
-                                    })
-                                    .child(
-                                        h_flex()
-                                            .id(VIEWER_TOOLBAR_CONTROLS_ID)
-                                            .debug_selector(|| VIEWER_TOOLBAR_CONTROLS_ID.into())
-                                            .flex_shrink_0()
-                                            .justify_center()
-                                            .items_center()
-                                            // The edge inset matches the gap between groups,
-                                            // the grid's unit; the narrowest form halves
-                                            // both.
-                                            .map(|controls| {
-                                                if half {
-                                                    controls.gap_1().px_1()
-                                                } else {
-                                                    controls.gap_2().px_2()
-                                                }
-                                            })
-                                            .py_1()
-                                            .children(pages_slot)
-                                            .children(zoom_slot)
-                                            .child(
-                                                h_flex()
-                                                    .id(VIEWER_PAGE_LAYOUT_ID)
-                                                    .debug_selector(|| VIEWER_PAGE_LAYOUT_ID.into())
-                                                    .flex_shrink_0()
-                                                    .items_center()
-                                                    .map(|layout| {
-                                                        if half {
-                                                            layout.gap_1()
-                                                        } else {
-                                                            layout.gap_2()
-                                                        }
-                                                    })
-                                                    // Narrow, the fit presets are in the
-                                                    // zoom menu.
-                                                    .children(fit_slot)
-                                                    // Narrower still, one menu button holds
-                                                    // the page views.
-                                                    .children(page_view_menu)
-                                                    .children(page_views.into_iter().flatten())
-                                                    .when_some(
-                                                        self.cad_view_control.clone(),
-                                                        |toolbar, control| {
-                                                            toolbar.child(
-                                                                h_flex()
-                                                                    .flex_shrink_0()
-                                                                    .child(control),
-                                                            )
-                                                        },
-                                                    ),
-                                            ),
-                                    )
-                                    .children(signatures),
-                            ),
+                            .items_center())
+                        // Alike in every form: three columns, from the left
+                        // edge to the right edge, with the free space shared
+                        // between them, and at least the gap between
+                        // controls. The edge inset is that gap too.
+                        .justify_between()
+                        .map(|content| if half { content.px_1() } else { content.px_2() })
+                        .child(column(VIEWER_TOOLBAR_LEFT_ID).child(history_slot))
+                        .child(
+                            column(VIEWER_TOOLBAR_CONTROLS_ID)
+                                .children(pages_slot)
+                                .children(zoom_slot),
+                        )
+                        .children(right_column),
                     ),
             )
     }

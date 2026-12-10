@@ -129,6 +129,8 @@ coordinates, so they survive layout changes and window margins:
   sends a menu command, among them `two-pages-continuous`, `two-pages`,
   `cover-alone`, `split-view` and `continuous`.
   `dispatch W back` and `dispatch W forward` send View ▸ Back and Forward.
+  `resize W WIDTH HEIGHT` sets window W's content size in points, for
+  captures of the toolbar's forms at chosen widths.
   `shot-now NAME` captures at once, without the settling pauses of `shot`,
   for a state that lasts a moment, such as a followed link's flash.
   `expect-view W MODE [split-left|split-right]` checks the active

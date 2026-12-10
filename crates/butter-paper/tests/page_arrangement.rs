@@ -1051,10 +1051,10 @@ fn the_page_scale_panel_drops_from_the_scale_and_closes_like_a_popup(cx: &mut Te
         "the panel drops below the Scale"
     );
     // The panel's content sits inside the stock popover's 12px padding,
-    // whose surface starts at the Scale's left edge.
+    // whose surface ends at the Scale's right edge.
     assert!(
-        panel.left() >= scale.left() && panel.left() - scale.left() <= px(13.),
-        "and starts at its left edge"
+        panel.right() <= scale.right() && scale.right() - panel.right() <= px(13.),
+        "and ends at its right edge: {panel:?} {scale:?}"
     );
     assert!(panel.right() <= viewport.width && panel.bottom() <= viewport.height);
 

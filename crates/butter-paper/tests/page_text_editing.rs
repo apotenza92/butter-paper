@@ -2640,10 +2640,18 @@ fn the_format_bar_shows_with_edit_pdf_and_keeps_its_controls_in_every_state(
         edit_pdf_content_workspace(cx, layer, space, PageRotation::Degrees0, false);
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let toolbar = cx.debug_bounds(VIEWER_TOOLBAR_ID).unwrap();
+    let view_bar = cx
+        .debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_VIEW_BAR_ID)
+        .unwrap();
     let bar = cx
         .debug_bounds(EDIT_PDF_FORMAT_BAR_ID)
         .expect("Edit PDF shows the format bar");
-    assert_eq!(bar.top(), toolbar.bottom(), "directly below the toolbar");
+    assert_eq!(
+        view_bar.top(),
+        toolbar.bottom(),
+        "the view bar below the toolbar"
+    );
+    assert_eq!(bar.top(), view_bar.bottom(), "directly below the view bar");
     assert_eq!(
         (bar.left(), bar.size.width),
         (toolbar.left(), toolbar.size.width)

@@ -2222,20 +2222,23 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
         .map(|id| h.cx.debug_bounds(id).is_some())
     };
     assert_eq!(shown(&mut h), [true; 5]);
-    // The least window: the page field alone, and the toolbar still fits.
+    // The least window: the full form still fits, now that the fit and the
+    // page views are in the view bar.
     h.cx.simulate_resize(butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE);
     h.settle();
     h.settle();
-    assert_eq!(shown(&mut h), [false, false, true, false, false]);
+    assert_eq!(shown(&mut h), [true; 5]);
     let toolbar = h.cx.debug_bounds("viewer-toolbar").unwrap();
     let content = h.cx.debug_bounds("viewer-toolbar-content").unwrap();
     assert_eq!(
         content.size.width, toolbar.size.width,
         "the toolbar scrolls"
     );
-    // The whole toolbar changes form at once, in one step from the full
-    // form to the compact form: just narrower than the full form needs,
-    // the page buttons, the zoom steps and the fits all go together.
+    // The whole toolbar changes form at once (side panels make the page
+    // column this narrow). Just narrower than the full form needs, First
+    // and Last page go; narrower than the wide form, the zoom steps;
+    // narrower than the medium form, Previous and Next page. The view bar
+    // below has its own forms.
     // Each form's least width.
     let toolbar = h
         .workspace
@@ -2247,6 +2250,8 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
     };
     use butter_paper::viewer_toolbar_strip::ViewerToolbarFit;
     let full = window_at(ViewerToolbarFit::Full);
+    let wide = window_at(ViewerToolbarFit::Wide);
+    let medium = window_at(ViewerToolbarFit::Medium);
     let compact = window_at(ViewerToolbarFit::Compact);
     let fit_buttons = |h: &mut Harness<'_>| {
         h.cx.debug_bounds(butter_paper::viewer_toolbar_strip::FIT_WIDTH_ID)
@@ -2257,17 +2262,28 @@ fn a_narrow_toolbar_keeps_the_page_field_and_drops_the_page_buttons(cx: &mut Tes
             .is_some()
     };
     let page_field = [false, false, true, false, false];
-    for (width, pages, fits, steps) in [
-        (compact, page_field, false, false),
-        (full - 1., page_field, false, false),
-        (full, [true; 5], true, true),
+    let steps = [false, true, true, true, false];
+    for (width, pages, zoom) in [
+        (compact, page_field, false),
+        (medium - 1., page_field, false),
+        (medium, steps, false),
+        (wide - 1., steps, false),
+        (wide, steps, true),
+        (full - 1., steps, true),
+        (full, [true; 5], true),
     ] {
         h.cx.simulate_resize(size(px(width), px(800.)));
         h.settle();
         h.settle();
         assert_eq!(shown(&mut h), pages, "{width}");
+        // The view bar steps down at its own widths.
+        let view_bar =
+            h.cx.debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_VIEW_BAR_ID)
+                .unwrap();
+        let fits = view_bar.size.width
+            >= px(16. * butter_paper::viewer_toolbar_strip::ViewBarFit::Full.from_rems());
         assert_eq!(fit_buttons(&mut h), fits, "{width}");
-        assert_eq!(zoom_steps(&mut h), steps, "{width}");
+        assert_eq!(zoom_steps(&mut h), zoom, "{width}");
         let toolbar = h.cx.debug_bounds("viewer-toolbar").unwrap();
         let content = h.cx.debug_bounds("viewer-toolbar-content").unwrap();
         assert_eq!(
@@ -2283,14 +2299,14 @@ static PAGES_12: [(f32, f32); 12] = [(612., 792.); 12];
 const HALF_1080P_MAC_WIDTH: f32 = 960.;
 
 #[gpui::test]
-fn a_960_px_window_shows_the_compact_toolbar(cx: &mut TestAppContext) {
+fn a_960_px_window_shows_the_full_toolbar(cx: &mut TestAppContext) {
     use butter_paper::page_navigator::{
         PAGE_FIRST_ID, PAGE_INDICATOR_ID, PAGE_LAST_ID, PAGE_NEXT_ID, PAGE_PREVIOUS_ID,
     };
     use butter_paper::viewer_toolbar_strip::{
         EDIT_PDF_ID, FIT_WIDTH_ID, VIEWER_HISTORY_GROUP_ID, VIEWER_PAGE_LAYOUT_ID,
         VIEWER_PAGES_GROUP_ID, VIEWER_SCALE_ID, VIEWER_SCALE_MENU_ID, VIEWER_TOOLBAR_CONTENT_ID,
-        VIEWER_TOOLBAR_ID, VIEWER_ZOOM_GROUP_ID,
+        VIEWER_TOOLBAR_ID, VIEWER_VIEW_BAR_ID, VIEWER_ZOOM_GROUP_ID,
     };
     // Page Thumbnails start collapsed.
     let mut h = setup(cx, &PAGES_12);
@@ -2303,10 +2319,8 @@ fn a_960_px_window_shows_the_compact_toolbar(cx: &mut TestAppContext) {
         content.size.width, toolbar.size.width,
         "the toolbar scrolls at 960 px"
     );
-    // The full form needs more than a 960 px window gives with the side
-    // panels closed: the compact form, with the page field alone, the zoom
-    // menu holding Zoom Out and In, Fit Width and Fit Page, and one View
-    // menu holding the four page views and Split View.
+    // The full form, with every page button and the zoom steps, and the
+    // view bar's full form below the toolbar.
     let form = butter_paper::viewer_toolbar_strip::viewer_toolbar_fit(
         toolbar.size.width,
         px(16.),
@@ -2317,29 +2331,33 @@ fn a_960_px_window_shows_the_compact_toolbar(cx: &mut TestAppContext) {
     );
     assert_eq!(
         form,
-        butter_paper::viewer_toolbar_strip::ViewerToolbarFit::Compact
+        butter_paper::viewer_toolbar_strip::ViewerToolbarFit::Full
     );
     for id in [
         PAGE_FIRST_ID,
+        PAGE_LAST_ID,
         PAGE_PREVIOUS_ID,
         PAGE_NEXT_ID,
-        PAGE_LAST_ID,
         butter_paper::zoom_control::ZOOM_OUT_ID,
         FIT_WIDTH_ID,
-        butter_paper::page_view_control::TWO_PAGES_CONTINUOUS_SPLIT_ID,
+        butter_paper::page_view_control::SCROLLING_VIEWS_GROUP_ID,
+        butter_paper::page_view_control::PAGED_VIEWS_GROUP_ID,
+        butter_paper::viewer_toolbar_strip::VIEWER_SPLIT_VIEW_ID,
     ] {
-        assert!(h.cx.debug_bounds(id).is_none(), "{id} shows at 960 px");
+        assert!(h.cx.debug_bounds(id).is_some(), "{id} hidden at 960 px");
     }
-    let id = butter_paper::viewer_toolbar_strip::VIEWER_PAGE_VIEW_MENU_ID;
-    assert!(h.cx.debug_bounds(id).is_some(), "{id} hidden at 960 px");
-    // Every group shows whole, in order, inside the toolbar.
+    // Every group shows whole, in order, inside the toolbar; the fit and
+    // page views inside the view bar.
+    let view_bar = h.cx.debug_bounds(VIEWER_VIEW_BAR_ID).unwrap();
+    let layout = h.cx.debug_bounds(VIEWER_PAGE_LAYOUT_ID).unwrap();
+    assert_eq!(view_bar.top(), toolbar.bottom());
+    assert!(layout.left() >= view_bar.left() && layout.right() <= view_bar.right());
     let order = [
         VIEWER_HISTORY_GROUP_ID,
-        EDIT_PDF_ID,
-        VIEWER_SCALE_ID,
         VIEWER_PAGES_GROUP_ID,
         VIEWER_ZOOM_GROUP_ID,
-        VIEWER_PAGE_LAYOUT_ID,
+        EDIT_PDF_ID,
+        VIEWER_SCALE_ID,
     ]
     .map(|id| {
         h.cx.debug_bounds(id)
@@ -2349,7 +2367,7 @@ fn a_960_px_window_shows_the_compact_toolbar(cx: &mut TestAppContext) {
         assert!(pair[0].right() <= pair[1].left(), "{order:?}");
     }
     assert!(order[0].left() >= toolbar.left() + px(8.));
-    assert!(order[5].right() <= toolbar.right());
+    assert!(order[4].right() <= toolbar.right());
     for id in [PAGE_INDICATOR_ID, VIEWER_SCALE_MENU_ID] {
         let bounds =
             h.cx.debug_bounds(id)
@@ -2422,9 +2440,7 @@ fn whole_toolbar_fits_half_1080p(cx: &mut TestAppContext, pages: &'static [(f32,
 }
 
 fn whole_toolbar_fits(h: &mut Harness<'_>, document: &str) {
-    use butter_paper::page_navigator::{
-        PAGE_FIRST_ID, PAGE_INDICATOR_ID, PAGE_LAST_ID, PAGE_NEXT_ID, PAGE_PREVIOUS_ID,
-    };
+    use butter_paper::page_navigator::{PAGE_FIRST_ID, PAGE_INDICATOR_ID, PAGE_LAST_ID};
     use butter_paper::viewer_toolbar_strip::{
         EDIT_PDF_ID, VIEWER_SCALE_ID, VIEWER_TOOLBAR_CONTENT_ID, VIEWER_TOOLBAR_CONTROLS_ID,
         VIEWER_TOOLBAR_ID,
@@ -2440,32 +2456,32 @@ fn whole_toolbar_fits(h: &mut Harness<'_>, document: &str) {
     );
     let controls = h.cx.debug_bounds(VIEWER_TOOLBAR_CONTROLS_ID).unwrap();
     let edit_pdf = h.cx.debug_bounds(EDIT_PDF_ID).unwrap();
-    let scale_box = h.cx.debug_bounds(VIEWER_SCALE_ID).unwrap();
-    assert!(
-        scale_box.right() <= controls.left(),
-        "the left group overlaps the controls"
-    );
+    assert!(controls.right() <= edit_pdf.left(), "the columns overlap");
     assert!(edit_pdf.right() <= toolbar.right());
-    // Narrow, the page navigator shows its page field alone (decided
-    // 2026-11-11, to make room for the page's Scale beside Edit PDF).
-    for id in [PAGE_FIRST_ID, PAGE_PREVIOUS_ID, PAGE_NEXT_ID, PAGE_LAST_ID] {
+    // The full form: the fit and the page views are in the view bar.
+    for id in [PAGE_FIRST_ID, PAGE_LAST_ID] {
         assert!(
-            h.cx.debug_bounds(id).is_none(),
-            "{id} shows at half 1080p for {document}: the toolbar is not compact"
+            h.cx.debug_bounds(id).is_some(),
+            "{id} hidden at half 1080p for {document}: the toolbar is not full"
         );
     }
+    let view_bar =
+        h.cx.debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_VIEW_BAR_ID)
+            .unwrap();
+    let layout =
+        h.cx.debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_PAGE_LAYOUT_ID)
+            .unwrap();
+    assert!(
+        layout.left() >= view_bar.left() && layout.right() <= view_bar.right(),
+        "the view bar cuts its controls at half 1080p for {document}"
+    );
     let scale = h.cx.debug_bounds(VIEWER_SCALE_ID).unwrap();
     assert!(
         edit_pdf.right() <= scale.left() && scale.right() <= toolbar.right(),
         "the Scale overlaps at half 1080p for {document}"
     );
-    // Every group shows whole; narrow, the fit and page-view buttons are in
-    // menus.
-    for id in [
-        PAGE_INDICATOR_ID,
-        "viewer-zoom-menu",
-        butter_paper::viewer_toolbar_strip::VIEWER_PAGE_LAYOUT_ID,
-    ] {
+    // Every group shows whole.
+    for id in [PAGE_INDICATOR_ID, "viewer-zoom-menu"] {
         let bounds =
             h.cx.debug_bounds(id)
                 .unwrap_or_else(|| panic!("{id} hidden at half 1080p for {document}"));
@@ -2523,12 +2539,20 @@ fn every_toolbar_group_shows_at_every_window_width(h: &mut Harness<'_>, signed: 
                 "the panels squeeze the toolbar {case}: {toolbar:?}"
             );
             assert_eq!(content.size.width, toolbar.size.width, "overflow {case}");
+            // The view bar's controls show whole in it.
+            let view_bar =
+                h.cx.debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_VIEW_BAR_ID)
+                    .unwrap();
+            let layout = h.cx.debug_bounds(VIEWER_PAGE_LAYOUT_ID).unwrap();
+            assert!(
+                layout.left() >= view_bar.left() && layout.right() <= view_bar.right(),
+                "the view bar cuts its controls {case}: {layout:?} in {view_bar:?}"
+            );
             let mut groups = vec![
-                EDIT_PDF_ID,
-                VIEWER_SCALE_ID,
                 PAGE_INDICATOR_ID,
                 "viewer-zoom-menu",
-                VIEWER_PAGE_LAYOUT_ID,
+                EDIT_PDF_ID,
+                VIEWER_SCALE_ID,
             ];
             if signed {
                 groups.push(VIEWER_SIGNATURES_ID);
@@ -2766,7 +2790,9 @@ fn a_press_picks_the_current_page_in_continuous_view(cx: &mut TestAppContext) {
         .find(|page| {
             *page != in_view && {
                 let (width, height) = start.visible(*page);
-                width > 40. && height > 120.
+                // Enough of the second page to press on, above the view
+                // bar.
+                width > 40. && height > 100.
             }
         })
         .unwrap_or_else(|| panic!("a second page is in view: {start:?}"));

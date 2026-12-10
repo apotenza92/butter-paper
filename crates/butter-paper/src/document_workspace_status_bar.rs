@@ -314,9 +314,9 @@ impl DocumentWorkspace {
             })
         });
         let navigation_tooltip = if cfg!(target_os = "macos") {
-            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Control + trackpad scroll zooms. Mouse-wheel behaviour follows the view dropdown; Control + wheel does the opposite."
+            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Control + trackpad scroll zooms. The mouse wheel zooms or scrolls as the view bar's mouse-wheel button shows; Control + wheel does the opposite."
         } else {
-            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Ctrl + trackpad scroll zooms. Mouse-wheel behaviour follows the view dropdown; Ctrl + wheel does the opposite."
+            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Ctrl + trackpad scroll zooms. The mouse wheel zooms or scrolls as the view bar's mouse-wheel button shows; Ctrl + wheel does the opposite."
         };
         let accessible_help = format!("{context_tooltip}. {navigation_tooltip}");
         // Timed messages show as toasts (`push_status_toast`); the bar keeps
@@ -340,8 +340,9 @@ impl DocumentWorkspace {
                 .build(window, cx)
             })
             .child(context);
-        // 8 + its 20px controls + 8, with the grid's unit at the ends and
-        // between items; the line is drawn inside.
+        // 4 + its 20px controls + 4, with two units at the ends (clear of
+        // the window's rounded corners, as on macOS) and one unit between
+        // items; the line is drawn inside.
         let bar = gpui_component::status_bar::StatusBar::new()
             .w_full()
             .min_w_0()
@@ -349,7 +350,9 @@ impl DocumentWorkspace {
                 crate::layout_metrics::STATUS_BAR,
             ))
             .py_0()
-            .px(crate::layout_metrics::scaled(crate::layout_metrics::SPACE))
+            .px(crate::layout_metrics::scaled(
+                crate::layout_metrics::GROUP_SPACE,
+            ))
             .gap(crate::layout_metrics::scaled(crate::layout_metrics::SPACE))
             .border_t_0()
             .child(context_help)

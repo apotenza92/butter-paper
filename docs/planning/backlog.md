@@ -48,10 +48,8 @@ alone do not establish these behaviours.
     the chevron is a Popover trigger, and the stock ButtonGroup takes only
     plain Buttons.
 - Stock popup menus initially select a heading or disabled item on the first
-  Down press, so titled mouse-wheel menus need a second Down to reach Zoom,
-  and the page menu's first Down lands on a disabled Cut. Fix initial and
-  wraparound selection to skip non-actionable rows in gpui-kit. The narrow
-  toolbar's page-view menu has the same titled mouse-wheel sections.
+  Down press, so the page menu's first Down lands on a disabled Cut. Fix
+  initial and wraparound selection to skip non-actionable rows in gpui-kit.
 - Stock checkboxes, switches, toggles, buttons and inputs do not expose a
   disabled state to accessibility (the snapping "Show grid" switch and spacing
   fields report enabled while greyed out). Deferred: the fix belongs in

@@ -4,7 +4,7 @@ use std::{
 };
 
 use butter_paper::continuous_view_control::{
-    CONTINUOUS_PRIMARY_ID, CONTINUOUS_SPLIT_ID, ContinuousViewControl, WheelBehavior,
+    CONTINUOUS_PRIMARY_ID, ContinuousViewControl, WheelBehavior,
 };
 use butter_paper::system_theme::apply_window_appearance;
 use gpui::{
@@ -373,7 +373,7 @@ fn rotated_editor_wavy_underline_paints_through_app_graph(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn continuous_split_control_traces_primary_menu_and_selection(cx: &mut TestAppContext) {
+fn continuous_view_control_traces_primary_and_wheel(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         // Behaviour tests check end states; motion has its own tests.
@@ -393,17 +393,14 @@ fn continuous_split_control_traces_primary_menu_and_selection(cx: &mut TestAppCo
         .clone()
         .expect("the Continuous-view control entity must be retained");
 
-    assert_eq!(CONTINUOUS_SPLIT_ID, "continuous-view-split");
     assert_eq!(CONTINUOUS_PRIMARY_ID, "continuous-view-primary");
 
+    // The view is one button; its wheel setting is in the toolbar's
+    // wheel button, not a menu of its own.
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    let split = cx
-        .debug_bounds(CONTINUOUS_SPLIT_ID)
-        .expect("the split control must participate in layout under its stable ID");
     let primary = cx
         .debug_bounds(CONTINUOUS_PRIMARY_ID)
         .expect("the primary action must participate in layout under its stable ID");
-    assert!(split.size.width > primary.size.width);
 
     cx.simulate_click(primary.center(), Modifiers::default());
     assert_eq!(
@@ -414,27 +411,9 @@ fn continuous_split_control_traces_primary_menu_and_selection(cx: &mut TestAppCo
         control.read_with(cx, |control, _| control.wheel_behavior()),
         WheelBehavior::Scroll
     );
-
-    let focus_before_menu = cx.update(|window, cx| window.focused(cx));
-    cx.simulate_click(
-        point(
-            primary.origin.x + primary.size.width + px(10.),
-            primary.center().y,
-        ),
-        Modifiers::default(),
-    );
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let menu_focus = cx.update(|window, cx| window.focused(cx));
-    assert!(menu_focus.is_some(), "the opened menu must take focus");
-    assert_ne!(
-        menu_focus, focus_before_menu,
-        "the caret must move focus into the real menu"
-    );
-
-    // The stock menu includes its non-actionable heading in initial selection.
-    cx.simulate_keystrokes("down down enter");
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
+    control.update(cx, |control, cx| {
+        control.set_wheel_behavior(WheelBehavior::Zoom, cx)
+    });
     assert_eq!(
         control.read_with(cx, |control, _| control.wheel_behavior()),
         WheelBehavior::Zoom
@@ -443,8 +422,6 @@ fn continuous_split_control_traces_primary_menu_and_selection(cx: &mut TestAppCo
         control.read_with(cx, |control, _| control.primary_activations()),
         1
     );
-    assert!(cx.debug_bounds(CONTINUOUS_SPLIT_ID).is_some());
-    assert!(cx.debug_bounds(CONTINUOUS_PRIMARY_ID).is_some());
 }
 
 struct ContextMenuView;
