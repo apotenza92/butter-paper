@@ -532,6 +532,9 @@ pub fn wheel_button(id: &'static str, controls: Vec<Entity<PageViewControl>>, cx
             .accessibility_id(id)
             .outline()
             .compact()
+            // The icon shows the setting: a hover background reads as a
+            // selected state, so the button keeps its background.
+            .hover_highlight(false)
             .child(
                 h_flex()
                     .gap_0p5()

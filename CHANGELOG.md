@@ -23,6 +23,8 @@ All notable Butter Paper changes are recorded here.
 - Each pair of page views shares one mouse-wheel setting. The mouse-wheel
   button shows the setting by its icon: a mouse and a magnifier for Zoom,
   and a mouse and up and down arrows for Scroll.
+  The button keeps its background under the pointer, so it does not look
+  selected.
 - The page number field is 32 points high.
 - Fit Width, Fit Page and auto fit allow for the view bar.
 
