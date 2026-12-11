@@ -2640,24 +2640,34 @@ fn the_format_bar_shows_with_edit_pdf_and_keeps_its_controls_in_every_state(
         edit_pdf_content_workspace(cx, layer, space, PageRotation::Degrees0, false);
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let toolbar = cx.debug_bounds(VIEWER_TOOLBAR_ID).unwrap();
-    let view_bar = cx
-        .debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_VIEW_BAR_ID)
-        .unwrap();
     let bar = cx
         .debug_bounds(EDIT_PDF_FORMAT_BAR_ID)
         .expect("Edit PDF shows the format bar");
-    assert_eq!(
-        view_bar.top(),
-        toolbar.bottom(),
-        "the view bar below the toolbar"
-    );
-    assert_eq!(bar.top(), view_bar.bottom(), "directly below the view bar");
+    assert_eq!(bar.top(), toolbar.bottom(), "directly below the toolbar");
     assert_eq!(
         (bar.left(), bar.size.width),
         (toolbar.left(), toolbar.size.width)
     );
     // A bar: the toolbar's height without its label line.
     assert_eq!(bar.size.height, gpui::px(butter_paper::layout_metrics::BAR));
+    // The controls are centred in the bar: as much room before the
+    // typeface as after the last group.
+    {
+        use butter_paper::edit_pdf_format_bar::{
+            EDIT_PDF_FORMAT_FONT_ID, EDIT_PDF_FORMAT_NUMBERED_LIST_ID,
+        };
+        let first = cx.debug_bounds(EDIT_PDF_FORMAT_FONT_ID).unwrap();
+        let last = cx
+            .debug_bounds(EDIT_PDF_FORMAT_NUMBERED_LIST_ID)
+            .or_else(|| cx.debug_bounds(EDIT_PDF_FORMAT_ALIGNMENT_MENU_ID))
+            .unwrap();
+        let before = first.left() - bar.left();
+        let after = bar.right() - last.right();
+        assert!(
+            (before - after).abs() <= gpui::px(1.),
+            "centred: {before:?} before, {after:?} after"
+        );
+    }
 
     // Nothing is being edited: every control shows, and none acts. It
     // shows neutral values: no typeface (its placeholder), no size, no

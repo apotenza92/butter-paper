@@ -110,6 +110,8 @@ coordinates, so they survive layout changes and window margins:
   the element.
 - `move-id W SELECTOR` moves the pointer to the element's centre in one
   event. Tooltips have the selector `tooltip-popup`.
+- `modifiers W shift` holds Shift in window W, with no key pressed, and
+  `modifiers W none` lets it go.
 - `BP_REVIEW_ACTIVE_CHROME=1` draws a background review window as active
   (macOS dims an inactive window's toolbar and rails), for captures that show
   the window as a person sees it, such as the product screenshots.

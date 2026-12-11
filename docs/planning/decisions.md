@@ -327,75 +327,75 @@ changes it; history is in git.
   its sidebars collapsed: Undo, the page navigator's page field, every
   view control, Edit PDF, the page's Scale and a signed document's
   signatures button, for documents of up to 9,999 pages. Changes to the
-  view toolbar and the view bar keep to that. Every control of the two
-  bars shows at every window size and with every side panel open or
-  closed, each bar in one row (decided 2026-11-23); they never scroll.
-- Two bars above the pages (decided 2026-12-10 by the owner): the toolbar
-  has the controls used all the time and the ones that change the
-  document; the view bar directly below it has the controls that set how
-  the pages show, which are set once and left. While Edit PDF is on, its
-  format bar is below the view bar.
-- The toolbar has three columns in every form (decided 2026-12-10 by the
-  owner): Undo and Redo at the left edge; the page navigator and the zoom;
-  and Edit PDF, the Scale and the signatures button at the right edge.
-  While the toolbar is wider than its form needs, the free space is shared
-  between the columns. The Page item has no frame: only its page field has an input
-  box, the stock input at the toolbar's 32-point height and the zoom
-  menu's text size, and "/ 12" is plain text. Its page buttons sit in
-  frames of their own. Each other group of toolbar controls sits in its
-  own frame. The signatures button is always the shield alone, coloured by
-  the verdict; its tooltip says the verdict, and a click lists the
-  signatures.
-- The toolbar has five forms (decided 2026-12-10 by the owner, adding
-  three steps between the 2026-12-01 Full and Compact forms). The whole
-  toolbar changes form at once, and every function stays reachable by
-  pointer and keyboard:
+  view toolbar keep to that. Every control of the toolbar shows at every
+  window size and with every side panel open or closed, in one row
+  (decided 2026-11-23); it never scrolls. Where a form has no room for
+  a button, a toolbar menu holds its function (decided 2026-12-11 by the
+  owner).
+- One toolbar above the pages (decided 2026-12-11 by the owner, in place
+  of the 0.7.1 view bar below the toolbar). While Edit PDF is on, its
+  format bar is below the toolbar.
+- The toolbar has four columns in every form (decided 2026-12-11 by the
+  owner): Undo (and Redo, until the compact form) at the left edge; the page navigator and the zoom;
+  the views (Fit, the two groups of page views and Split View); and Edit PDF, the Scale and the signatures button at the right
+  edge. While the toolbar is wider than its form needs, the free space is
+  shared between the columns. The Page item has no frame: only its page
+  field has an input box, the stock input at the toolbar's 32-point height
+  and the zoom menu's text size, and "/ 12" is plain text. Its page
+  buttons sit in frames of their own. Each other group of toolbar controls
+  sits in its own frame. The signatures button is always the shield
+  alone, coloured by the verdict. Its tooltip says the verdict, and a
+  click lists the signatures.
+- Every gap in the toolbar is the gap between two controls: 8 points, or
+  4 in the narrowest form (decided 2026-12-11 by the owner). This is the
+  gap between two groups in a column (for example Fit and the continuous
+  views), between two controls of a column (Edit PDF and the Scale) and
+  the least gap between two columns. The toolbar changes to a narrower
+  form exactly when its columns no longer fit with that gap.
+- The toolbar has seven forms (decided 2026-12-11 by the owner). Each form
+  makes one more group of controls smaller. The whole toolbar changes form
+  at once. Every function stays in the toolbar: where a button goes, a
+  menu holds its function.
   - Full: every control, with the page's scale beside the Scale's ruler.
   - Wide: the scale beside the ruler goes (the Scale's tooltip and the
     status bar name it), and so do First and Last page.
+  - Compact views: the fit and each group of page views become split
+    buttons. The button shows the fit or view in use and applies it. A
+    group's button shows its view with as many pages across as the view
+    in use. The fit's menu holds Fit Width and Fit Page. A group's menu
+    holds its two views and its Mouse Wheel setting.
   - Medium: Zoom Out and Zoom In move into the zoom menu, as Acrobat and
     Revu keep them.
-  - Compact: Previous and Next page go (the page field and page keys turn
-    pages), and Redo goes: Shift+click on Undo redoes, which Undo's
-    tooltip says in this form and the next only (decided 2026-11-27 by the
-    owner).
+  - Compact: Previous and Next page go. The page field, the page keys and
+    View ▸ Previous Page and Next Page turn pages. Redo goes too
+    (decided 2026-12-11 by the owner, for more room in the narrower
+    forms). Shift+click on Undo redoes, and Undo shows as Redo while
+    Shift is held. Its tooltip says "Shift+click to redo". Edit ▸ Redo
+    and its key still redo.
+  - View menu: one View menu button takes the place of the views column.
+    It shows the view in use. Its menu holds Fit Width and Fit Page, the
+    four views, the Mouse Wheel setting of each group of views, and Split
+    View.
   - Narrowest: the zoom menu shows a magnifier for the zoom (its tooltip
     and menu give the zoom), the page field the page in view alone (its
-    tooltip gives the page count), and the gaps are halved. Side panels
-    keep the page column at least as wide as this form for a signed
-    document of a four-digit page count, the widest case.
-  With the side panels closed, a 960-point window shows the full form for
-  every document of up to 9,999 pages. The least document window (918
-  points) shows the full form too, except for a signed document of four
-  digits, which gets the wide form.
-- The view bar centres its controls in four groups, 16 points apart: Fit
-  Width and Fit Page, the two groups of page views, and Split View
-  (decided 2026-12-10 by the owner). It has three forms, and it steps down
-  as the page column narrows, not only when a form no longer fits:
-  - Full, from 720 points: every button.
-  - Compact, from 512 points: one fit button, which shows the fit in use
-    (a click again switches to the other fit), and one view button in
-    each group with its mouse-wheel button. The view button shows its
-    group's view with as many pages across as the view in use, and a click
-    again switches between one page and two pages across.
-  - Very compact, narrower: the one fit button, and in each group the view
-    button and a chevron. The chevron's menu holds the group's two views
-    and its Mouse Wheel setting.
-  In the least window, the page column shows the full form with no side
-  panel open, and a narrower form beside a side panel. Cover Page Alone is
-  in the menu bar's View menu only.
+    tooltip gives the page count), and the gaps are halved. Side panels keep the page column at least as wide as this
+    form for a signed document of a four-digit page count, the widest
+    case.
+  Undo shows in every form. With the side panels closed, a
+  960-point window shows the compact views, and the least document window
+  (918 points) shows the medium form.
+  Cover Page Alone is in the menu bar's View menu only.
 - No toolbar labels: removed in 0.7.0 as visually noisy; tooltips name each
   item. (0.6.9 had a label under each control and View ▸ Show Toolbar
   Labels. The toolbar is 48 points high again, and the stored
   `toolbar_labels` value is ignored.) The inline "Edit:" and "Scale:" texts
   of 0.7.0 are removed too (decided 2026-12-10 by the owner).
 - Spacing is an 8pt grid (decided 2026-11-18; `layout_metrics.rs`).
-  Controls are 32px. Every edge and every gap between controls is 8px;
-  groups of controls are 16px apart. A bar's stated size includes its 1px
+  Controls are 32px. Every edge and every gap between controls is 8px.
+  In the view toolbar, groups of controls are 8px apart too. A bar's stated size includes its 1px
   line, drawn inside it without taking layout space: the tab row, the viewer
   toolbar and the panel headers are 48px high (8 + 32 + 8), the left rail is
-  48px wide and the two-column tool rail 88px (8 + 32 + 8 + 32 + 8). The
-  view bar below the toolbar is 48px high too. The status bar is 28px (4 +
+  48px wide and the two-column tool rail 88px (8 + 32 + 8 + 32 + 8). The status bar is 28px (4 +
   its 20px controls + 4, decided 2026-12-10 by the owner: it holds one line
   of text), with 16px at each end, clear of the window's rounded corners
   on macOS. Panels have 8px margins.

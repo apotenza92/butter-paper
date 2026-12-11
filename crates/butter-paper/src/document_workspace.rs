@@ -3540,8 +3540,6 @@ pub struct DocumentWorkspace {
     template_control: Entity<TemplateSplitControl>,
     _template_subscription: Subscription,
     viewer_toolbar: Entity<ViewerToolbarStrip>,
-    /// The view bar below the toolbar: the toolbar's fit and page views.
-    viewer_view_bar: Entity<crate::viewer_toolbar_strip::ViewerViewBar>,
     page_navigator: Entity<crate::page_navigator::PageNavigator>,
     viewer_resizable: Entity<ResizableState>,
     left_sidebar_sizing: crate::sidebar_sizing::SidebarSizing,
@@ -5150,8 +5148,6 @@ impl DocumentWorkspace {
                 cx,
             )
         });
-        let viewer_view_bar = cx
-            .new(|cx| crate::viewer_toolbar_strip::ViewerViewBar::new(viewer_toolbar.clone(), cx));
         let page_navigator = cx.new(|_| crate::page_navigator::PageNavigator::new());
         let viewer_resizable = cx.new(|_| ResizableState::default());
         let scale_owner = cx.entity().downgrade();
@@ -5477,7 +5473,6 @@ impl DocumentWorkspace {
             template_control,
             _template_subscription: template_subscription,
             viewer_toolbar,
-            viewer_view_bar,
             page_navigator,
             viewer_resizable,
             left_sidebar_sizing: crate::sidebar_sizing::SidebarSizing::new(0),
@@ -31815,10 +31810,6 @@ impl Render for DocumentWorkspace {
                         toolbar.opacity(0.5)
                     })
                     .child(self.viewer_toolbar.clone())
-                    // The view bar, below the toolbar. The canvas measures
-                    // the room left below the bars, so every fit and zoom
-                    // allows for it.
-                    .child(self.viewer_view_bar.clone())
                     .children(format_bar),
             )
             .map(|column| {

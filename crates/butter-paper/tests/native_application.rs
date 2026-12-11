@@ -1926,22 +1926,17 @@ fn workspace_integration_sidebar_matrix_preserves_canvas_boundaries(cx: &mut Tes
             assert_eq!(toolbar.top(), right.top());
             assert_eq!(canvas.left(), toolbar.left());
             assert_eq!(canvas.right(), toolbar.right());
-            // The view bar is between the toolbar and the pages.
-            let view_bar = cx
-                .debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_VIEW_BAR_ID)
-                .unwrap();
-            assert_eq!(view_bar.top(), toolbar.bottom());
-            assert_eq!(canvas.top(), view_bar.bottom());
+            // The pages start directly below the one toolbar.
+            assert_eq!(canvas.top(), toolbar.bottom());
             assert_eq!(right.right(), px(width));
             let _first = cx.debug_bounds("viewer-zoom-controls").unwrap();
             let last = cx
                 .debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_TOOLBAR_RIGHT_ID)
                 .unwrap();
             let content = cx.debug_bounds(VIEWER_TOOLBAR_CONTENT_ID).unwrap();
-            // Undo and Redo at the left; the pages and zoom; Edit PDF and
-            // the Scale flush right. The page layout is in the view bar
-            // below the toolbar. Neither bar scrolls: side panels give way
-            // before they get too narrow.
+            // Undo and Redo at the left; the pages and zoom; the page
+            // layout; Edit PDF and the Scale flush right. The toolbar does
+            // not scroll: side panels give way before it gets too narrow.
             let edit_pdf = cx.debug_bounds("viewer-edit-pdf").unwrap();
             let scale = cx.debug_bounds("viewer-scale").unwrap();
             let pages = cx.debug_bounds("viewer-pages-group").unwrap();
@@ -1949,7 +1944,8 @@ fn workspace_integration_sidebar_matrix_preserves_canvas_boundaries(cx: &mut Tes
                 .debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_PAGE_LAYOUT_ID)
                 .unwrap();
             assert!(
-                pages.right() <= edit_pdf.left()
+                pages.right() <= layout.left()
+                    && layout.right() <= edit_pdf.left()
                     && edit_pdf.right() <= scale.left()
                     && scale.right() <= toolbar.right(),
                 "Edit PDF or the Scale overlaps at width {width}: toolbar={toolbar:?}, edit={edit_pdf:?}, scale={scale:?}, pages={pages:?}"
@@ -1957,8 +1953,8 @@ fn workspace_integration_sidebar_matrix_preserves_canvas_boundaries(cx: &mut Tes
             assert!(last.right() <= toolbar.right(), "{width}");
             if content.size.width <= toolbar.size.width {
                 assert!(
-                    layout.left() >= view_bar.left() && layout.right() <= view_bar.right(),
-                    "the page layout is outside the view bar at width {width}: view bar={view_bar:?}, layout={layout:?}"
+                    layout.left() >= toolbar.left() && layout.right() <= toolbar.right(),
+                    "the page layout is outside the toolbar at width {width}: toolbar={toolbar:?}, layout={layout:?}"
                 );
                 let history = cx
                     .debug_bounds(butter_paper::viewer_toolbar_strip::VIEWER_HISTORY_GROUP_ID)

@@ -177,9 +177,10 @@ const SIZE_BUTTON_REMS: f32 = 2.;
 const TYPEFACE_REMS: f32 = 12.;
 const NARROW_TYPEFACE_REMS: f32 = 5.25;
 /// The stock − and + take 4 rems and the field's padding 1.5: the rest
-/// shows the number.
-const SIZE_REMS: f32 = 7.5;
-const NARROW_SIZE_REMS: f32 = 6.75;
+/// shows the number, room for a size such as 100.25 (3.5 rems), or 12.66
+/// in the narrow form (2.75 rems).
+const SIZE_REMS: f32 = 9.;
+const NARROW_SIZE_REMS: f32 = 8.25;
 const STYLE_REMS: f32 = 4.;
 const COLOR_REMS: f32 = 6.5;
 const SWATCH_REMS: f32 = 1.75;
@@ -711,6 +712,8 @@ impl Render for EditPdfFormatBar {
                     .min_w_0()
                     .overflow_hidden()
                     .items_center()
+                    // The controls are centred in the bar.
+                    .justify_center()
                     .map(|content| {
                         if narrow {
                             content.gap_1().px_1()

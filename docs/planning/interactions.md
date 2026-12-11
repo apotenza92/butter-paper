@@ -1646,9 +1646,10 @@ with it.
   The two views that scroll (Continuous, Two Pages Continuous) share one
   mouse-wheel setting, Scroll by default, and the two views that show one
   page or pair at a time (Single Page, Two Pages) share another, Zoom by
-  default. Each view bar group of views ends in its wheel button: a mouse
+  default. Each toolbar group of views ends in its wheel button: a mouse
   and a magnifier for Zoom, or a mouse and up and down arrows for Scroll. A
-  click switches the setting.
+  click switches the setting. In the narrower toolbar forms the group's
+  menu, or the View menu, holds the setting.
 - A change of page view at the same zoom keeps the current page's point
   at the view centre, but never pans the view past the pages' left or
   right edge to do so: a page or a two-page row narrower than the view
@@ -1773,25 +1774,28 @@ with it.
   quick presses keep going while pages render.
 - Every joined group of controls in the view toolbar (Undo | Redo; First |
   Previous | the page number | Next | Last; Zoom Out | Zoom In | the zoom
-  menu; the Page Scale split; and in the view bar, Fit Width | Fit Page
-  and the two groups of page views) shows a 1 px divider between every pair of adjacent
+  menu; the Page Scale split; Fit Width | Fit Page; and the two groups of
+  page views) shows a 1 px divider between every pair of adjacent
   members, the group's full height, in the outline buttons' border colour,
-  in every form of the two bars. A stock button group draws it with its
+  in every form of the toolbar. A stock button group draws it with its
   buttons' borders; the groups of other controls draw it with the shared
   `toolbar_divider` (`toolbar_group.rs`).
-- The toolbar has three columns: Undo and Redo at the left edge; the page
-  navigator and the zoom; and Edit PDF, the Scale and the signatures
-  button at the right edge. While the toolbar is wider than its form
-  needs, the free space is shared equally between the columns. The view
-  bar directly below the toolbar centres Fit, the two groups of page views
-  and Split View, 16 points apart. The pages fit in the room below the two
-  bars, so every fit and zoom allows for the view bar. The Page item has no outer frame:
+- The toolbar has four columns: Undo (and Redo, until the compact form) at the left edge; the page
+  navigator and the zoom; Fit, the two groups of page views and Split
+  View; and Edit PDF, the Scale and the signatures button
+  at the right edge. While the toolbar is wider than its form needs, the
+  free space is shared equally between the columns. Every gap is the gap
+  between two controls (8 points, 4 in the narrowest form): between two
+  groups, between two controls of a group that are not joined, and at
+  the least between two columns. The Page item has no outer frame:
   only its page field has an input box, as high as the zoom menu, and
   "/ 12" is plain text. There are no toolbar labels.
 - Undo and Redo, at the toolbar's left, do what the Edit menu's Undo and
-  Redo do, and are enabled as they are. In the Compact and Narrowest
-  toolbars Redo is hidden: Shift+click on Undo redoes, and only there does Undo's tooltip
-  say so (Undo is then enabled while either can act).
+  Redo do, and are enabled as they are. Undo shows in every form of the
+  toolbar, and Redo until the compact form. In the compact and narrower
+  forms, Shift+click on Undo redoes. While Shift is held, Undo shows the
+  Redo arrow, its tooltip and its enabled state. Edit ▸ Redo and its key
+  also redo.
 - A press on anything drawn over the page (a menu of the in-window menu
   bar, a popup, a notification, a dialog, the find bar) acts only there or
   dismisses it; it never also selects, draws or edits on the page beneath.
@@ -1842,15 +1846,19 @@ with it.
 - There are four page views, in this order: Continuous, Single Page, Two
   Pages Continuous and Two Pages. Continuous and Two Pages Continuous
   scroll through every page or pair; Single Page and Two Pages show one
-  page or one pair at a time. Each is its own view bar button and View
-  menu item, with the check on the view in use. The view bar joins
+  page or one pair at a time. Each is its own toolbar button and View
+  menu item, with the check on the view in use. The toolbar joins
   Continuous and Two Pages Continuous in one group, and Single Page and Two
   Pages in another; each group ends in the mouse-wheel button its two
-  views share. Narrow, the view bar shows one view button in each group,
-  with as many pages across as the view in use; a click again switches
-  between one page and two pages across. One fit button then shows the fit
-  in use, and a click again switches to the other fit. A double-click on
-  either switches and fits, as below.
+  views share. Narrower, the fit and each group are split buttons. The
+  fit's button shows the fit in use and applies it, and its menu holds Fit
+  Width and Fit Page. A group's button shows its view with as many pages
+  across as the view in use, and a click switches to that view. Its menu
+  holds the group's two views and its mouse-wheel setting. A double-click
+  on a button also fits, as below.
+  The two narrowest toolbar forms have one View menu button, which shows
+  the view in use. Its menu holds Fit Width and Fit Page, the four views, the
+  mouse-wheel setting of each group of views, and Split View.
 - Switching between the views keeps the current page, and the point at
   the view centre when it is on that page. A switch to or from a two-page
   view with a fit in force fits again in the new view, with a motion: Fit

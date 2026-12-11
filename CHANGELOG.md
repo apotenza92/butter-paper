@@ -4,6 +4,31 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.7.2]
+
+### Toolbar
+
+- The view bar is gone. Fit, the page views and Split View move back into
+  the one toolbar, to the right of the zoom.
+- Every gap in the toolbar is the gap between two controls (8 points).
+  The toolbar changes form when its controls no longer fit with that gap.
+- The toolbar has seven forms. Each narrower form makes one more group of
+  controls smaller: the scale text and First and Last page go, then the
+  fit and the view groups become split buttons with menus, then the zoom
+  steps move into the zoom menu, then Previous and Next page and Redo go,
+  then one View menu holds the fits, the views, the mouse-wheel settings
+  and Split View. The narrowest form shows the zoom as a magnifier and
+  the current page alone, with half gaps.
+- Every function stays in the toolbar in every form. The fits and the
+  two-page views are in menus, not behind a second click.
+- Where Redo is hidden, Shift+click on Undo redoes. Undo shows the Redo
+  arrow while Shift is held.
+
+### Edit PDF
+
+- The format bar's controls are centred in the bar.
+- The font size field is wider, so a size such as 12.66 shows in full.
+
 ## [0.7.1]
 
 ### Toolbar and view bar

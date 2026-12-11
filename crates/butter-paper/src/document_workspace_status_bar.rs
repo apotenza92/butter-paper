@@ -314,9 +314,9 @@ impl DocumentWorkspace {
             })
         });
         let navigation_tooltip = if cfg!(target_os = "macos") {
-            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Control + trackpad scroll zooms. The mouse wheel zooms or scrolls as the view bar's mouse-wheel button shows; Control + wheel does the opposite."
+            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Control + trackpad scroll zooms. The mouse wheel zooms or scrolls as the toolbar's mouse-wheel button shows; Control + wheel does the opposite."
         } else {
-            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Ctrl + trackpad scroll zooms. The mouse wheel zooms or scrolls as the view bar's mouse-wheel button shows; Ctrl + wheel does the opposite."
+            "Hold Space and drag to pan. Two-finger trackpad scrolling always scrolls. Pinch or Ctrl + trackpad scroll zooms. The mouse wheel zooms or scrolls as the toolbar's mouse-wheel button shows; Ctrl + wheel does the opposite."
         };
         let accessible_help = format!("{context_tooltip}. {navigation_tooltip}");
         // Timed messages show as toasts (`push_status_toast`); the bar keeps

@@ -7078,9 +7078,10 @@ fn side_panels_give_way_before_the_viewer_toolbar_gets_narrower_than_its_narrowe
         PAGE_BESIDE_SIDEBARS_MIN_REMS,
         VIEWER_TOOLBAR_NARROWEST_REMS.max(15.)
     );
-    // So a 1200px window holds Page Thumbnails beside properties at their
-    // usual widths (300px each).
-    let usual = side_panel_room(px(1200.), rem, rail, Some(px(300.)), Some(px(300.)));
+    // So a 1260px window holds Page Thumbnails beside properties at their
+    // usual widths (300px each), beside the narrowest toolbar with its
+    // page views.
+    let usual = side_panel_room(px(1260.), rem, rail, Some(px(300.)), Some(px(300.)));
     assert!(
         usual.thumbnails.is_some_and(|width| width >= px(300.))
             && usual.properties.is_some_and(|width| width >= px(300.)),

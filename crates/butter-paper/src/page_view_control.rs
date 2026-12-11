@@ -15,7 +15,7 @@ pub const CONTINUOUS_PRIMARY_ID: &str = "continuous-view-primary";
 pub const SINGLE_PAGE_PRIMARY_ID: &str = "single-page-view-primary";
 pub const TWO_PAGES_CONTINUOUS_PRIMARY_ID: &str = "two-pages-continuous-view-primary";
 pub const TWO_PAGES_PRIMARY_ID: &str = "two-pages-view-primary";
-/// The two joined groups of page views in the view bar: the views that
+/// The two joined groups of page views in the toolbar: the views that
 /// scroll (Continuous and Two Pages Continuous), and the views that show one
 /// page or pair at a time (Single Page and Two Pages). Each group ends in a
 /// mouse-wheel button that both of its views share.
@@ -23,11 +23,11 @@ pub const SCROLLING_VIEWS_GROUP_ID: &str = "viewer-scrolling-views";
 pub const PAGED_VIEWS_GROUP_ID: &str = "viewer-paged-views";
 pub const SCROLLING_VIEWS_WHEEL_ID: &str = "viewer-scrolling-views-wheel";
 pub const PAGED_VIEWS_WHEEL_ID: &str = "viewer-paged-views-wheel";
-/// The one view button of each group in the view bar's compact form. It
-/// shows the group's view with as many pages across as the view in use.
+/// The button of each group's split button in the toolbar's compact views.
+/// It shows the group's view with as many pages across as the view in use.
 pub const SCROLLING_VIEWS_VIEW_ID: &str = "viewer-scrolling-views-view";
 pub const PAGED_VIEWS_VIEW_ID: &str = "viewer-paged-views-view";
-/// Each group's split button in the view bar's very compact form: the view
+/// Each group's split button in the toolbar's compact views: the view
 /// button and a chevron. The chevron's menu holds the group's views and
 /// its mouse-wheel setting.
 pub const SCROLLING_VIEWS_MENU_ID: &str = "viewer-scrolling-views-menu";
@@ -101,16 +101,6 @@ impl PageViewMode {
             "Double-click to fit width"
         } else {
             "Double-click to fit page"
-        }
-    }
-
-    /// The second line of the compact view button's tooltip while the view
-    /// is in use: a click shows the other view of its group.
-    pub const fn compact_click_hint(self) -> &'static str {
-        if self.pairs() {
-            "Click again to show one page across"
-        } else {
-            "Click again to show two pages across"
         }
     }
 
@@ -379,17 +369,10 @@ fn view_button_of(state: &PageViewControl, control: Entity<PageViewControl>, cx:
     )
 }
 
-/// The one view button of a group of page views in the view bar's compact
-/// form (`id`). It shows `shown`, the group's view with as many pages
-/// across as the view in use. A click on it switches to `shown`; a click
-/// while `shown` is the view switches to `other`, the group's other view.
-/// A double-click also applies the fit of the view it shows then.
-pub fn compact_view_button(
-    id: &'static str,
-    shown: Entity<PageViewControl>,
-    other: Option<Entity<PageViewControl>>,
-    cx: &App,
-) -> Button {
+/// The button of a group's split button (`id`): it shows `shown`, the
+/// group's view with as many pages across as the view in use, and a click
+/// switches to it. A double-click also applies that view's fit.
+pub fn split_view_button(id: &'static str, shown: Entity<PageViewControl>, cx: &App) -> Button {
     let state = shown.read(cx);
     let disabled = state.disabled;
     let icon_color = if disabled {
@@ -400,11 +383,7 @@ pub fn compact_view_button(
     let selected = state.selected && !disabled;
     let mode = state.mode;
     let label = mode.label();
-    let hint = if selected && other.is_some() {
-        mode.compact_click_hint()
-    } else {
-        mode.double_click_hint()
-    };
+    let hint = mode.double_click_hint();
     accessible_described_icon_button(
         Button::new(id)
             .debug_selector(move || id.into())
@@ -416,34 +395,25 @@ pub fn compact_view_button(
             .toggled(selected)
             .disabled(disabled)
             .on_click(move |event: &ClickEvent, _, cx| {
-                if event.click_count() == 2 {
-                    // The first click switched the view: fit the view in
-                    // use in this group.
-                    let in_use = other
-                        .iter()
-                        .find(|control| control.read(cx).is_selected())
-                        .cloned()
-                        .unwrap_or_else(|| shown.clone());
-                    in_use.update(cx, |this, cx| this.activate_fit(cx));
-                } else if shown.read(cx).is_selected()
-                    && let Some(other) = &other
-                {
-                    other.update(cx, |this, cx| this.activate(cx));
-                } else {
-                    shown.update(cx, |this, cx| this.activate(cx));
-                }
+                shown.update(cx, |this, cx| {
+                    if event.click_count() == 2 {
+                        this.activate_fit(cx);
+                    } else {
+                        this.activate(cx);
+                    }
+                });
             }),
         label,
         hint,
     )
 }
 
-/// A group of page views in the view bar's very compact form (`id`): the
-/// view button of `shown` (see [`compact_view_button`]; here a click on it
-/// only switches to `shown`) and a chevron. The chevron's menu holds the
+/// A group of page views as a split button, in the toolbar's compact
+/// views (`id`): the view button of `shown` (see [`split_view_button`]) and
+/// a chevron. The chevron's menu holds the
 /// group's views (`controls`), with the check on the view in use, then the
 /// group's "Mouse Wheel" setting, Zoom or Scroll.
-pub fn very_compact_view_group(
+pub fn view_split_button(
     id: &'static str,
     view_id: &'static str,
     shown: Entity<PageViewControl>,
@@ -467,7 +437,7 @@ pub fn very_compact_view_group(
     let behavior = controls[0].read(cx).wheel_behavior;
     DropdownButton::new(id)
         .outline()
-        .button(compact_view_button(view_id, shown, None, cx))
+        .button(split_view_button(view_id, shown, cx))
         .selected(selected)
         .disabled(disabled)
         .dropdown_menu(move |menu, _, _| {

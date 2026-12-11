@@ -6,10 +6,12 @@ use gpui::{
     Styled as _, Window, div, prelude::FluentBuilder as _, rems,
 };
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, ElementExt as _, Icon, Selectable as _,
-    button::{Button, ButtonGroup, ButtonVariants as _},
+    ActiveTheme as _, Disableable as _, ElementExt as _, Icon, IconName, Selectable as _,
+    button::{Button, ButtonGroup, ButtonVariants as _, DropdownButton},
     h_flex,
     input::{Redo, Undo},
+    menu::{DropdownMenu as _, PopupMenuItem},
+    tooltip::Tooltip,
 };
 
 use crate::accessible_button::{accessible_described_icon_button, accessible_icon_button};
@@ -48,6 +50,8 @@ pub const VIEWER_SCALE_VALUE_ID: &str = "viewer-scale-value";
 pub const VIEWER_HISTORY_GROUP_ID: &str = "viewer-history";
 pub const VIEWER_UNDO_ID: &str = "viewer-undo";
 pub const VIEWER_REDO_ID: &str = "viewer-redo";
+/// The second line of Undo's tooltip where Redo is hidden.
+pub const UNDO_SHIFT_CLICK_HINT: &str = "Shift+click to redo";
 /// The key context whose Undo and Redo bindings the tooltips show: the
 /// document workspace's, as the Edit menu's.
 const HISTORY_BINDING_CONTEXT: &str = "DocumentWorkspace";
@@ -56,18 +60,21 @@ const HISTORY_BINDING_CONTEXT: &str = "DocumentWorkspace";
 const SCALE_VALUE_REMS: f32 = 5.75;
 /// A signed document's signatures button, at the trailing edge.
 pub const VIEWER_SIGNATURES_ID: &str = "viewer-signatures";
-/// The toolbar's three columns, from the left: Undo and Redo; the page
-/// navigator and the zoom; and Edit PDF, the Scale and the signatures
-/// button. The free space is shared between the columns.
+/// The toolbar's four columns, from the left: Undo and Redo; the page
+/// navigator and the zoom; the views (the fit, the page views and Split
+/// View, [`VIEWER_PAGE_LAYOUT_ID`]); and Edit PDF, the Scale and the
+/// signatures button. The free space is shared between the columns.
 pub const VIEWER_TOOLBAR_LEFT_ID: &str = "viewer-toolbar-left";
 pub const VIEWER_TOOLBAR_CONTROLS_ID: &str = "viewer-toolbar-controls";
 pub const VIEWER_TOOLBAR_RIGHT_ID: &str = "viewer-toolbar-right";
-/// The view bar below the toolbar: the fit and the page views, centred.
-pub const VIEWER_VIEW_BAR_ID: &str = "viewer-view-bar";
-/// The view bar's controls: the fit, the page views and Split View.
+/// The views column: the fit, the page views and Split View.
 pub const VIEWER_PAGE_LAYOUT_ID: &str = "viewer-page-layout";
-/// The one fit button of the view bar's compact form: Fit Width or Fit
-/// Page.
+/// The fit's split button in the compact views (its frame), and its
+/// button, which shows the fit in use, Fit Width or Fit Page.
+pub const FIT_MENU_ID: &str = "viewer-fit-menu";
+/// The narrowest form's View menu button: the fits, the four views, the
+/// mouse-wheel settings and Split View.
+pub const VIEWER_VIEW_MENU_ID: &str = "viewer-view-menu";
 pub const FIT_TOGGLE_ID: &str = "viewer-fit";
 /// The frames of the page navigator and of the zoom controls.
 pub const VIEWER_PAGES_GROUP_ID: &str = "viewer-pages-group";
@@ -78,7 +85,7 @@ pub const TOOLBAR_ICON_SLOT_REMS: f32 = 2.;
 // The room each control takes, in rems, without the gaps between them.
 /// Undo and Redo, joined.
 const UNDO_REDO_REMS: f32 = 4.;
-/// Undo alone, where Shift+click on Undo redoes.
+/// Undo alone, from the compact form on.
 const UNDO_REMS: f32 = 2.;
 /// The zoom menu as a percentage, in its frame.
 const ZOOM_MENU_REMS: f32 = 5.625;
@@ -90,12 +97,14 @@ const ZOOM_ICON_REMS: f32 = 3.625;
 const FIT_GROUP_REMS: f32 = 4.6875;
 /// A group of two page views and its mouse-wheel button, joined.
 const VIEW_GROUP_REMS: f32 = 7.875;
-/// The one fit button of the view bar's compact form.
-const FIT_TOGGLE_REMS: f32 = 2.375;
-/// A group of one view button and its mouse-wheel button, joined.
-const COMPACT_VIEW_GROUP_REMS: f32 = 5.5625;
-/// A group's view button and chevron, joined.
-const VERY_COMPACT_VIEW_GROUP_REMS: f32 = 4.375;
+/// The fit's split button in the compact views: its button and chevron.
+const FIT_SPLIT_BUTTON_REMS: f32 = 4.375;
+/// A group's split button in the compact views: its view button and
+/// chevron.
+const VIEW_SPLIT_BUTTON_REMS: f32 = 4.375;
+/// The one View menu button of the narrowest form: the view's icon and a
+/// caret.
+const VIEW_MENU_REMS: f32 = 3.875;
 /// The Split View toggle.
 const SPLIT_TOGGLE_REMS: f32 = 2.375;
 /// Edit PDF.
@@ -129,48 +138,54 @@ pub const fn fit_page_double_click_hint(mode: PageViewMode) -> &'static str {
 /// The Split View toggle, after the page views.
 pub const VIEWER_SPLIT_VIEW_ID: &str = "viewer-split-view";
 
-/// What a toolbar of a given width has room for. The toolbar has three
-/// columns in every form (see [`VIEWER_TOOLBAR_LEFT_ID`]); while it is wider
-/// than a form needs, the free space is shared between the columns. As it
-/// gets narrower, it goes through these forms, and every function stays
-/// reachable by pointer and keyboard:
+/// What a toolbar of a given width has room for. The toolbar has four
+/// columns in every form (see [`VIEWER_TOOLBAR_LEFT_ID`]). While it is wider
+/// than a form needs, the free space is shared between the columns. Each
+/// narrower form makes one more group of controls smaller, and every
+/// function stays in the toolbar, in a menu where its button goes:
 /// - Full: every control, with the page's scale beside the Scale's ruler.
 /// - Wide: the scale beside the ruler goes (the status bar and the Scale's
 ///   tooltip name it), and so do First and Last page.
+/// - CompactViews: the fit and each group of page views become split
+///   buttons. The fit's menu holds Fit Width and Fit Page. A group's menu
+///   holds its two views and its mouse-wheel setting.
 /// - Medium: Zoom Out and Zoom In move into the zoom menu.
-/// - Compact: Previous and Next page go (the page field and the page keys
-///   turn pages), and Redo goes: Shift+click on Undo redoes.
+/// - Compact: Previous and Next page go. The page field, the page keys
+///   and View ▸ Previous Page and Next Page turn pages. Redo goes too.
+///   Edit ▸ Redo and its key still redo.
+/// - ViewMenu: one View menu holds the fits, the four views, the two
+///   mouse-wheel settings and Split View.
 /// - Narrowest: the zoom menu shows a magnifier for the zoom, the page
-///   field the page in view alone, and the gaps are halved. Side panels
-///   give way before the toolbar gets narrower than this form for the
-///   widest document (signed, four digits).
-///
-/// The fit and the page views are in the view bar below the toolbar, which
-/// has forms of its own ([`ViewBarFit`]).
+///   field the page in view alone, and the gaps are halved. Side panels give way before the toolbar gets narrower than
+///   this form for the widest document (signed, four digits).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 pub enum ViewerToolbarFit {
     Full,
     Wide,
+    CompactViews,
     Medium,
     Compact,
+    ViewMenu,
     Narrowest,
 }
 
 impl ViewerToolbarFit {
     /// Every form, from the widest to the narrowest.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Full,
         Self::Wide,
+        Self::CompactViews,
         Self::Medium,
         Self::Compact,
+        Self::ViewMenu,
         Self::Narrowest,
     ];
 
     const fn navigator(self) -> PageNavigatorFit {
         match self {
             Self::Full => PageNavigatorFit::Full,
-            Self::Wide | Self::Medium => PageNavigatorFit::Steps,
-            Self::Compact => PageNavigatorFit::Indicator,
+            Self::Wide | Self::CompactViews | Self::Medium => PageNavigatorFit::Steps,
+            Self::Compact | Self::ViewMenu => PageNavigatorFit::Indicator,
             Self::Narrowest => PageNavigatorFit::Current,
         }
     }
@@ -180,9 +195,20 @@ impl ViewerToolbarFit {
         matches!(self, Self::Full)
     }
 
+    /// Whether Redo shows beside Undo.
+    pub const fn redo_shown(self) -> bool {
+        matches!(
+            self,
+            Self::Full | Self::Wide | Self::CompactViews | Self::Medium
+        )
+    }
+
     /// Whether Zoom Out and Zoom In are in the zoom menu.
     pub const fn steps_in_menu(self) -> bool {
-        matches!(self, Self::Medium | Self::Compact | Self::Narrowest)
+        matches!(
+            self,
+            Self::Medium | Self::Compact | Self::ViewMenu | Self::Narrowest
+        )
     }
 
     /// Whether the zoom menu shows a magnifier, the page field the page in
@@ -191,9 +217,14 @@ impl ViewerToolbarFit {
         matches!(self, Self::Narrowest)
     }
 
-    /// Whether Redo is hidden, and Shift+click on Undo redoes.
-    pub const fn redo_in_undo(self) -> bool {
-        matches!(self, Self::Compact | Self::Narrowest)
+    /// The form of the views column: the fit, the page views and Split
+    /// View.
+    pub const fn views(self) -> ViewsFit {
+        match self {
+            Self::Full | Self::Wide => ViewsFit::Full,
+            Self::CompactViews | Self::Medium | Self::Compact => ViewsFit::Compact,
+            Self::ViewMenu | Self::Narrowest => ViewsFit::Menu,
+        }
     }
 }
 
@@ -211,27 +242,25 @@ const fn edit_column_rems(fit: ViewerToolbarFit) -> f32 {
 /// The toolbar width, in rems, that shows the toolbar as `fit` says (the
 /// full form with the scale shown beside the ruler), with Edit PDF and the
 /// Scale, with the signatures button for a signed document, for a document
-/// of `digits` page-count digits.
+/// of `digits` page-count digits, with the four page views and Split View.
 pub const fn viewer_toolbar_rems(fit: ViewerToolbarFit, signed: bool, digits: u32) -> f32 {
     use crate::page_navigator::{
         PAGE_NAVIGATOR_BUTTON_PAIR_REMS, PAGE_NAVIGATOR_STEPS_REMS, current_indicator_min_rems,
         indicator_min_rems,
     };
     let unit = unit_rems(fit);
-    // Two edges and two gaps between the columns.
-    let gaps = 4. * unit;
-    let history = if fit.redo_in_undo() {
-        UNDO_REMS
-    } else {
+    // Two edges and three gaps between the columns.
+    let gaps = 5. * unit;
+    let history = if fit.redo_shown() {
         UNDO_REDO_REMS
+    } else {
+        UNDO_REMS
     };
-    let pages = match fit {
-        ViewerToolbarFit::Full => indicator_min_rems(digits) + 2. * PAGE_NAVIGATOR_BUTTON_PAIR_REMS,
-        ViewerToolbarFit::Wide | ViewerToolbarFit::Medium => {
-            indicator_min_rems(digits) + PAGE_NAVIGATOR_STEPS_REMS
-        }
-        ViewerToolbarFit::Compact => indicator_min_rems(digits),
-        ViewerToolbarFit::Narrowest => current_indicator_min_rems(digits),
+    let pages = match fit.navigator() {
+        PageNavigatorFit::Full => indicator_min_rems(digits) + 2. * PAGE_NAVIGATOR_BUTTON_PAIR_REMS,
+        PageNavigatorFit::Steps => indicator_min_rems(digits) + PAGE_NAVIGATOR_STEPS_REMS,
+        PageNavigatorFit::Indicator => indicator_min_rems(digits),
+        PageNavigatorFit::Current => current_indicator_min_rems(digits),
     };
     let zoom = if fit.narrowest() {
         ZOOM_ICON_REMS
@@ -245,73 +274,37 @@ pub const fn viewer_toolbar_rems(fit: ViewerToolbarFit, signed: bool, digits: u3
     } else {
         0.
     };
-    gaps + history + pages + unit + zoom + edit_column_rems(fit) + signatures
+    gaps + history + pages + unit + zoom + views_rems(fit) + edit_column_rems(fit) + signatures
 }
 
-/// What the view bar below the toolbar has room for. Its controls are
-/// centred in it, in four groups, 16 points apart: the fit, the two groups
-/// of page views, and Split View.
+/// The form of the views column (see [`ViewerToolbarFit`]):
 /// - Full: Fit Width and Fit Page, the two groups of page views (each two
 ///   views and their mouse-wheel button), and Split View.
-/// - Compact: one fit button, which shows the fit in use, and one view
-///   button in each group, which shows the group's view with as many pages
-///   across as the view in use. A click again on either button switches to
-///   the other fit or view.
-/// - Very compact: each group is its view button and a chevron, whose menu
-///   holds the group's two views and its mouse-wheel setting.
-///
-/// The bar steps down while it is narrower than the width each form starts
-/// at ([`ViewBarFit::from_rems`]), not only when the form no longer fits: a
-/// side panel open beside the pages makes it simpler.
+/// - Compact: the fit and each group of page views are split buttons. The
+///   button shows the fit or view in use (a group shows its view with as
+///   many pages across as the view in use), and the chevron's menu holds
+///   the two fits, or the group's two views and its mouse-wheel setting.
+///   Split View stays.
+/// - Menu: one View menu button, which shows the view in use, holds all
+///   of them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
-pub enum ViewBarFit {
+pub enum ViewsFit {
     Full,
     Compact,
-    VeryCompact,
+    Menu,
 }
 
-impl ViewBarFit {
-    /// Every form, from the widest to the narrowest.
-    pub const ALL: [Self; 3] = [Self::Full, Self::Compact, Self::VeryCompact];
-
-    /// The least view bar width, in rems, that shows the form: the page
-    /// column with no side panel open in the least window (48.875 rems)
-    /// shows the full form, and the page column beside one side panel
-    /// there shows the compact form or the very compact form.
-    pub const fn from_rems(self) -> f32 {
-        let start = match self {
-            Self::Full => 45.,
-            Self::Compact => 32.,
-            Self::VeryCompact => 0.,
-        };
-        let room = view_bar_rems(self);
-        if start > room { start } else { room }
-    }
-}
-
-/// The view bar width, in rems, that shows `fit`, with the four page
-/// views and Split View.
-pub const fn view_bar_rems(fit: ViewBarFit) -> f32 {
-    let unit = unit_rems(ViewerToolbarFit::Full);
-    // Two edges, and three gaps of two units between the groups.
-    let gaps = 2. * unit + 3. * 2. * unit;
-    match fit {
-        ViewBarFit::Full => gaps + FIT_GROUP_REMS + 2. * VIEW_GROUP_REMS + SPLIT_TOGGLE_REMS,
-        ViewBarFit::Compact => {
-            gaps + FIT_TOGGLE_REMS + 2. * COMPACT_VIEW_GROUP_REMS + SPLIT_TOGGLE_REMS
+/// The views column's width, in rems, in `fit`: its groups and the gap
+/// between two controls between them.
+pub const fn views_rems(fit: ViewerToolbarFit) -> f32 {
+    let gaps = 3. * unit_rems(fit);
+    match fit.views() {
+        ViewsFit::Full => gaps + FIT_GROUP_REMS + 2. * VIEW_GROUP_REMS + SPLIT_TOGGLE_REMS,
+        ViewsFit::Compact => {
+            gaps + FIT_SPLIT_BUTTON_REMS + 2. * VIEW_SPLIT_BUTTON_REMS + SPLIT_TOGGLE_REMS
         }
-        ViewBarFit::VeryCompact => {
-            gaps + FIT_TOGGLE_REMS + 2. * VERY_COMPACT_VIEW_GROUP_REMS + SPLIT_TOGGLE_REMS
-        }
+        ViewsFit::Menu => VIEW_MENU_REMS,
     }
-}
-
-/// The form of a view bar `width` wide.
-pub fn view_bar_fit(width: Pixels, rem: Pixels) -> ViewBarFit {
-    ViewBarFit::ALL
-        .into_iter()
-        .find(|fit| width >= rem * fit.from_rems())
-        .unwrap_or(ViewBarFit::VeryCompact)
 }
 
 /// The toolbar width the least document window gives with no side panel
@@ -320,10 +313,10 @@ pub fn view_bar_fit(width: Pixels, rem: Pixels) -> ViewBarFit {
 /// the icon toggles came.
 pub const VIEWER_TOOLBAR_MIN_REMS: f32 = 48.875;
 
-/// The narrowest toolbar any document needs, in rems: the widest of the
-/// narrowest form for a signed document of a four-digit page count, the
-/// Edit PDF format bar's narrowest form below it, and the view bar's
-/// very compact form. Side panels give way before the toolbar gets narrower.
+/// The narrowest toolbar any document needs, in rems: the wider of the
+/// narrowest form for a signed document of a four-digit page count and the
+/// Edit PDF format bar's narrowest form below it. Side panels give way
+/// before the toolbar gets narrower.
 pub const VIEWER_TOOLBAR_NARROWEST_REMS: f32 = {
     let toolbar = viewer_toolbar_rems(
         ViewerToolbarFit::Narrowest,
@@ -331,13 +324,11 @@ pub const VIEWER_TOOLBAR_NARROWEST_REMS: f32 = {
         crate::page_navigator::PAGE_NAVIGATOR_MAX_DIGITS,
     );
     let format_bar = crate::edit_pdf_format_bar::FormatBarFit::Narrow.rems();
-    let view_bar = view_bar_rems(ViewBarFit::VeryCompact);
-    let widest = if toolbar > format_bar {
+    if toolbar > format_bar {
         toolbar
     } else {
         format_bar
-    };
-    if widest > view_bar { widest } else { view_bar }
+    }
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -367,10 +358,6 @@ pub enum ScaleRequest {
     /// The caret: the Page Scale panel.
     Menu,
 }
-
-/// The second line of Undo's tooltip in the narrowest form, where Redo is
-/// hidden.
-const UNDO_REDO_HINT: &str = "Shift+click to redo";
 
 // The toolbar's Undo and Redo. They act on the document's history, even
 // when a text field has the focus (owner decision); Edit ▸ Undo and Redo
@@ -440,8 +427,6 @@ pub struct ViewerToolbarStrip {
     scale_handler: Option<ScaleHandler>,
     /// The toolbar's width as last laid out.
     width: Rc<Cell<Pixels>>,
-    /// The view bar's width as last laid out.
-    view_bar_width: Rc<Cell<Pixels>>,
     /// The window's rem as last laid out.
     rem: Rc<Cell<Pixels>>,
 }
@@ -470,7 +455,6 @@ impl ViewerToolbarStrip {
             scale_bounds: Rc::new(Cell::new(None)),
             scale_handler: None,
             width: Rc::new(Cell::new(Pixels::MAX)),
-            view_bar_width: Rc::new(Cell::new(Pixels::MAX)),
             rem: Rc::new(Cell::new(gpui::px(16.))),
         }
     }
@@ -555,7 +539,6 @@ impl ViewerToolbarStrip {
             scale_bounds: Rc::new(Cell::new(None)),
             scale_handler: None,
             width: Rc::new(Cell::new(Pixels::MAX)),
-            view_bar_width: Rc::new(Cell::new(Pixels::MAX)),
             rem: Rc::new(Cell::new(gpui::px(16.))),
         }
     }
@@ -968,51 +951,53 @@ impl ViewerToolbarStrip {
 
     /// Undo and Redo of the document: they send [`UndoDocument`] and
     /// [`RedoDocument`] from the toolbar, so a focused text field never
-    /// takes them. A toolbar button takes no focus when pressed. In the
-    /// Compact and Narrowest forms Redo goes, and Shift+click on Undo
-    /// redoes; only then does Undo's tooltip say so.
-    fn render_history(&self, fit: ViewerToolbarFit) -> ButtonGroup {
+    /// takes them. A toolbar button takes no focus when pressed. Redo shows
+    /// until the compact form. Where it is hidden, Shift+click on Undo
+    /// redoes, and while Shift is held (`shift`) Undo shows as Redo.
+    fn render_history(&self, fit: ViewerToolbarFit, shift: bool) -> ButtonGroup {
         let history = self.history;
         let focus = self.focus_handle.clone();
         let redo_focus = self.focus_handle.clone();
-        let redo_in_undo = fit.redo_in_undo();
+        let redo_in_undo = !fit.redo_shown();
         let undo = Button::new(VIEWER_UNDO_ID)
             .debug_selector(|| VIEWER_UNDO_ID.into())
             .accessibility_id(VIEWER_UNDO_ID)
-            .icon(Icon::default().path(UNDO_ICON))
-            .map(|button| {
-                if redo_in_undo {
-                    button.tooltip_builder("Undo", |window, cx| {
-                        gpui_component::tooltip::Tooltip::new("Undo")
-                            .action(&Undo, Some(HISTORY_BINDING_CONTEXT))
-                            .description(UNDO_REDO_HINT)
-                            .build(window, cx)
-                    })
-                } else {
-                    button.tooltip_with_action("Undo", &Undo, Some(HISTORY_BINDING_CONTEXT))
-                }
-            })
-            .disabled(!history.can_undo && !(redo_in_undo && history.can_redo))
             .on_click(move |event: &ClickEvent, window, cx| {
                 if redo_in_undo && event.modifiers().shift {
                     focus.dispatch_action(&RedoDocument, window, cx);
-                } else if history.can_undo {
+                } else {
                     focus.dispatch_action(&UndoDocument, window, cx);
                 }
             });
-        let undo = if redo_in_undo {
-            accessible_described_icon_button(undo, "Undo", UNDO_REDO_HINT)
+        let undo = if redo_in_undo && shift {
+            accessible_icon_button(
+                undo.icon(Icon::default().path(REDO_ICON))
+                    .tooltip_with_action("Redo", &Redo, Some(HISTORY_BINDING_CONTEXT))
+                    .disabled(!history.can_redo),
+                "Redo",
+            )
+        } else if redo_in_undo {
+            accessible_described_icon_button(
+                undo.icon(Icon::default().path(UNDO_ICON))
+                    .tooltip_builder("Undo", |window, cx| {
+                        Tooltip::new("Undo")
+                            .action(&Undo, Some(HISTORY_BINDING_CONTEXT))
+                            .description(UNDO_SHIFT_CLICK_HINT)
+                            .build(window, cx)
+                    })
+                    .disabled(!history.can_undo),
+                "Undo",
+                UNDO_SHIFT_CLICK_HINT,
+            )
         } else {
-            accessible_icon_button(undo, "Undo")
+            accessible_icon_button(
+                undo.icon(Icon::default().path(UNDO_ICON))
+                    .tooltip_with_action("Undo", &Undo, Some(HISTORY_BINDING_CONTEXT))
+                    .disabled(!history.can_undo),
+                "Undo",
+            )
         };
-        let group = ButtonGroup::new("viewer-history-buttons").outline();
-        // `children` keeps each button's own disabled state; `child` sets
-        // the group's on it, and so enables Undo with no history.
-        if redo_in_undo {
-            return group.children([undo]);
-        }
-        group.children([
-            undo,
+        let redo = fit.redo_shown().then(|| {
             accessible_icon_button(
                 Button::new(VIEWER_REDO_ID)
                     .debug_selector(|| VIEWER_REDO_ID.into())
@@ -1024,8 +1009,13 @@ impl ViewerToolbarStrip {
                         redo_focus.dispatch_action(&RedoDocument, window, cx);
                     }),
                 "Redo",
-            ),
-        ])
+            )
+        });
+        // `children` keeps each button's own disabled state; `child` sets
+        // the group's on it, and so enables Undo with no history.
+        ButtonGroup::new("viewer-history-buttons")
+            .outline()
+            .children(std::iter::once(undo).chain(redo))
     }
 
     /// Shows the signatures button for a signed document, or hides it.
@@ -1168,13 +1158,13 @@ impl ViewerToolbarStrip {
             .collect()
     }
 
-    /// The view bar's page views: two joined groups. In the full form each
-    /// group has its two views and the mouse-wheel button they share. In the
-    /// compact form each group has one view button, which shows the group's
-    /// view with as many pages across as the view in use, and the
-    /// mouse-wheel button. In the very compact form each group is that view
-    /// button and a chevron with the group's views and mouse-wheel setting.
-    fn render_page_view_groups(&self, fit: ViewBarFit, cx: &App) -> Vec<gpui::AnyElement> {
+    /// The toolbar's page views: two groups. In the full views each group
+    /// has its two views and the mouse-wheel button they share, joined. In
+    /// the compact views each group is a split button: the button shows the
+    /// group's view with as many pages across as the view in use, and the
+    /// chevron's menu holds the group's two views and its mouse-wheel
+    /// setting.
+    fn render_page_view_groups(&self, compact: bool, cx: &App) -> Vec<gpui::AnyElement> {
         use crate::page_view_control as views;
         let pairs = self.page_view_mode.pairs();
         self.page_view_groups()
@@ -1200,7 +1190,7 @@ impl ViewerToolbarStrip {
                     .id(group_id)
                     .debug_selector(move || group_id.into())
                     .flex_shrink_0();
-                if fit == ViewBarFit::VeryCompact {
+                if compact {
                     let shown = group
                         .iter()
                         .find(|(mode, _)| mode.pairs() == pairs)
@@ -1213,34 +1203,16 @@ impl ViewerToolbarStrip {
                             h_flex()
                                 .id(menu_id)
                                 .debug_selector(move || menu_id.into())
-                                .child(views::very_compact_view_group(
+                                .child(views::view_split_button(
                                     menu_id, view_id, shown, controls, cx,
                                 )),
                         )
                         .into_any_element();
                 }
-                let mut buttons: Vec<Button> = if fit == ViewBarFit::Compact {
-                    let (shown, other): (Vec<_>, Vec<_>) = group
-                        .iter()
-                        .cloned()
-                        .partition(|(mode, _)| mode.pairs() == pairs);
-                    // A group without the two-page views shows its one view.
-                    let (shown, other) = match shown.into_iter().next() {
-                        Some((_, shown)) => (shown, other.into_iter().next()),
-                        None => (other[0].1.clone(), None),
-                    };
-                    vec![views::compact_view_button(
-                        view_id,
-                        shown,
-                        other.map(|(_, control)| control),
-                        cx,
-                    )]
-                } else {
-                    group
-                        .iter()
-                        .map(|(_, control)| views::view_button(control, cx))
-                        .collect()
-                };
+                let mut buttons: Vec<Button> = group
+                    .iter()
+                    .map(|(_, control)| views::view_button(control, cx))
+                    .collect();
                 let controls: Vec<_> = group.into_iter().map(|(_, control)| control).collect();
                 buttons.push(views::wheel_button(wheel_id, controls, cx));
                 wrapper
@@ -1388,9 +1360,10 @@ pub fn viewer_toolbar_form_width(
 impl EventEmitter<ViewerToolbarStripEvent> for ViewerToolbarStrip {}
 
 impl ViewerToolbarStrip {
-    /// The fit controls: in the view bar's full form, Fit Width and Fit
-    /// Page joined; in its narrower forms (`compact`), one button that shows
-    /// the fit in use, and a click again switches to the other fit.
+    /// The fit controls: in the full views, Fit Width and Fit Page joined.
+    /// In the compact views (`compact`), a split button: its button shows
+    /// the fit in use and applies it, and its chevron's menu holds Fit
+    /// Width and Fit Page.
     fn render_fit(&self, compact: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         let selected = self.fit_preset;
         let fit_disabled = self.disabled;
@@ -1402,29 +1375,20 @@ impl ViewerToolbarStrip {
         };
         let fit_page_hint = fit_page_double_click_hint(self.page_view_mode);
         if compact {
-            let (label, icon, hint) = match (selected, fit_selected) {
-                (FitPreset::Width, true) => (
-                    "Fit Width",
-                    fit_width_icon(icon_color).into_any_element(),
-                    "Click again to fit the page",
-                ),
-                (FitPreset::Width, false) => (
+            let (label, icon, hint) = match selected {
+                FitPreset::Width => (
                     "Fit Width",
                     fit_width_icon(icon_color).into_any_element(),
                     FIT_WIDTH_DOUBLE_CLICK_HINT,
                 ),
-                (FitPreset::Page, true) => (
-                    "Fit Page",
-                    fit_page_icon(icon_color).into_any_element(),
-                    "Click again to fit the width",
-                ),
-                (FitPreset::Page, false) => (
+                FitPreset::Page => (
                     "Fit Page",
                     fit_page_icon(icon_color).into_any_element(),
                     fit_page_hint,
                 ),
             };
-            return accessible_described_icon_button(
+            let toolbar = cx.entity().downgrade();
+            let button = accessible_described_icon_button(
                 Button::new(FIT_TOGGLE_ID)
                     .debug_selector(|| FIT_TOGGLE_ID.into())
                     .accessibility_id(FIT_TOGGLE_ID)
@@ -1435,19 +1399,41 @@ impl ViewerToolbarStrip {
                     .toggled(fit_selected)
                     .disabled(fit_disabled)
                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                        let preset = match (this.fit_selected, this.fit_preset) {
-                            // A double-click: the first click chose the fit.
-                            _ if event.click_count() == 2 => this.fit_preset,
-                            (true, FitPreset::Width) => FitPreset::Page,
-                            (true, FitPreset::Page) => FitPreset::Width,
-                            (false, preset) => preset,
-                        };
-                        this.handle_fit_click(preset, event, cx);
+                        this.handle_fit_click(this.fit_preset, event, cx);
                     })),
                 label,
                 hint,
-            )
-            .into_any_element();
+            );
+            return h_flex()
+                .id(FIT_MENU_ID)
+                .debug_selector(|| FIT_MENU_ID.into())
+                .child(
+                    DropdownButton::new(FIT_MENU_ID)
+                        .outline()
+                        .button(button)
+                        .selected(fit_selected)
+                        .disabled(fit_disabled)
+                        .dropdown_menu(move |menu, _, _| {
+                            let mut menu = menu.check_side(gpui_component::Side::Right);
+                            for (name, preset) in [
+                                ("Fit Width", FitPreset::Width),
+                                ("Fit Page", FitPreset::Page),
+                            ] {
+                                let toolbar = toolbar.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new(name)
+                                        .checked(fit_selected && selected == preset)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = toolbar.update(cx, |this, cx| {
+                                                this.select_fit_preset(preset, cx);
+                                            });
+                                        }),
+                                );
+                            }
+                            menu
+                        }),
+                )
+                .into_any_element();
         }
         ButtonGroup::new(FIT_BUTTON_GROUP_ID)
             .outline()
@@ -1483,92 +1469,169 @@ impl ViewerToolbarStrip {
             .into_any_element()
     }
 
-    /// The view bar below the toolbar, the full width of the page column:
-    /// the fit, the two groups of page views and Split View, centred, in
-    /// the form its width has room for ([`ViewBarFit`]). The
-    /// [`ViewerViewBar`] entity shows it.
-    pub fn render_view_bar(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let fit = view_bar_fit(self.view_bar_width.get(), window.rem_size());
-        let fit_slot = h_flex()
+    /// The views column: the fit, the two groups of page views and Split
+    /// View, a control gap apart, in `fit`'s form. The narrowest form shows
+    /// the View menu in their place.
+    fn render_views(&mut self, fit: ViewerToolbarFit, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let views = fit.views();
+        let column = h_flex()
+            .id(VIEWER_PAGE_LAYOUT_ID)
+            .debug_selector(|| VIEWER_PAGE_LAYOUT_ID.into())
+            .map(|row| {
+                if fit.narrowest() {
+                    row.gap_1()
+                } else {
+                    row.gap_2()
+                }
+            })
             .flex_shrink_0()
-            .child(self.render_fit(fit != ViewBarFit::Full, cx));
-        let page_views = self.render_page_view_groups(fit, cx);
+            .items_center();
+        if views == ViewsFit::Menu {
+            return column.child(self.render_view_menu(cx)).into_any_element();
+        }
+        let compact = views == ViewsFit::Compact;
+        let fit_slot = h_flex().flex_shrink_0().child(self.render_fit(compact, cx));
+        let page_views = self.render_page_view_groups(compact, cx);
         let split_slot = self.split_view.map(|on| {
             h_flex()
                 .flex_shrink_0()
                 .child(self.render_split_view(on, self.disabled, cx))
         });
-        let width = self.view_bar_width.clone();
-        let toolbar = cx.entity().downgrade();
-        h_flex()
-            .on_prepaint(move |bounds, window, cx| {
-                // The form follows the width laid out.
-                let rem = window.rem_size();
-                let previous = view_bar_fit(width.replace(bounds.size.width), rem);
-                if previous != view_bar_fit(bounds.size.width, rem) {
-                    let toolbar = toolbar.clone();
-                    window.defer(cx, move |_, cx| {
-                        toolbar.update(cx, |_, cx| cx.notify()).ok();
-                    });
-                }
-            })
-            .id(VIEWER_VIEW_BAR_ID)
-            .debug_selector(|| VIEWER_VIEW_BAR_ID.into())
-            .tab_group()
-            .w_full()
-            // A bar: 8 + 32 + 8, its line drawn inside, at the bottom.
-            .h(crate::layout_metrics::scaled(crate::layout_metrics::BAR))
-            .flex_shrink_0()
-            .min_w_0()
-            .overflow_hidden()
-            .justify_center()
-            .bg(cx.theme().background)
-            .relative()
-            .child(crate::layout_metrics::inside_line(
-                crate::layout_metrics::Edge::Bottom,
-                cx.theme().border,
-            ))
-            .child(
-                h_flex()
-                    .id(VIEWER_PAGE_LAYOUT_ID)
-                    .debug_selector(|| VIEWER_PAGE_LAYOUT_ID.into())
-                    // Room for the focus rings above and below.
-                    .h_10()
-                    .px_2()
-                    // Groups of controls are 16 points apart.
-                    .gap_4()
-                    .flex_shrink_0()
-                    .items_center()
-                    .child(fit_slot)
-                    .children(page_views)
-                    .children(split_slot),
-            )
+        column
+            .child(fit_slot)
+            .children(page_views)
+            .children(split_slot)
             .into_any_element()
     }
-}
 
-/// The view bar below the toolbar. Its controls and their state belong to
-/// the viewer toolbar ([`ViewerToolbarStrip::render_view_bar`]); this
-/// entity shows them in their own place in the page column.
-pub struct ViewerViewBar {
-    toolbar: Entity<ViewerToolbarStrip>,
-}
-
-impl ViewerViewBar {
-    pub fn new(toolbar: Entity<ViewerToolbarStrip>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&toolbar, |_, _, cx| cx.notify()).detach();
-        Self { toolbar }
-    }
-}
-
-impl Render for ViewerViewBar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.toolbar
-            .update(cx, |toolbar, cx| toolbar.render_view_bar(window, cx))
+    /// The narrowest form's View menu: a button that shows the view in use,
+    /// with a caret. Its menu holds Fit Width and Fit Page, the four views,
+    /// the mouse-wheel setting of each group of views, and Split View.
+    fn render_view_menu(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let disabled = self.disabled;
+        let icon_color = if disabled {
+            cx.theme().muted_foreground.opacity(0.5)
+        } else {
+            cx.theme().button_foreground
+        };
+        let fit_selected = self.fit_selected;
+        let fit_preset = self.fit_preset;
+        let split_view = self.split_view;
+        // Each group: its views (mode, in use, control), and its wheel.
+        let groups: Vec<(
+            Vec<(PageViewMode, bool, Entity<PageViewControl>)>,
+            WheelBehavior,
+        )> = self
+            .page_view_groups()
+            .into_iter()
+            .map(|group| {
+                let wheel = group[0].1.read(cx).wheel_behavior();
+                let views = group
+                    .into_iter()
+                    .map(|(mode, control)| {
+                        let selected = control.read(cx).is_selected() && !disabled;
+                        (mode, selected, control)
+                    })
+                    .collect();
+                (views, wheel)
+            })
+            .collect();
+        let toolbar = cx.entity().downgrade();
+        let label = "View";
+        h_flex()
+            .flex_shrink_0()
+            .child(
+                accessible_icon_button(
+                    Button::new(VIEWER_VIEW_MENU_ID)
+                        .debug_selector(|| VIEWER_VIEW_MENU_ID.into())
+                        .accessibility_id(VIEWER_VIEW_MENU_ID)
+                        .outline()
+                        // A child, not `icon`: an icon alone makes a square
+                        // button with no room for the caret.
+                        .child(crate::viewer_icons::page_view_icon(
+                            self.page_view_mode,
+                            icon_color,
+                        ))
+                        .dropdown_caret(true)
+                        .tooltip(label)
+                        .disabled(disabled),
+                    label,
+                )
+                .dropdown_menu(move |menu, _, _| {
+                    let mut menu = menu.check_side(gpui_component::Side::Right);
+                    for (name, preset) in [
+                        ("Fit Width", FitPreset::Width),
+                        ("Fit Page", FitPreset::Page),
+                    ] {
+                        let toolbar = toolbar.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(name)
+                                .checked(fit_selected && fit_preset == preset)
+                                .on_click(move |_, _, cx| {
+                                    let _ = toolbar.update(cx, |this, cx| {
+                                        this.select_fit_preset(preset, cx);
+                                    });
+                                }),
+                        );
+                    }
+                    for (views, _) in &groups {
+                        menu = menu.separator();
+                        for (mode, checked, control) in views {
+                            let control = control.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(mode.label()).checked(*checked).on_click(
+                                    move |_, _, cx| {
+                                        control.update(cx, |control, cx| control.activate(cx));
+                                    },
+                                ),
+                            );
+                        }
+                    }
+                    for (views, wheel) in &groups {
+                        let heading = if views[0].0.scrolls() {
+                            "Mouse Wheel: Continuous Views"
+                        } else {
+                            "Mouse Wheel: Single Page Views"
+                        };
+                        menu = menu.separator().label(heading);
+                        for (name, icon, value) in [
+                            ("Zoom", IconName::Search, WheelBehavior::Zoom),
+                            ("Scroll", IconName::ChevronsUpDown, WheelBehavior::Scroll),
+                        ] {
+                            let controls: Vec<_> = views
+                                .iter()
+                                .map(|(_, _, control)| control.clone())
+                                .collect();
+                            menu = menu.item(
+                                PopupMenuItem::new(name)
+                                    .icon(icon)
+                                    .checked(*wheel == value)
+                                    .on_click(move |_, _, cx| {
+                                        for control in &controls {
+                                            control.update(cx, |control, cx| {
+                                                control.set_wheel_behavior(value, cx);
+                                            });
+                                        }
+                                    }),
+                            );
+                        }
+                    }
+                    if let Some(on) = split_view {
+                        let toolbar = toolbar.clone();
+                        menu = menu.separator().item(
+                            PopupMenuItem::new("Split View").checked(on).on_click(
+                                move |_, _, cx| {
+                                    let _ = toolbar.update(cx, |_, cx| {
+                                        cx.emit(ViewerToolbarStripEvent::SplitViewToggled);
+                                    });
+                                },
+                            ),
+                        );
+                    }
+                    menu
+                }),
+            )
+            .into_any_element()
     }
 }
 
@@ -1611,7 +1674,7 @@ impl Render for ViewerToolbarStrip {
             .edit_pdf
             .and(self.scale.clone())
             .map(|scale| self.render_scale_control(scale, fit, disabled, cx));
-        let history = self.render_history(fit);
+        let history = self.render_history(fit, window.modifiers().shift);
         // The shield alone, coloured by the verdict; its tooltip says what
         // it means, and a click lists the signatures.
         let signatures = self.signatures.map(|status| {
@@ -1705,6 +1768,7 @@ impl Render for ViewerToolbarStrip {
                 .flex_shrink_0()
                 .items_center())
         };
+        let views = self.render_views(fit, cx);
         let right_column = (edit_pdf.is_some() || signatures.is_some()).then(|| {
             column(VIEWER_TOOLBAR_RIGHT_ID)
                 .children(edit_pdf)
@@ -1768,7 +1832,7 @@ impl Render for ViewerToolbarStrip {
                             .h_10()
                             .flex_shrink_0()
                             .items_center())
-                        // Alike in every form: three columns, from the left
+                        // Alike in every form: four columns, from the left
                         // edge to the right edge, with the free space shared
                         // between them, and at least the gap between
                         // controls. The edge inset is that gap too.
@@ -1780,6 +1844,7 @@ impl Render for ViewerToolbarStrip {
                                 .children(pages_slot)
                                 .children(zoom_slot),
                         )
+                        .child(views)
                         .children(right_column),
                     ),
             )

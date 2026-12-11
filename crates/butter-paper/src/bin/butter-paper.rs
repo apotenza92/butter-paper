@@ -6035,6 +6035,24 @@ mod review_driver {
                         }
                         pause(cx, 800).await;
                     }
+                    "modifiers" => {
+                        // modifiers W shift|none: the held modifier keys of
+                        // window W change, with no key pressed.
+                        let window = number(1) as usize;
+                        let modifiers = Modifiers {
+                            shift: words.get(2) == Some(&"shift"),
+                            ..Modifiers::default()
+                        };
+                        dispatch(
+                            cx,
+                            window,
+                            PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                                modifiers,
+                                capslock: gpui::Capslock::default(),
+                            }),
+                        );
+                        pause(cx, 300).await;
+                    }
                     "hold-key" => {
                         // hold-key W KEYSTROKE COUNT MS: holds a key in window W,
                         // repeating COUNT times MS apart, then lets it go.
