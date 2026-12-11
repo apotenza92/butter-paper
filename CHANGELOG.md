@@ -4,6 +4,40 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.7.1]
+
+### Toolbar and view bar
+
+- A view bar below the toolbar holds Fit, the Continuous and Single Page
+  view groups with their mouse-wheel buttons, and Split View. A gap
+  separates each group. The toolbar keeps Undo, Redo, the page navigator,
+  zoom, Edit PDF, the Scale and signatures.
+- The "Edit:" and "Scale:" texts are gone.
+- The toolbar has three columns and five forms. It changes form only when
+  the window becomes too narrow for the current form.
+- The view bar has three forms. Below 720 points, Fit Width and Fit Page
+  become one button, and each view group becomes one button. A second click
+  changes to the other fit or view. Below 512 points, each view group is a
+  split button, and its menu holds the two views and the mouse-wheel
+  setting.
+- Each pair of page views shares one mouse-wheel setting. The mouse-wheel
+  button shows the setting by its icon: a mouse and a magnifier for Zoom,
+  and a mouse and up and down arrows for Scroll.
+- The page number field is 32 points high.
+- Fit Width, Fit Page and auto fit allow for the view bar.
+
+### Icons
+
+- The Continuous and Two Pages Continuous icons show the top half of the
+  next page.
+- The mouse icon shows a wheel and a line below it, with clear edges at
+  the normal size.
+
+### Status bar
+
+- The status bar is thinner (28 points). Its text has 16 points of space
+  at each end, clear of rounded window corners.
+
 ## [0.7.0]
 
 ### Toolbar
