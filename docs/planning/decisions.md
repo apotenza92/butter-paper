@@ -162,8 +162,9 @@ changes it; history is in git.
   bar below the toolbar joins them in two groups (decided 2026-12-10 by the
   owner): Continuous and Two Pages Continuous, then Single Page and Two
   Pages, each group ending in its mouse-wheel button. The mouse-wheel
-  button shows the setting by its icon (a mouse and a magnifier for Zoom,
-  a mouse and up and down arrows for Scroll), and a click switches it.
+  button shows the setting by its icon (a mouse, with its wheel and a line
+  below it, and a magnifier for Zoom, the mouse and up and down arrows for
+  Scroll), and a click switches it.
   Two Pages Continuous is the
   Two Pages view above. Two Pages shows one spread (a pair, or a page alone
   in its row) at a time, as Single Page view shows one page: only that
@@ -182,7 +183,8 @@ changes it; history is in git.
   Scroll on opens as Two Pages Continuous, off as Two Pages, and an older
   version still reads the manifest.
 - Continuous icon (redesign requested 2026-12-01 by the owner): one page
-  with the top of the next page below it, on the grid, stroke and size of
+  with the top half of the next page below it (half since 2026-12-10, so
+  that the next page is clear), on the grid, stroke and size of
   the Two Pages Continuous icon, so the two continuous icons and the two
   paged icons (Single Page, Two Pages) read as pairs.
 - Double-click rules for the view and fit buttons (decided 2026-12-01 by

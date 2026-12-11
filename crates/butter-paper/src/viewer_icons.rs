@@ -52,17 +52,18 @@ const ZOOM_LENS: (f32, f32, f32) = (11., 11., 8.);
 const TWO_PAGES_RECTANGLES: [(f32, f32, f32, f32, f32); 2] =
     [(2., 4., 9., 16., 2.), (13., 4., 9., 16., 2.)];
 /// Two pages side by side that continue below: the two pages, shorter, and
-/// under them the tops of the next row's pair, cut off by the icon's
-/// bottom edge.
+/// under them the top half of the next row's pair, cut off by the icon's
+/// bottom edge. The icon uses one more unit at the top and the bottom than
+/// the paged icons, so that half of the next page shows.
 const TWO_PAGES_CONTINUOUS_RECTANGLES: [(f32, f32, f32, f32, f32); 2] =
-    [(2., 2., 9., 12., 2.), (13., 2., 9., 12., 2.)];
+    [(2., 1., 9., 12., 2.), (13., 1., 9., 12., 2.)];
 /// One page that continues below: Single Page's column, as tall as Two
 /// Pages Continuous's pages, with the next page's top under it.
-const CONTINUOUS_RECTANGLE: (f32, f32, f32, f32, f32) = (6., 2., 12., 12., 2.);
+const CONTINUOUS_RECTANGLE: (f32, f32, f32, f32, f32) = (6., 1., 12., 12., 2.);
 /// The top of the next row's pages: where it starts, and its lowest
-/// point, the icon's bottom edge.
-const TWO_PAGES_NEXT_ROW_TOP: f32 = 18.;
-const TWO_PAGES_NEXT_ROW_BOTTOM: f32 = 22.;
+/// point, the icon's bottom edge. Half of a page shows.
+const TWO_PAGES_NEXT_ROW_TOP: f32 = 17.;
+const TWO_PAGES_NEXT_ROW_BOTTOM: f32 = 23.;
 /// Lucide's columns-2: a rounded square split down its middle.
 const SPLIT_VIEW_RECTANGLE: (f32, f32, f32, f32, f32) = (3., 3., 18., 18., 2.);
 const SPLIT_VIEW_DIVIDER: Segment = ((12., 3.), (12., 21.));
@@ -341,9 +342,12 @@ mod tests {
                 (continuous.0, continuous.2, continuous.4),
                 (paged.0, paged.2, paged.4)
             );
-            assert!(continuous.1 >= 2. && continuous.1 + continuous.3 < TWO_PAGES_NEXT_ROW_TOP);
+            assert!(continuous.1 >= 1. && continuous.1 + continuous.3 < TWO_PAGES_NEXT_ROW_TOP);
+            // At least half of the next row's pages shows, so that the
+            // icon reads as pages that continue.
+            assert!(TWO_PAGES_NEXT_ROW_BOTTOM - TWO_PAGES_NEXT_ROW_TOP >= continuous.3 / 2.);
         }
-        const { assert!(TWO_PAGES_NEXT_ROW_BOTTOM <= 22.) };
+        const { assert!(TWO_PAGES_NEXT_ROW_BOTTOM <= 23.) };
     }
 
     #[test]
