@@ -7050,6 +7050,9 @@ fn page_thumbnails_open_at_the_least_window_width_and_yield_only_to_properties(
         .expect("Page Thumbnails must open at the least window width");
     let page = cx.debug_bounds(DOCUMENT_PAGE_ID).unwrap();
     assert!(page.left() >= strip.right(), "the page sits beside them");
+    let toolbar = cx.debug_bounds("viewer-toolbar").unwrap();
+    assert!(toolbar.bottom() <= strip.top());
+    assert!(toolbar.left() <= strip.left() && toolbar.right() >= page.right());
 
     // Properties leave too little page beside them: they yield, and return
     // when properties close.
@@ -7089,17 +7092,28 @@ fn side_panels_give_way_before_the_viewer_toolbar_gets_narrower_than_its_narrowe
     );
     let page = px(16. * PAGE_BESIDE_SIDEBARS_MIN_REMS);
     let least = DOCUMENT_WINDOW_MIN_SIZE.width;
-    // Alone at the least window, either panel opens at its greatest
-    // preferred width, narrowed to what the page column leaves.
-    let alone = side_panel_room(least, rem, rail, Some(px(384.)), None);
-    assert_eq!(
-        alone.thumbnails,
-        Some((least - px(48.) - rail - page).min(px(384.)))
-    );
-    assert!(alone.thumbnails.unwrap() >= px(256.), "{alone:?}");
-    let alone = side_panel_room(least, rem, rail, None, Some(px(420.)));
-    assert_eq!(alone.properties, Some(least - px(48.) - rail - page));
-    assert!(alone.properties.unwrap() >= px(240.), "{alone:?}");
+    // The toolbar spans either panel until it fits beside Page Thumbnails.
+    let threshold = px(48.) + rail + page + px(256.);
+    for width in [least, threshold - px(1.), threshold] {
+        for properties in [false, true] {
+            let panel = side_panel_room(
+                width,
+                rem,
+                rail,
+                (!properties).then_some(px(384.)),
+                properties.then_some(px(420.)),
+            );
+            assert_eq!(panel.toolbar_above_panels, width < threshold);
+            assert_eq!(
+                if properties {
+                    panel.properties
+                } else {
+                    panel.thumbnails
+                },
+                Some(px(256.))
+            );
+        }
+    }
     // With room, each may grow to its own greatest width.
     let wide = side_panel_room(px(1800.), rem, rail, Some(px(300.)), Some(px(300.)));
     assert_eq!(wide.thumbnails, Some(px(384.)));

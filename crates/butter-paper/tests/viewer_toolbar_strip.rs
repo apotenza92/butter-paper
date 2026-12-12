@@ -1906,7 +1906,7 @@ fn the_page_field_opens_in_place_in_every_toolbar_form_and_at_the_least_window(
                     )
                 })
                 .collect();
-            // The toolbar of the least window: 918 points less its rails.
+            // The toolbar of the least window: 640 points less its rails.
             widths.push(("least window".to_owned(), 16. * VIEWER_TOOLBAR_MIN_REMS));
             for (form, width) in widths {
                 let mut app = cx.clone();

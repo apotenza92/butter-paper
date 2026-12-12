@@ -809,8 +809,17 @@ impl Render for TemplateSplitControl {
                 });
             })
             .trigger(picker)
-            .content(move |_, _, cx| {
+            .content(move |_, window, cx| {
                 let close_popover = cx.entity();
+                // Reserve the popover padding and the margin on both sides.
+                // Keep the list wide enough for the orientation buttons.
+                let padding = gpui_component::window_paddings(window);
+                let rem = window.rem_size();
+                let scaled = |value| crate::layout_metrics::scaled_px(value, rem);
+                let width = scaled(TEMPLATE_PICKER_WIDTH).min(
+                    window.viewport_size().width - padding.left - padding.right - scaled(40.),
+                );
+                let preview_width = width - scaled(TEMPLATE_PICKER_COLUMN_WIDTH + 12.);
                 let selected = templates
                     .iter()
                     .find(|template| template.id == selected_template_id)
@@ -902,7 +911,7 @@ impl Render for TemplateSplitControl {
                     .debug_selector(|| TEMPLATE_PICKER_POPOVER_ID.into())
                     .track_focus(&picker_content_focus)
                     .tab_group()
-                    .w(crate::layout_metrics::scaled(TEMPLATE_PICKER_WIDTH))
+                    .w(width)
                     .gap_3()
                     .child(crate::property_controls::popover_header(
                         TEMPLATE_PICKER_LABEL,
@@ -987,13 +996,13 @@ impl Render for TemplateSplitControl {
                                             .children(template_rows),
                                     ),
                             )
-                            // The list and preview split the picker evenly.
+                            // The preview takes the remaining width.
                             .child(template_preview_card(
                                 &selected_preview,
                                 selected.name.clone(),
                                 TEMPLATE_PICKER_PREVIEW_ID,
                                 true,
-                                TEMPLATE_PICKER_COLUMN_WIDTH,
+                                f32::from(preview_width),
                                 cx,
                             )),
                     )

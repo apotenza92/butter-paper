@@ -4,6 +4,12 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.7.3]
+
+- Document windows can now shrink to 640 points wide. In narrow windows,
+  the toolbar and the Edit PDF format bar span the page and the side panel.
+- The template picker reduces the preview width to keep the controls in view.
+
 ## [0.7.2]
 
 ### Toolbar

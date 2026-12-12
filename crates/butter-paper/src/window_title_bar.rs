@@ -64,12 +64,7 @@ pub fn format_window_title_for_application(
     title
 }
 
-/// The least content size of a document window: the view toolbar shows all
-/// its controls in its compact form between the left rail and the
-/// two-column tool rail, and a side panel still opens beside it (the toolbar
-/// steps into its tighter forms, and the panel narrows); the tool rail folds
-/// into its overflow menu, but the page, dialogs (the signing dialog is 460
-/// points wide) and panels such as Snap settings still fit.
+/// At the minimum width the toolbar spans the page and one side panel.
 pub const DOCUMENT_WINDOW_MIN_SIZE: gpui::Size<gpui::Pixels> = gpui::Size {
     width: gpui::px(
         LEFT_RAIL_WIDTH
@@ -202,7 +197,7 @@ mod tests {
         let small = gpui::size(gpui::px(300.), gpui::px(900.));
         assert_eq!(
             at_least(small, DOCUMENT_WINDOW_MIN_SIZE),
-            gpui::size(gpui::px(918.), gpui::px(900.))
+            gpui::size(gpui::px(640.), gpui::px(900.))
         );
         let large = gpui::size(gpui::px(1200.), gpui::px(800.));
         assert_eq!(at_least(large, DOCUMENT_WINDOW_MIN_SIZE), large);

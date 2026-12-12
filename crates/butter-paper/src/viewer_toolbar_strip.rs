@@ -307,11 +307,9 @@ pub const fn views_rems(fit: ViewerToolbarFit) -> f32 {
     }
 }
 
-/// The toolbar width the least document window gives with no side panel
-/// open, in rems. The document window's least size (918 points wide with
-/// both rails) is set from it, and stays as it was before Undo, Redo and
-/// the icon toggles came.
-pub const VIEWER_TOOLBAR_MIN_REMS: f32 = 48.875;
+/// Width between the two rails at the minimum window size, in rems.
+/// Allow 16 rems for Page Thumbnails and 15.5 for the page below the toolbar.
+pub const VIEWER_TOOLBAR_MIN_REMS: f32 = 31.5;
 
 /// The narrowest toolbar any document needs, in rems: the wider of the
 /// narrowest form for a signed document of a four-digit page count and the

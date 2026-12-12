@@ -378,12 +378,12 @@ changes it; history is in git.
     View.
   - Narrowest: the zoom menu shows a magnifier for the zoom (its tooltip
     and menu give the zoom), the page field the page in view alone (its
-    tooltip gives the page count), and the gaps are halved. Side panels keep the page column at least as wide as this
-    form for a signed document of a four-digit page count, the widest
-    case.
-  Undo shows in every form. With the side panels closed, a
-  960-point window shows the compact views, and the least document window
-  (918 points) shows the medium form.
+    tooltip gives the page count), and the gaps are halved.
+  Undo shows in every form. With the side panels closed, a 960-point
+  window shows the compact views. The minimum document width is 640 points.
+  If the narrowest toolbar and Page Thumbnails cannot fit side by side,
+  the toolbar and the Edit PDF format bar span the page and the open panel.
+  The page keeps at least 12.5 rems below the bars, even with window shadows.
   Cover Page Alone is in the menu bar's View menu only.
 - No toolbar labels: removed in 0.7.0 as visually noisy; tooltips name each
   item. (0.6.9 had a label under each control and View ▸ Show Toolbar

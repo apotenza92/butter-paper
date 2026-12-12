@@ -28436,10 +28436,7 @@ fn recovered_document_edits(timeline: &[u8]) -> crate::pdf_worker::DocumentEdits
 /// The tool rail's columns. Its width is fixed: it has no resize handle.
 const RIGHT_RAIL_COLUMNS: usize = 2;
 
-/// The least width of the page column between the side panels, in rems:
-/// the narrowest viewer toolbar's (a signed document of a four-digit page
-/// count), and never less than 15 rems. Side panels give way before the
-/// toolbar would get narrower, so every toolbar control always shows.
+/// Minimum page width when the toolbar sits in the page column.
 pub const PAGE_BESIDE_SIDEBARS_MIN_REMS: f32 = {
     let toolbar = crate::viewer_toolbar_strip::VIEWER_TOOLBAR_NARROWEST_REMS;
     if toolbar > 15. { toolbar } else { 15. }
@@ -28449,12 +28446,11 @@ pub const THUMBNAILS_WIDTH_REMS: std::ops::Range<f32> = 16.0..24.0;
 /// The properties panel's least and greatest widths, in rems.
 pub const PROPERTIES_WIDTH_REMS: std::ops::Range<f32> = 15.0..26.25;
 
-/// How wide the side panels may be in a window `window_width` wide, beside
-/// the left rail and the tool rail `rail` wide, so the page column keeps
-/// [`PAGE_BESIDE_SIDEBARS_MIN_REMS`]. A panel shows at its preferred width
-/// up to its greatest width here.
+/// Maximum panel widths and toolbar position for the current window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SidePanelRoom {
+    /// Place the toolbar above the panels to keep all controls in reach.
+    pub toolbar_above_panels: bool,
     /// The open properties panel's greatest width, or `None` when it
     /// yields: only when even its least width would squeeze the viewer
     /// toolbar, which the least window at the default interface size never
@@ -28482,7 +28478,17 @@ pub fn side_panel_room(
     properties: Option<Pixels>,
 ) -> SidePanelRoom {
     let left_rail = crate::layout_metrics::scaled_px(crate::window_title_bar::LEFT_RAIL_WIDTH, rem);
-    let room = window_width - left_rail - rail - rem * PAGE_BESIDE_SIDEBARS_MIN_REMS;
+    let available = window_width - left_rail - rail;
+    // Keep one panel at its minimum as the window narrows. Move both
+    // bars above it so the page can use the rest of the width.
+    let panel_min = rem * THUMBNAILS_WIDTH_REMS.start;
+    let beside = available - rem * PAGE_BESIDE_SIDEBARS_MIN_REMS;
+    let toolbar_above_panels = beside < panel_min;
+    let room = if toolbar_above_panels {
+        panel_min.min(available - rem * 12.5)
+    } else {
+        beside
+    };
     let properties_max = properties
         .filter(|_| room >= rem * PROPERTIES_WIDTH_REMS.start)
         .map(|_| room.min(rem * PROPERTIES_WIDTH_REMS.end));
@@ -28498,6 +28504,7 @@ pub fn side_panel_room(
         }
     });
     SidePanelRoom {
+        toolbar_above_panels,
         properties: properties_max,
         thumbnails,
     }
@@ -31493,13 +31500,10 @@ impl Render for DocumentWorkspace {
         let save_failure_title = format!("Couldn’t save “{title}”");
         let text_box_commit_error = self.text_box_commit_error.clone();
         let properties_visible = self.right_rail_actions_open || inspector_visible;
-        // Page Thumbnails open at any window width: a narrow viewer toolbar
-        // scrolls sideways. They yield only to an open properties panel that
-        // leaves too little page between the two. The user's open state and
-        // widths stay as they were.
         let rem = window.rem_size();
+        let padding = gpui_component::window_paddings(window);
         let side_panel_room = side_panel_room(
-            window.viewport_size().width,
+            window.viewport_size().width - padding.left - padding.right,
             rem,
             right_rail_width(RIGHT_RAIL_COLUMNS, rem),
             Some(self.left_sidebar_sizing.preferred_width(rem)),
@@ -31799,19 +31803,23 @@ impl Render for DocumentWorkspace {
         let format_bar = self
             .content_edit_mode(document_id)
             .then(|| self.sync_edit_pdf_format_bar(window, cx));
+        let mut toolbar = Some(
+            gpui::div()
+                .w_full()
+                .flex_none()
+                .when(dim_inactive_window_chrome(window), |toolbar| {
+                    toolbar.opacity(0.5)
+                })
+                .child(self.viewer_toolbar.clone())
+                .children(format_bar),
+        );
         let viewer_column = v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(
-                gpui::div()
-                    .w_full()
-                    .when(dim_inactive_window_chrome(window), |toolbar| {
-                        toolbar.opacity(0.5)
-                    })
-                    .child(self.viewer_toolbar.clone())
-                    .children(format_bar),
-            )
+            .when(!side_panel_room.toolbar_above_panels, |column| {
+                column.children(toolbar.take())
+            })
             .map(|column| {
                 self.render_document_alerts(
                     column,
@@ -31926,11 +31934,18 @@ impl Render for DocumentWorkspace {
                                 h_flex()
                                     .size_full()
                                     .child(
-                                        gpui::div()
+                                        v_flex()
                                             .flex_1()
                                             .min_w_0()
                                             .h_full()
-                                            .child(properties_panels),
+                                            .children(toolbar)
+                                            .child(
+                                                gpui::div()
+                                                    .flex_1()
+                                                    .min_h_0()
+                                                    .w_full()
+                                                    .child(properties_panels),
+                                            ),
                                     )
                                     .child(
                                         gpui::div()

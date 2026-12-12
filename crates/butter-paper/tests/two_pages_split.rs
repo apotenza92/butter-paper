@@ -940,7 +940,10 @@ fn tab_reaches_the_split_view_divider(cx: &mut TestAppContext) {
 #[gpui::test]
 fn split_view_keeps_the_current_page_in_both_panes(cx: &mut TestAppContext) {
     let mut h = setup(cx, &UNIFORM_PAGES);
-    h.cx.simulate_resize(size(px(918.), px(760.)));
+    h.cx.simulate_resize(size(
+        butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE.width,
+        px(760.),
+    ));
     h.settle();
     let rail =
         h.cx.debug_bounds("document-left-rail-pages")
