@@ -8,8 +8,8 @@ use gpui::{
     accesskit::Live, canvas, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
-    StyledExt as _,
+    ActiveTheme as _, Disableable as _, ElementExt as _, Icon, IconName, Selectable as _,
+    Sizable as _, StyledExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     dialog::Cancel,
     h_flex,
@@ -379,6 +379,7 @@ pub struct TemplateSplitControl {
     orientation: PaperOrientation,
     creating: bool,
     save_document_enabled: bool,
+    picker_bottom: Rc<Cell<Pixels>>,
     picker_focus: FocusHandle,
     /// Holds the template rows, so arrow keys stay among them.
     picker_list_focus: FocusHandle,
@@ -404,6 +405,7 @@ impl TemplateSplitControl {
             _paper_size_subscription: None,
             creating: false,
             save_document_enabled: false,
+            picker_bottom: Rc::default(),
             picker_focus: cx.focus_handle(),
             picker_list_focus: cx.focus_handle(),
         }
@@ -770,6 +772,7 @@ impl Render for TemplateSplitControl {
             TEMPLATE_PICKER_LABEL,
         );
 
+        let picker_bottom = self.picker_bottom.clone();
         let picker_control = cx.entity().downgrade();
         let picker_content_control = cx.entity().downgrade();
         let picker_open_focus = self.picker_focus.clone();
@@ -819,6 +822,7 @@ impl Render for TemplateSplitControl {
                 let width = scaled(TEMPLATE_PICKER_WIDTH).min(
                     window.viewport_size().width - padding.left - padding.right - scaled(40.),
                 );
+                let height = crate::popup_placement::below_button(window, picker_bottom.get()) - scaled(24.);
                 let preview_width = width - scaled(TEMPLATE_PICKER_COLUMN_WIDTH + 12.);
                 let selected = templates
                     .iter()
@@ -826,7 +830,9 @@ impl Render for TemplateSplitControl {
                     .unwrap_or(&templates[0])
                     .clone();
                 let selected_preview = selected.preview.oriented(orientation);
-                let template_rows = visible_templates.clone().into_iter().map(|template| {
+                let scroll = window.use_keyed_state("template-row-scroll", cx, |_, _| ScrollHandle::new());
+                let scroll = scroll.read(cx).clone();
+                let template_rows = visible_templates.clone().into_iter().enumerate().map(|(index, template)| {
                     let stable_id = template_picker_item_id(&template.id);
                     let control = picker_content_control.clone();
                     let is_selected = selected_template_id == template.id;
@@ -839,7 +845,11 @@ impl Render for TemplateSplitControl {
                     let row_colors = ButtonCustomVariant::new(cx)
                         .hover(cx.theme().list_hover)
                         .active(cx.theme().list_active);
-                    accessible_icon_button(
+                    let focus = crate::popup_placement::item_focus(
+                        format!("focus-{stable_id}"), index, &scroll, window, cx,
+                    );
+                    let room = px(crate::layout_metrics::FOCUS_RING_ROOM);
+                    v_flex().track_focus(&focus).tab_stop(false).flex_none().m(-room).p(room).child(accessible_icon_button(
                         Button::new(stable_id.clone())
                             .debug_selector({
                                 let stable_id = stable_id.clone();
@@ -899,8 +909,8 @@ impl Render for TemplateSplitControl {
                                 });
                             }),
                         template.name.clone(),
-                    )
-                });
+                    ))
+                }).collect::<Vec<_>>();
 
                 let manage_control = picker_content_control.clone();
                 let save_document_control = picker_content_control.clone();
@@ -912,6 +922,7 @@ impl Render for TemplateSplitControl {
                     .track_focus(&picker_content_focus)
                     .tab_group()
                     .w(width)
+                    .max_h(height)
                     .gap_3()
                     .child(crate::property_controls::popover_header(
                         TEMPLATE_PICKER_LABEL,
@@ -923,12 +934,14 @@ impl Render for TemplateSplitControl {
                     ))
                     .child(
                         h_flex()
-                            .items_start()
+                            .min_h_0()
+                            .items_stretch()
                             .gap_3()
                             .child(
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
+                                    .min_h_0()
                                     .gap_2()
                                     .when_some(paper_size_select.clone(), |column, select| {
                                         column.child(template_control_row(
@@ -982,8 +995,9 @@ impl Render for TemplateSplitControl {
                                                 cx.stop_propagation();
                                             })
                                             .min_w_0()
-                                            // Six built-in rows fit; custom templates scroll.
-                                            .max_h(crate::layout_metrics::scaled(
+                                            .min_h_0()
+                                            // Show up to six rows. Scroll the rest.
+                                            .h(crate::layout_metrics::scaled(
                                                 356. + 2. * crate::layout_metrics::FOCUS_RING_ROOM,
                                             ))
                                             // The list scrolls, so it clips: room
@@ -992,19 +1006,26 @@ impl Render for TemplateSplitControl {
                                             .m(px(-crate::layout_metrics::FOCUS_RING_ROOM))
                                             .p(px(crate::layout_metrics::FOCUS_RING_ROOM))
                                             .overflow_y_scroll()
+                                            .track_scroll(&scroll)
                                             .gap_1()
                                             .children(template_rows),
                                     ),
                             )
                             // The preview takes the remaining width.
-                            .child(template_preview_card(
-                                &selected_preview,
-                                selected.name.clone(),
-                                TEMPLATE_PICKER_PREVIEW_ID,
-                                true,
-                                f32::from(preview_width),
-                                cx,
-                            )),
+                            .child(
+                                v_flex()
+                                    .id("template-preview-scroll")
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .child(template_preview_card(
+                                        &selected_preview,
+                                        selected.name.clone(),
+                                        TEMPLATE_PICKER_PREVIEW_ID,
+                                        true,
+                                        f32::from(preview_width),
+                                        cx,
+                                    )),
+                            ),
                     )
                     .child(
                         h_flex()
@@ -1059,6 +1080,10 @@ impl Render for TemplateSplitControl {
             .flex_shrink_0()
             .child(primary)
             .child(picker)
+            .on_prepaint({
+                let bottom = self.picker_bottom.clone();
+                move |bounds, _, _| bottom.set(bounds.bottom())
+            })
     }
 }
 

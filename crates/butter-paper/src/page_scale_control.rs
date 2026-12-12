@@ -1316,7 +1316,7 @@ pub fn page_scale_panel(
         || point(viewport.width - margin, px(96.)),
         |anchor| point(anchor.right(), anchor.bottom()),
     );
-    let max_height = (viewport.height - point_at.y - margin * 2.).max(px(160.));
+    let max_height = crate::popup_placement::below_button(window, point_at.y);
     if entity.update(cx, |control, _| {
         std::mem::take(&mut control.focus_when_drawn)
     }) {
@@ -1342,7 +1342,7 @@ pub fn page_scale_panel(
                     })
                     .w(width)
                     .max_h(max_height)
-                    .content(move |_, _, cx| {
+                    .content(move |_, window, cx| {
                         let escape = content_entity.downgrade();
                         let outside = content_entity.downgrade();
                         let focus = content_entity.read(cx).focus_handle.clone();
@@ -1371,7 +1371,7 @@ pub fn page_scale_panel(
                                 }
                                 let _ = outside.update(cx, |control, cx| control.close(cx));
                             })
-                            .children(panel_content(&content_entity, cx))
+                            .children(panel_content(&content_entity, window, cx))
                     }),
             )
             .into_any_element(),
@@ -1399,7 +1399,11 @@ impl gpui::RenderOnce for ScaleAnchorPoint {
     }
 }
 
-fn panel_content(entity: &Entity<PageScaleControl>, cx: &mut App) -> Option<AnyElement> {
+fn panel_content(
+    entity: &Entity<PageScaleControl>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let state = entity.read(cx);
     let request = state.request.clone()?;
     let description = {
@@ -1412,6 +1416,14 @@ fn panel_content(entity: &Entity<PageScaleControl>, cx: &mut App) -> Option<AnyE
         }
         parts.join(" · ")
     };
+    let show_units = state.choice != ScaleChoice::None;
+    let scroll = window.use_keyed_state("page-scale-scroll", cx, |_, _| gpui::ScrollHandle::new());
+    let scroll = scroll.read(cx).clone();
+    let mut section_focus =
+        |id, index| crate::popup_placement::item_focus(id, index, &scroll, window, cx);
+    let scale_focus = section_focus("scale-section", 0);
+    let display_focus = section_focus("display-section", 1);
+    let pages_focus = section_focus("pages-section", 1 + usize::from(show_units));
     let muted = cx.theme().muted_foreground;
     let close = entity.downgrade();
     let cancel = entity.downgrade();
@@ -1460,12 +1472,13 @@ fn panel_content(entity: &Entity<PageScaleControl>, cx: &mut App) -> Option<AnyE
                     .m(px(-crate::layout_metrics::FOCUS_RING_ROOM))
                     .p(px(crate::layout_metrics::FOCUS_RING_ROOM))
                     .overflow_y_scroll()
-                    .child(scale_section(entity, &request, cx))
-                    .when(entity.read(cx).choice != ScaleChoice::None, |body| {
-                        body.child(display_section(entity, cx))
+                    .track_scroll(&scroll)
+                    .child(scale_section(entity, &request, &scale_focus, cx))
+                    .when(show_units, |body| {
+                        body.child(display_section(entity, &display_focus, cx))
                     })
                     .when(request.page_count > 1, |body| {
-                        body.child(pages_section(entity, &request, cx))
+                        body.child(pages_section(entity, &request, &pages_focus, cx))
                     }),
             )
             .child(
@@ -1570,6 +1583,7 @@ fn error_text(
 fn scale_section(
     entity: &Entity<PageScaleControl>,
     request: &PageScaleRequest,
+    focus: &gpui::FocusHandle,
     cx: &App,
 ) -> impl IntoElement {
     let state = entity.read(cx);
@@ -1608,6 +1622,8 @@ fn scale_section(
     let unit = state.display_unit.as_str();
     Field::new().label("Scale").child(
         v_flex()
+            .track_focus(focus)
+            .tab_stop(false)
             .gap_2()
             .child(
                 h_flex()
@@ -1823,10 +1839,16 @@ fn scale_section(
     )
 }
 
-fn display_section(entity: &Entity<PageScaleControl>, cx: &App) -> impl IntoElement {
+fn display_section(
+    entity: &Entity<PageScaleControl>,
+    focus: &gpui::FocusHandle,
+    cx: &App,
+) -> impl IntoElement {
     let state = entity.read(cx);
     Field::new().label("Show measurements in").child(
         h_flex()
+            .track_focus(focus)
+            .tab_stop(false)
             .gap_2()
             .child(
                 div()
@@ -1848,6 +1870,7 @@ fn display_section(entity: &Entity<PageScaleControl>, cx: &App) -> impl IntoElem
 fn pages_section(
     entity: &Entity<PageScaleControl>,
     request: &PageScaleRequest,
+    focus: &gpui::FocusHandle,
     cx: &App,
 ) -> impl IntoElement {
     let state = entity.read(cx);
@@ -1864,6 +1887,8 @@ fn pages_section(
     };
     Field::new().label("Apply to").child(
         v_flex()
+            .track_focus(focus)
+            .tab_stop(false)
             .gap_2()
             .child(
                 h_flex()

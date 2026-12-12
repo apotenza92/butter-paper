@@ -1840,24 +1840,41 @@ fn select_default_template_stays_inside_the_narrowest_window(cx: &mut TestAppCon
     }
     cx.run_until_parked();
     let (_, cx) = cx.add_window_view(move |window, cx| Root::new(workspace, window, cx));
-    let width = butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE.width;
-    cx.simulate_resize(gpui::size(width, px(800.)));
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let picker = cx.debug_bounds("document-tab-template-picker").unwrap();
-    cx.simulate_click(picker.center(), gpui::Modifiers::default());
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    // The panel's content, and its 12px popover padding.
-    let panel = cx.debug_bounds("template-picker").unwrap().dilate(px(12.));
-    let close = cx.debug_bounds("template-picker-close").unwrap();
-    let preview = cx.debug_bounds("template-picker-preview").unwrap();
-    for (name, bounds) in [("panel", panel), ("close", close), ("preview", preview)] {
+    let minimum = butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE;
+    for size in [minimum, gpui::size(minimum.width, px(800.))] {
+        cx.simulate_resize(size);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let picker = cx.debug_bounds("document-tab-template-picker").unwrap();
+        cx.simulate_click(picker.center(), gpui::Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let panel = cx.debug_bounds("template-picker").unwrap().dilate(px(12.));
         assert!(
-            bounds.left() >= px(0.) && bounds.right() <= width,
-            "the {name} stays inside the {width:?} window: {bounds:?}"
+            panel.left() >= px(0.) && panel.right() <= size.width,
+            "{panel:?}"
         );
+        assert!(
+            panel.top() >= picker.bottom() && panel.bottom() <= size.height,
+            "{panel:?} {picker:?}"
+        );
+        for id in [
+            "template-picker-close",
+            "template-picker-preview",
+            "template-picker-manage",
+            "template-picker-save-document",
+        ] {
+            let bounds = cx.debug_bounds(id).unwrap();
+            assert!(
+                panel.contains(&bounds.origin) && panel.contains(&bounds.bottom_right()),
+                "{id}: {bounds:?} in {panel:?}"
+            );
+        }
+        let list = cx.debug_bounds("template-picker-list").unwrap();
+        assert!(list.bottom() <= cx.debug_bounds("template-picker-manage").unwrap().top());
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("template-picker").is_none());
     }
-    assert!(close.right() <= panel.right(), "the X stays in the panel");
 }
 
 #[gpui::test]

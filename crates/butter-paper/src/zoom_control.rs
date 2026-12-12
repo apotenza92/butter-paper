@@ -357,6 +357,7 @@ impl Render for ZoomControl {
                     let control_for_rows = control_for_menu.clone();
                     let extras = menu_extras;
                     let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+                        let menu = crate::popup_placement::toolbar_menu(menu);
                         let menu = if extras.steps {
                             let zoom_in = control_for_rows.clone();
                             let zoom_out = control_for_rows.clone();

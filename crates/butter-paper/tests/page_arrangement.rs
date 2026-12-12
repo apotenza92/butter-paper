@@ -1143,6 +1143,33 @@ fn the_page_scale_panel_drops_from_the_scale_and_closes_like_a_popup(cx: &mut Te
     cx.simulate_click(beside, Modifiers::none());
     settle(cx);
     assert!(!open(cx), "a press outside it closes it");
+
+    let minimum = butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE;
+    cx.simulate_resize(minimum);
+    settle(cx);
+    settle(cx);
+    let button = cx.debug_bounds(VIEWER_SCALE_MENU_ID).unwrap();
+    cx.simulate_click(button.center(), Modifiers::none());
+    settle(cx);
+    let panel = cx
+        .debug_bounds(PAGE_SCALE_DIALOG_ID)
+        .unwrap()
+        .dilate(px(12.));
+    assert!(
+        panel.top() >= button.bottom() && panel.bottom() <= minimum.height,
+        "{button:?} {panel:?}"
+    );
+    let body = cx.debug_bounds(PAGE_SCALE_BODY_ID).unwrap();
+    let group = cx.debug_bounds(PAGE_SCALE_GROUP_ID).unwrap();
+    assert!(
+        group.top() >= body.top() && group.bottom() <= body.bottom(),
+        "{group:?} in {body:?}"
+    );
+    let cancel = cx.debug_bounds(PAGE_SCALE_CANCEL_ID).unwrap();
+    assert!(cancel.bottom() <= panel.bottom());
+    cx.simulate_click(cancel.center(), Modifiers::none());
+    settle(cx);
+    assert!(!open(cx));
     std::fs::remove_dir_all(root).unwrap();
 }
 

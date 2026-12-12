@@ -134,11 +134,17 @@ os-click-id 0 template-picker-close
 wait 600
 expect-hidden 0 template-picker
 
-# Snap settings: opens beside the tool rail; Escape closes it.
+# Snap settings opens beside the magnet. Test the X and Escape.
 os-click-id 0 viewer-snap-target-menu
 wait 800
 expect-shown 0 viewer-snap-popover
 shot snap-settings
+os-click-id 0 viewer-snap-close
+wait 600
+expect-hidden 0 viewer-snap-popover
+os-click-id 0 viewer-snap-target-menu
+wait 600
+expect-shown 0 viewer-snap-popover
 key 0 escape
 wait 600
 expect-hidden 0 viewer-snap-popover

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::accessible_button::close_icon_button;
+use crate::layout_metrics::{CONTROL, SPACE, scaled_px};
 use crate::property_controls::{PropertyNumericInput, popover_header};
 
 impl DocumentWorkspace {
@@ -18,10 +19,7 @@ impl DocumentWorkspace {
         let snap_open_control = cx.entity().downgrade();
         let snap_markup_control = cx.entity().downgrade();
         Popover::new("document-workspace-snap-settings-owner")
-            .anchor(Anchor::TopRight)
-            // Its right edge stands a rail's width left of the button, so it
-            // opens over the page and leaves the tool rail clear.
-            .mr(right_rail_width(RIGHT_RAIL_COLUMNS, rem))
+            .map(crate::popup_placement::beside_rail_button)
             .open(crate::overlay_state::sync_overlay_open(
                 "snap-settings",
                 self.semantic_snap_settings_open,
@@ -299,7 +297,9 @@ impl DocumentWorkspace {
                 // Column 1 is what to snap to, column 2 the constraints and
                 // grids. Too narrow for both, one column keeps that order, so
                 // Tab runs the same way in either form.
-                let wide = snap_settings_wide(window.viewport_size().width, window.rem_size());
+                let padding = gpui_component::window_paddings(window);
+                let viewport = window.viewport_size();
+                let wide = snap_settings_wide(viewport.width - padding.left - padding.right, rem);
                 let column = |id: &'static str, sections: Vec<gpui::AnyElement>| {
                     let mut column = v_flex()
                         .id(id)
@@ -322,9 +322,7 @@ impl DocumentWorkspace {
                 v_flex()
                     .id(DOCUMENT_SNAP_POPOVER_ID)
                     .debug_selector(|| DOCUMENT_SNAP_POPOVER_ID.into())
-                    // The window less the surface's own padding and the
-                    // window margins, so its bottom edge stays in view.
-                    .max_h(window.viewport_size().height - window.rem_size() * 3.)
+                    .max_h(crate::popup_placement::rail_content_height(window))
                     // The panel scrolls, so it clips: room inside its edge
                     // keeps a focused control's ring whole in either form.
                     .m(px(-crate::layout_metrics::FOCUS_RING_ROOM))
@@ -424,14 +422,10 @@ pub(super) fn angle_snap_shift_hint(enabled: bool) -> &'static str {
     }
 }
 
-/// Whether the Snap settings panel shows its two columns in a viewport
-/// `viewport_width` wide: two 24-rem columns, the 2-rem gap between them, its
-/// own padding, the tool rail it stands beside and the window margins.
-/// Narrower, it shows one column.
-pub(super) fn snap_settings_wide(viewport_width: Pixels, rem: Pixels) -> bool {
+/// Two columns, their gap and padding must fit beside the magnet button.
+pub(super) fn snap_settings_wide(width: Pixels, rem: Pixels) -> bool {
     let panel = rem * (24. * 2. + 2. + 1.5);
-    let margins = rem;
-    viewport_width >= panel + right_rail_width(RIGHT_RAIL_COLUMNS, rem) + margins
+    width >= panel + scaled_px(CONTROL + 3. * SPACE, rem)
 }
 
 #[cfg(test)]
@@ -439,12 +433,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_panel_shows_two_columns_only_where_they_fit_beside_the_rail() {
+    fn the_panel_shows_two_columns_only_where_they_fit_beside_the_button() {
         let rem = px(16.);
-        // Two 384px columns, their 32px gap, 24px padding, the 88px rail
-        // and 16px of margins.
-        assert!(snap_settings_wide(px(928.), rem));
-        assert!(!snap_settings_wide(px(927.), rem));
+        // Two 384px columns, their 32px gap, 24px padding, the 32px button
+        // and three 8px gaps.
+        assert!(snap_settings_wide(px(880.), rem));
+        assert!(!snap_settings_wide(px(879.), rem));
         // The default window and half a 1080p screen: two columns.
         assert!(snap_settings_wide(px(1200.), rem));
         assert!(snap_settings_wide(px(960.), rem));

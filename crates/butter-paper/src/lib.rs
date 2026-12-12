@@ -98,6 +98,7 @@ pub mod pdf_worker;
 pub mod perf_capture_signal;
 pub mod perf_protocol;
 pub mod perf_scenario;
+mod popup_placement;
 pub mod recent_documents;
 pub mod recent_signature_store;
 pub mod rectangle_property_inspector;

@@ -385,6 +385,10 @@ changes it; history is in git.
   the toolbar and the Edit PDF format bar span the page and the open panel.
   The page keeps at least 12.5 rems below the bars, even with window shadows.
   Cover Page Alone is in the menu bar's View menu only.
+- Rail popups open to the left of their buttons with an 8-point gap.
+  Align the top edges unless the window is too short. Toolbar and tab
+  strip popups open below their buttons. Keep actions visible and scroll
+  the contents inside the popup when space is limited.
 - No toolbar labels: removed in 0.7.0 as visually noisy; tooltips name each
   item. (0.6.9 had a label under each control and View ▸ Show Toolbar
   Labels. The toolbar is 48 points high again, and the stored

@@ -4,6 +4,13 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.7.4]
+
+- Snap settings and Signature open directly to the left of their buttons.
+- Zoom, View, Page Scale and the template picker stay below their buttons
+  in short windows. Scroll inside the popup to reach the remaining items.
+- Keyboard navigation keeps the focused template in view.
+
 ## [0.7.3]
 
 - Document windows can now shrink to 640 points wide. In narrow windows,

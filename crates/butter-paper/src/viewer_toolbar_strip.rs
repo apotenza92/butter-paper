@@ -1556,7 +1556,8 @@ impl ViewerToolbarStrip {
                     label,
                 )
                 .dropdown_menu(move |menu, _, _| {
-                    let mut menu = menu.check_side(gpui_component::Side::Right);
+                    let mut menu = crate::popup_placement::toolbar_menu(menu)
+                        .check_side(gpui_component::Side::Right);
                     for (name, preset) in [
                         ("Fit Width", FitPreset::Width),
                         ("Fit Page", FitPreset::Page),

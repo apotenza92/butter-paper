@@ -28841,7 +28841,7 @@ fn annotation_tool_group(
     let signature_muted_foreground = cx.theme().muted_foreground;
     let signature_danger = cx.theme().danger;
     let signature_control = Popover::new(DOCUMENT_SIGNATURE_POPOVER_ID)
-        .anchor(Anchor::TopRight)
+        .map(crate::popup_placement::beside_rail_button)
         .open(crate::overlay_state::sync_overlay_open(
             "signature",
             signature_popover_open,
@@ -29246,7 +29246,7 @@ fn annotation_tool_group(
                     crate::layout_metrics::scaled_px(SIGNATURE_POPOVER_WIDTH, window.rem_size())
                         .min(window.viewport_size().width - px(16.)),
                 )
-                .max_h(window.viewport_size().height - window.rem_size() * 4.)
+                .max_h(crate::popup_placement::rail_content_height(window))
                 .child(
                     v_flex()
                         .flex_1()

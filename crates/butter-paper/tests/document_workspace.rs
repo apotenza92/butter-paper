@@ -8268,7 +8268,9 @@ fn contextual_actions_workspace_canvas_menu_routes_shared_select_action(cx: &mut
 }
 
 #[gpui::test]
-fn snap_settings_opens_beside_the_rail_in_two_columns_and_one_when_narrow(cx: &mut TestAppContext) {
+fn snap_settings_opens_beside_the_magnet_button_in_two_columns_and_one_when_narrow(
+    cx: &mut TestAppContext,
+) {
     use butter_paper::document_workspace::{
         DOCUMENT_SNAP_CONTENT_ID, DOCUMENT_SNAP_DIMENSION_INCREMENT_VALUE_ID,
         DOCUMENT_SNAP_ENDPOINT_ID, DOCUMENT_SNAP_FIRST_COLUMN_ID, DOCUMENT_SNAP_SECOND_COLUMN_ID,
@@ -8365,16 +8367,24 @@ fn snap_settings_opens_beside_the_rail_in_two_columns_and_one_when_narrow(cx: &m
     };
 
     // The default window and a half-1080p window: two columns side by side,
-    // all of both in view without scrolling, beside the rail.
-    for (width, height) in [(1200., 832.), (960., 1000.)] {
+    // all of both in view without scrolling, beside the button.
+    for (width, height) in [(1200., 832.), (960., 1000.), (880., 832.)] {
         let (trigger, panel, first, second, viewport) = open_at(width, height);
         assert!(
             contained(panel, viewport),
             "{width}: {panel:?} in {viewport:?}"
         );
-        assert!(
-            panel.right() <= trigger.left(),
-            "{width}: the panel opens toward the page and leaves the rail button clear"
+        // The 12px surface padding includes the body's 4px focus inset.
+        let surface = panel.dilate(px(8.));
+        assert_eq!(
+            surface.right(),
+            trigger.left() - px(8.),
+            "{width}: {surface:?} {trigger:?}"
+        );
+        assert_eq!(
+            surface.top(),
+            trigger.top(),
+            "{width}: {surface:?} {trigger:?}"
         );
         assert!(
             first.right() <= second.left(),
@@ -8394,7 +8404,7 @@ fn snap_settings_opens_beside_the_rail_in_two_columns_and_one_when_narrow(cx: &m
         DOCUMENT_WINDOW_MIN_SIZE.height.into(),
     );
     assert!(contained(panel, viewport), "{panel:?} in {viewport:?}");
-    assert!(panel.right() <= trigger.left());
+    assert_eq!(panel.right() + px(16.), trigger.left());
     assert!(second.top() >= first.bottom(), "{first:?} {second:?}");
     assert_eq!(first.left(), second.left());
 }
@@ -35987,6 +35997,7 @@ fn up_and_down_move_among_template_rows_inside_the_workspace(cx: &mut TestAppCon
             cx,
         );
     });
+    cx.simulate_resize(butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE);
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let picker = cx.debug_bounds(TEMPLATE_PICKER_ID).unwrap();
     cx.simulate_click(picker.center(), Modifiers::default());
@@ -36026,6 +36037,24 @@ fn up_and_down_move_among_template_rows_inside_the_workspace(cx: &mut TestAppCon
     assert_eq!(
         control.read_with(cx, |control, _| control.last_template_id()),
         "built-in-blank"
+    );
+    // In a short window the last row starts below the scroll viewport.
+    for _ in 0..5 {
+        press_key(cx, "down");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    let list = cx.debug_bounds("template-picker-list").unwrap();
+    let row = cx
+        .debug_bounds("template-picker-item-built-in-triangle")
+        .unwrap();
+    assert!(
+        row.top() >= list.top() + px(3.) && row.bottom() <= list.bottom() - px(3.),
+        "{row:?} in {list:?}"
+    );
+    press_key(cx, "enter");
+    assert_eq!(
+        control.read_with(cx, |control, _| control.last_template_id()),
+        "built-in-triangle"
     );
 }
 
@@ -39079,6 +39108,15 @@ fn local_signature_popover_sanitizes_previews_arms_and_places_once(cx: &mut Test
     let trigger = cx.debug_bounds(DOCUMENT_SIGNATURE_TOOL_ID).unwrap();
     cx.simulate_click(trigger.center(), Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
+    let panel = cx
+        .debug_bounds("document-workspace-signature-content")
+        .unwrap()
+        .dilate(px(12.));
+    assert_eq!(panel.right() + px(8.), trigger.left());
+    assert!(
+        panel.top() <= trigger.top() && panel.bottom() >= trigger.bottom(),
+        "{trigger:?} {panel:?}"
+    );
     let image_mode = cx.debug_bounds(DOCUMENT_SIGNATURE_MODE_IMAGE_ID).unwrap();
     cx.simulate_click(image_mode.center(), Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
