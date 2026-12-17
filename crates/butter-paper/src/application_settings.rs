@@ -360,6 +360,8 @@ struct SettingsView {
 }
 impl SettingsView {
     fn new(category: SettingsCategory, cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<ReadingPreferences>(|_, cx| cx.notify())
+            .detach();
         Self {
             category,
             category_request: 0,
@@ -533,7 +535,51 @@ impl SettingsView {
                     ),
             )
             .into_any_element();
-        vec![("Open documents in", opening)]
+        use crate::page_view_control::PageViewMode;
+        use gpui_component::radio::{Radio, RadioGroup};
+        let prefs = ReadingPreferences::current(cx);
+        let layout = RadioGroup::vertical("opening-layout")
+            .children(PageViewMode::ALL.into_iter().enumerate().map(|(i, mode)| {
+                Radio::new(("opening-mode", i)).label(mode.label().trim_end_matches(" View"))
+            }))
+            .selected_index(PageViewMode::ALL.iter().position(|m| *m == prefs.layout))
+            .on_click(|i, _, cx| {
+                ReadingPreferences::change(cx, |prefs| prefs.layout = PageViewMode::ALL[*i])
+            });
+        let zoom = RadioGroup::horizontal("opening-zoom")
+            .child(Radio::new("opening-width").label("Fit width"))
+            .child(Radio::new("opening-page").label("Fit page"))
+            .child(Radio::new("opening-size").label("100%"))
+            .selected_index(Some(prefs.zoom as usize))
+            .on_click(|i, _, cx| {
+                ReadingPreferences::change(cx, |prefs| {
+                    prefs.zoom = [
+                        OpeningZoom::FitWidth,
+                        OpeningZoom::FitPage,
+                        OpeningZoom::ActualSize,
+                    ][*i]
+                })
+            });
+        let defaults = v_flex()
+            .gap_3()
+            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(
+                "Butter Paper remembers the page, layout and zoom for your last 50 PDFs. These defaults apply to other files."
+            ))
+            .child(layout)
+            .child(
+                gpui_component::checkbox::Checkbox::new("opening-cover")
+                    .label("Show the cover alone in two-page views")
+                    .checked(prefs.cover_alone)
+                    .on_click(|checked, _, cx| {
+                        ReadingPreferences::change(cx, |p| p.cover_alone = *checked)
+                    })
+            )
+            .child(div().font_medium().child("Zoom"))
+            .child(zoom);
+        vec![
+            ("Open documents in", opening),
+            ("First view of a PDF", defaults.into_any_element()),
+        ]
     }
 
     /// Appearance: the theme of the app and how the pages draw. Each is a
@@ -789,7 +835,42 @@ impl SettingsView {
                  turns one page for each swipe.",
             ))
             .into_any_element();
-        vec![("Zoom", zoom), ("Page turning", pages)]
+        use crate::page_view_control::WheelBehavior;
+        use gpui_component::radio::{Radio, RadioGroup};
+        let prefs = ReadingPreferences::current(cx);
+        let wheel = |id: &'static str, scrolling: bool, behavior: WheelBehavior| {
+            RadioGroup::horizontal(id)
+                .child(Radio::new((id, 0usize)).label("Scroll"))
+                .child(Radio::new((id, 1usize)).label("Zoom"))
+                .selected_index(Some(usize::from(behavior == WheelBehavior::Zoom)))
+                .on_click(move |i, _, cx| {
+                    ReadingPreferences::change(cx, |p| {
+                        let value = if *i == 0 {
+                            WheelBehavior::Scroll
+                        } else {
+                            WheelBehavior::Zoom
+                        };
+                        if scrolling {
+                            p.scrolling = value
+                        } else {
+                            p.paged = value
+                        }
+                    })
+                })
+                .into_any_element()
+        };
+        vec![
+            (
+                "Continuous views",
+                wheel("continuous-wheel", true, prefs.scrolling),
+            ),
+            (
+                "Single page and two pages",
+                wheel("paged-wheel", false, prefs.paged),
+            ),
+            ("Zoom", zoom),
+            ("Page turning", pages),
+        ]
     }
 
     fn render_markup_sections(&self, cx: &mut Context<Self>) -> Vec<(&'static str, AnyElement)> {

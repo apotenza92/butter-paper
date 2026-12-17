@@ -77,6 +77,87 @@ impl fmt::Display for TypedSignatureError {
 
 impl Error for TypedSignatureError {}
 
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum SignatureStyle {
+    #[default]
+    Allura,
+    Sacramento,
+    DancingScript,
+    Arimo,
+    Tinos,
+    RobotoMono,
+    Custom(String),
+}
+
+impl SignatureStyle {
+    pub const PRESETS: [Self; 6] = [
+        Self::Allura,
+        Self::Sacramento,
+        Self::DancingScript,
+        Self::Arimo,
+        Self::Tinos,
+        Self::RobotoMono,
+    ];
+
+    pub fn family(&self) -> &str {
+        match self {
+            Self::Allura => "Allura",
+            Self::Sacramento => "Sacramento",
+            Self::DancingScript => "Dancing Script",
+            Self::Arimo => "Arimo",
+            Self::Tinos => "Tinos",
+            Self::RobotoMono => "Roboto Mono",
+            Self::Custom(family) => family,
+        }
+    }
+
+    pub fn bundled_data(&self) -> Option<&'static [u8]> {
+        Some(match self {
+            Self::Allura => include_bytes!("../assets/fonts/Allura-Regular.ttf"),
+            Self::Sacramento => include_bytes!("../assets/fonts/Sacramento.ttf"),
+            Self::DancingScript => include_bytes!("../assets/fonts/DancingScript.ttf"),
+            Self::Arimo => include_bytes!("../assets/fonts/Arimo-Regular.ttf"),
+            Self::Tinos => include_bytes!("../assets/fonts/Tinos-Regular.ttf"),
+            Self::RobotoMono => include_bytes!("../assets/fonts/RobotoMono-Regular.ttf"),
+            Self::Custom(_) => return None,
+        })
+    }
+
+    fn database(&self) -> Result<cosmic_text::fontdb::Database, TypedSignatureError> {
+        use cosmic_text::fontdb::{Database, Source};
+        let mut db = Database::new();
+        if let Some(bytes) = self.bundled_data() {
+            db.load_font_data(bytes.to_vec());
+        } else {
+            let fonts = crate::system_fonts::SystemFonts::installed();
+            let unavailable = || {
+                TypedSignatureError::InvalidRaster(format!(
+                    "{} is unavailable. Choose another font.",
+                    self.family()
+                ))
+            };
+            let index = fonts
+                .styled(self.family(), false, false)
+                .ok_or_else(unavailable)?;
+            let data = fonts.data(index).ok_or_else(unavailable)?;
+            let ids = db.load_font_source(Source::Binary(data));
+            // A collection can contain unrelated families. Keep only the selected face.
+            let face = fonts.face(index).ok_or_else(unavailable)?;
+            let selected = ids
+                .iter()
+                .copied()
+                .find(|id| db.face(*id).is_some_and(|info| info.index == face.index))
+                .ok_or_else(unavailable)?;
+            for id in ids {
+                if id != selected {
+                    db.remove_face(id);
+                }
+            }
+        }
+        Ok(db)
+    }
+}
+
 /// Validated, application-owned input for a typed signature.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypedSignature {
@@ -106,8 +187,13 @@ impl TypedSignature {
     }
 
     pub fn rasterize(&self) -> Result<DecodedRgbaAsset, TypedSignatureError> {
-        let mut font_database = cosmic_text::fontdb::Database::new();
-        font_database.load_font_data(include_bytes!("../assets/fonts/Allura-Regular.ttf").to_vec());
+        self.rasterize_with(SignatureStyle::default())
+    }
+    pub fn rasterize_with(
+        &self,
+        style: SignatureStyle,
+    ) -> Result<DecodedRgbaAsset, TypedSignatureError> {
+        let font_database = style.database()?;
         let mut font_system = FontSystem::new_with_locale_and_db("en-US".to_owned(), font_database);
         let mut buffer = Buffer::new(
             &mut font_system,
@@ -118,13 +204,25 @@ impl TypedSignature {
             Some(SIGNATURE_RASTER_WIDTH as f32),
             Some(SIGNATURE_RASTER_HEIGHT as f32),
         );
+        buffer.set_wrap(cosmic_text::Wrap::None);
         buffer.set_text(
             &self.name,
-            &Attrs::new().family(Family::Name("Allura")),
+            &Attrs::new().family(Family::Name(style.family())),
             Shaping::Advanced,
             Some(Align::Center),
         );
 
+        // Fit the whole name on one line, including room for the strokes
+        // that extend beyond a script face's glyph advances.
+        let advance = buffer.layout_runs().next().map_or(0., |run| run.line_w);
+        let available = SIGNATURE_RASTER_WIDTH as f32 * 0.92;
+        if advance > available {
+            let scale = available / advance;
+            buffer.set_metrics(Metrics::new(
+                128. * (2048. / 768.) * scale,
+                176. * (2048. / 768.) * scale,
+            ));
+        }
         let width = SIGNATURE_RASTER_WIDTH as usize;
         let height = SIGNATURE_RASTER_HEIGHT as usize;
         let mut alpha = vec![0_u8; width * height];
@@ -360,6 +458,27 @@ mod tests {
                 .any(|pixel| pixel[3] > 0 && pixel[3] < 255)
         );
         assert_eq!(asset, drawing.rasterize().unwrap());
+    }
+
+    #[test]
+    fn each_signature_preview_has_a_distinct_printed_face() {
+        let name = TypedSignature::new("Alex Smith").unwrap();
+        let images = SignatureStyle::PRESETS.map(|style| name.rasterize_with(style).unwrap());
+        for (index, image) in images.iter().enumerate() {
+            assert!(!images[..index].contains(image));
+        }
+    }
+
+    #[test]
+    fn custom_signature_never_silently_substitutes_a_missing_font() {
+        let name = TypedSignature::new("Alex Smith").unwrap();
+        let missing = SignatureStyle::Custom("Missing Butter Paper test face".into());
+        assert!(
+            name.rasterize_with(missing)
+                .unwrap_err()
+                .to_string()
+                .contains("unavailable")
+        );
     }
 
     #[test]

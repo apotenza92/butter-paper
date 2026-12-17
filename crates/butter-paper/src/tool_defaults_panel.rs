@@ -72,7 +72,6 @@ pub const TOOL_DEFAULTS_RESET_POPOVER_ID: &str = "tool-defaults-panel-reset-popo
 
 const FALLBACK_COLOUR: &str = "#ff0000";
 const FALLBACK_FILL_COLOUR: &str = "#ffffff";
-const DEFAULT_FONT_FAMILY: &str = "Helvetica";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolDefaultsEvent {
@@ -101,7 +100,7 @@ struct ToolDefaultControls {
     landing: Entity<InputState>,
     colour: Entity<ColorPickerState>,
     fill_colour: Entity<ColorPickerState>,
-    font_family: Entity<SelectState<Vec<SharedString>>>,
+    font_family: Entity<SelectState<Vec<crate::property_controls::FontChoice>>>,
 }
 
 pub struct ToolDefaultsPanel {
@@ -390,7 +389,7 @@ impl ToolDefaultsPanel {
             cx.subscribe_in(
                 &font_family,
                 window,
-                |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+                |this, _, event: &SelectEvent<Vec<crate::property_controls::FontChoice>>, _, cx| {
                     let SelectEvent::Confirm(Some(font_family)) = event else {
                         return;
                     };
@@ -1168,12 +1167,16 @@ fn properties_with_displayed_value(
     Some(next)
 }
 
-fn font_family_items(font_family: &str) -> Vec<SharedString> {
-    let mut items = vec![SharedString::from(font_family.to_owned())];
-    if font_family != DEFAULT_FONT_FAMILY {
-        items.push(DEFAULT_FONT_FAMILY.into());
-    }
-    items
+fn font_family_items(font_family: &str) -> Vec<crate::property_controls::FontChoice> {
+    std::iter::once(font_family)
+        .chain(
+            crate::tool_properties::TOOL_FONT_FAMILY_OPTIONS
+                .iter()
+                .map(|option| option.value)
+                .filter(|value| *value != font_family),
+        )
+        .map(|name| crate::property_controls::FontChoice(name.to_owned().into()))
+        .collect()
 }
 
 fn parsed_colour(value: &str, fallback: &str, opacity: f64) -> Hsla {

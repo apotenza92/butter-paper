@@ -1,4 +1,4 @@
-//! Single Page view's page memory, kept for each file after its tab closes.
+//! The last view of each file, including Single Page's per-page memory.
 //!
 //! A tab remembers each page's zoom and scroll (`native_document_view_state`).
 //! When the tab closes, that memory moves here, for the last
@@ -31,38 +31,9 @@ const LOCATORS_NAME: &str = "page-memory-locators.json";
 /// One page's remembered view: its zero-based page index and its view.
 pub type PageViews = Vec<(u32, RememberedPageView)>;
 
-/// How a file's last tab showed its pages: the page view, the two-page
-/// views' "Cover Page Alone", and Split View. Continuous, one pane, is the
-/// default and is not remembered on its own.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FileLayout {
-    pub mode: PageViewMode,
-    pub cover_alone: bool,
-    pub split_view: bool,
-}
-
-impl Default for FileLayout {
-    fn default() -> Self {
-        Self {
-            mode: PageViewMode::Continuous,
-            cover_alone: false,
-            split_view: false,
-        }
-    }
-}
-
-impl FileLayout {
-    fn is_default(self) -> bool {
-        self == Self::default()
-    }
-}
-
 struct Entry {
     path: PathBuf,
-    /// The page that was shown when the tab closed.
-    current_page: u32,
-    page_views: PageViews,
-    layout: FileLayout,
+    view: RestartView,
 }
 
 #[derive(Default)]
@@ -85,23 +56,23 @@ impl PageMemory {
             SessionManifestStore::open(root.clone()).map_err(|error| format!("{error:?}"))?,
         );
         let entries = match store.load() {
-            Ok(plan) => plan
-                .into_documents()
-                .0
-                .into_iter()
-                .map(|document| Entry {
-                    current_page: document.view().current_page(),
-                    page_views: document.view().page_views().to_vec(),
-                    // A memory from 0.6.3 holds Continuous and no flags.
-                    layout: FileLayout {
-                        mode: document.view().mode(),
-                        cover_alone: document.view().cover_alone(),
-                        split_view: document.view().split_view(),
-                    },
-                    path: document.into_path(),
-                })
-                .filter(|entry| !entry.page_views.is_empty() || !entry.layout.is_default())
-                .collect::<Vec<_>>(),
+            Ok(plan) => {
+                let (documents, active) = plan.into_documents();
+                documents
+                    .into_iter()
+                    .map(|document| {
+                        let view = document.view();
+                        Entry {
+                            view: if active.is_none() {
+                                Self::legacy_view(&view)
+                            } else {
+                                view
+                            },
+                            path: document.into_path(),
+                        }
+                    })
+                    .collect()
+            }
             Err(error) => {
                 eprintln!("Page memory could not be loaded: {error:?}");
                 Vec::new()
@@ -123,6 +94,23 @@ impl PageMemory {
         self.publication.take()
     }
 
+    /// Removing the final native window can stop the foreground executor.
+    /// Keep the close in the write queue so concurrent windows stay ordered.
+    pub(crate) fn close_after_publication(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.publication.take() else {
+            window.remove_window();
+            return;
+        };
+        self.publication = Some(cx.spawn_in(window, async move |_, window| {
+            pending.await;
+            let _ = window.update(|window, _| window.remove_window());
+        }));
+    }
+
     /// The files remembered, the least recently used first.
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
         self.entries.iter().map(|entry| entry.path.as_path())
@@ -132,106 +120,61 @@ impl PageMemory {
     /// that moved since, by file identity. Empty when there are none.
     pub fn lookup(&self, path: &Path) -> PageViews {
         self.position(path)
-            .map(|index| self.entries[index].page_views.clone())
+            .map(|index| self.entries[index].view.page_views().to_vec())
             .unwrap_or_default()
     }
 
-    /// The view that reopens the file at `path` where its last tab left it:
-    /// the page shown then, in Single Page view, with that page's zoom and
-    /// scroll and the other pages remembered; or the page shown in a
-    /// two-page view, with the cover setting and Split View as they were. `None` when
-    /// it was left in Continuous view in one pane, so the file opens as
-    /// usual with its pages remembered.
     pub fn restart_view(&self, path: &Path) -> Option<RestartView> {
-        let entry = &self.entries[self.position(path)?];
-        let layout = entry.layout;
-        let shown = entry
-            .page_views
-            .iter()
-            .find(|(page, _)| *page == entry.current_page);
-        let view = match shown {
-            Some((_, shown)) => {
-                let (scroll_x, scroll_y) = shown.scroll();
-                RestartView::new(
-                    entry.current_page,
-                    PageViewMode::SinglePage,
-                    shown.zoom(),
-                    scroll_x,
-                    scroll_y,
-                )
-                .with_page_views(
-                    entry
-                        .page_views
-                        .iter()
-                        .filter(|(page, _)| *page != entry.current_page)
-                        .copied()
-                        .collect(),
-                )
-            }
-            // Left in Two Pages, with the cover alone or in Split View: that
-            // view, on the page left, at the usual zoom.
-            None if !layout.is_default() => RestartView::new(
-                entry.current_page,
-                layout.mode,
-                RestartZoom::FitWidth,
-                0.,
-                0.,
-            )
-            .with_page_views(entry.page_views.clone()),
-            None => return None,
-        };
-        Some(
-            view.with_cover_alone(layout.cover_alone)
-                .with_split_view(layout.split_view),
-        )
+        Some(self.entries[self.position(path)?].view.clone())
     }
 
-    /// Remembers `page_views` and `layout` for the file at `path` as its
-    /// latest use, with the page shown. No pages and the default layout
-    /// forget the file. A file found by identity at a new path takes that
-    /// path.
-    pub fn remember(
-        &mut self,
-        path: PathBuf,
-        current_page: u32,
-        page_views: PageViews,
-        layout: FileLayout,
-        cx: &mut Context<Self>,
-    ) {
-        if self.record_with(path, current_page, page_views, layout) {
+    /// Older versions stored the active Single Page view among the other
+    /// pages and wrote a placeholder fit in the top-level view.
+    fn legacy_view(view: &RestartView) -> RestartView {
+        if matches!(
+            view.mode(),
+            PageViewMode::Continuous | PageViewMode::SinglePage
+        ) && view.zoom() == RestartZoom::FitWidth
+            && view.scroll() == (0., 0.)
+            && let Some((_, shown)) = view
+                .page_views()
+                .iter()
+                .find(|(page, _)| *page == view.current_page())
+        {
+            let (x, y) = shown.scroll();
+            return RestartView::new(
+                view.current_page(),
+                PageViewMode::SinglePage,
+                shown.zoom(),
+                x,
+                y,
+            )
+            .with_page_views(
+                view.page_views()
+                    .iter()
+                    .filter(|(page, _)| *page != view.current_page())
+                    .copied()
+                    .collect(),
+            )
+            .with_cover_alone(view.cover_alone())
+            .with_split_view(view.split_view());
+        }
+        view.clone()
+    }
+
+    pub fn remember(&mut self, path: PathBuf, view: RestartView, cx: &mut Context<Self>) {
+        if self.record_view(path, view) {
             cx.notify();
             self.publish(cx);
         }
     }
 
-    /// The memory change of [`Self::remember`], without the write. `true`
-    /// when something changed.
-    #[cfg(test)]
-    fn record(&mut self, path: PathBuf, page_views: PageViews) -> bool {
-        self.record_at(path, 0, page_views)
-    }
-
-    #[cfg(test)]
-    fn record_at(&mut self, path: PathBuf, current_page: u32, page_views: PageViews) -> bool {
-        self.record_with(path, current_page, page_views, FileLayout::default())
-    }
-
-    fn record_with(
-        &mut self,
-        path: PathBuf,
-        current_page: u32,
-        page_views: PageViews,
-        layout: FileLayout,
-    ) -> bool {
-        let forget = page_views.is_empty() && layout.is_default();
+    fn record_view(&mut self, path: PathBuf, view: RestartView) -> bool {
         let existing = self.position(&path);
         if let Some(index) = existing
             && index + 1 == self.entries.len()
             && self.entries[index].path == path
-            && self.entries[index].current_page == current_page
-            && self.entries[index].page_views == page_views
-            && self.entries[index].layout == layout
-            && !forget
+            && self.entries[index].view == view
         {
             return false;
         }
@@ -244,16 +187,7 @@ impl PageMemory {
                 }
             }
         }
-        if forget {
-            self.locators.remove(&locator_key(&path));
-            return existing.is_some();
-        }
-        self.entries.push(Entry {
-            path,
-            current_page,
-            page_views,
-            layout,
-        });
+        self.entries.push(Entry { path, view });
         self.trim();
         true
     }
@@ -288,29 +222,16 @@ impl PageMemory {
         }
     }
 
-    /// The memory as the manifest codec stores it: a path and a restart view
-    /// holding only its pages for each file, the least recently used first.
     fn snapshot(&self) -> SessionSnapshot {
         let (paths, views): (Vec<_>, Vec<_>) = self
             .entries
             .iter()
-            .map(|entry| {
-                (
-                    entry.path.clone(),
-                    RestartView::new(
-                        entry.current_page,
-                        entry.layout.mode,
-                        RestartZoom::FitWidth,
-                        0.,
-                        0.,
-                    )
-                    .with_page_views(entry.page_views.clone())
-                    .with_cover_alone(entry.layout.cover_alone)
-                    .with_split_view(entry.layout.split_view),
-                )
-            })
+            .map(|entry| (entry.path.clone(), entry.view.clone()))
             .unzip();
-        SessionSnapshot::new(paths, None).with_restart_views(views)
+        // The last file is the most recently used. Older memories had no
+        // active index and stored a placeholder zoom instead of the view.
+        let active = paths.len().checked_sub(1);
+        SessionSnapshot::new(paths, active).with_restart_views(views)
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
@@ -411,6 +332,25 @@ mod tests {
     use super::*;
     use crate::native_document_view_state::{RememberedPageView, RestartZoom};
 
+    impl PageMemory {
+        fn record(&mut self, path: PathBuf, pages: PageViews) -> bool {
+            self.record_at(path, 0, pages)
+        }
+        fn record_at(&mut self, path: PathBuf, page: u32, pages: PageViews) -> bool {
+            self.record_view(
+                path,
+                RestartView::new(
+                    page,
+                    PageViewMode::Continuous,
+                    RestartZoom::FitWidth,
+                    0.,
+                    0.,
+                )
+                .with_page_views(pages),
+            )
+        }
+    }
+
     fn views(pages: &[u32]) -> PageViews {
         pages
             .iter()
@@ -447,16 +387,12 @@ mod tests {
     }
 
     #[test]
-    fn no_pages_forgets_a_file() {
+    fn even_an_unchanged_view_overrides_later_defaults() {
         let mut memory = PageMemory::default();
-        memory.record(path("a.pdf"), views(&[0]));
-        memory.record(path("b.pdf"), views(&[1]));
-        assert!(memory.record(path("a.pdf"), Vec::new()));
-        assert!(memory.lookup(&path("a.pdf")).is_empty());
-        assert_eq!(memory.lookup(&path("b.pdf")), views(&[1]));
-        assert!(
-            !memory.record(path("a.pdf"), Vec::new()),
-            "nothing to forget"
+        memory.record_view(path("a.pdf"), RestartView::default());
+        assert_eq!(
+            memory.restart_view(&path("a.pdf")),
+            Some(RestartView::default())
         );
     }
 
@@ -533,52 +469,33 @@ mod tests {
         let mut memory = PageMemory::default();
         let shown = views(&[4]);
         memory.record_at(path("a.pdf"), 4, [views(&[1, 2]), shown.clone()].concat());
-        let view = memory.restart_view(&path("a.pdf")).unwrap();
+        let raw = memory.restart_view(&path("a.pdf")).unwrap();
+        assert_eq!(raw.mode(), PageViewMode::Continuous);
+        let view = PageMemory::legacy_view(&raw);
         assert_eq!(view.current_page(), 4);
         assert_eq!(view.mode(), PageViewMode::SinglePage);
         assert_eq!(view.zoom(), shown[0].1.zoom());
         assert_eq!(view.scroll(), shown[0].1.scroll());
         assert_eq!(view.page_views(), views(&[1, 2]).as_slice());
-        // Left in Continuous view: the page has no view, so nothing reopens it.
+        // Continuous keeps its current page too.
         memory.record_at(path("b.pdf"), 7, views(&[1]));
-        assert_eq!(memory.restart_view(&path("b.pdf")), None);
+        assert_eq!(
+            memory.restart_view(&path("b.pdf")).unwrap().current_page(),
+            7
+        );
         assert_eq!(memory.restart_view(&path("c.pdf")), None);
     }
 
     #[test]
     fn a_file_reopens_in_two_pages_with_its_cover_and_split_view() {
         let mut memory = PageMemory::default();
-        let layout = FileLayout {
-            mode: PageViewMode::TwoPages,
-            cover_alone: true,
-            split_view: true,
-        };
-        assert!(memory.record_with(path("a.pdf"), 5, Vec::new(), layout));
-        let view = memory.restart_view(&path("a.pdf")).unwrap();
-        assert_eq!(view.mode(), PageViewMode::TwoPages);
-        assert_eq!(view.current_page(), 5);
-        assert!(view.cover_alone() && view.split_view());
-        // Two Pages Continuous comes back as itself.
-        let continuous = FileLayout {
-            mode: PageViewMode::TwoPagesContinuous,
-            ..layout
-        };
-        assert!(memory.record_with(path("c.pdf"), 3, Vec::new(), continuous));
-        let view = memory.restart_view(&path("c.pdf")).unwrap();
-        assert_eq!(view.mode(), PageViewMode::TwoPagesContinuous);
-        // Single Page with Split View keeps the page's own view and the split.
-        let split_single = FileLayout {
-            mode: PageViewMode::SinglePage,
-            cover_alone: false,
-            split_view: true,
-        };
-        memory.record_with(path("b.pdf"), 2, views(&[2]), split_single);
-        let view = memory.restart_view(&path("b.pdf")).unwrap();
-        assert_eq!(view.mode(), PageViewMode::SinglePage);
-        assert!(view.split_view() && !view.cover_alone());
-        // Continuous in one pane, with no pages: forgotten.
-        assert!(memory.record_with(path("a.pdf"), 0, Vec::new(), FileLayout::default()));
-        assert_eq!(memory.restart_view(&path("a.pdf")), None);
+        for mode in PageViewMode::ALL {
+            let view = RestartView::new(5, mode, RestartZoom::Manual(137.), 22., 119.)
+                .with_cover_alone(mode.pairs())
+                .with_split_view(true);
+            memory.record_view(path("a.pdf"), view.clone());
+            assert_eq!(memory.restart_view(&path("a.pdf")), Some(view));
+        }
     }
 
     #[test]
@@ -588,27 +505,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let mut memory = PageMemory::open(root.clone()).unwrap();
         // As 0.6.3 wrote it: Continuous, no flags, pages remembered.
-        memory.record_at(path("old.pdf"), 1, views(&[1]));
-        memory.record_with(
+        let old = RestartView::new(1, PageViewMode::Continuous, RestartZoom::FitWidth, 0., 0.)
+            .with_page_views(views(&[1]));
+        memory
+            .store
+            .as_ref()
+            .unwrap()
+            .replace(
+                &SessionSnapshot::new(vec![path("old.pdf")], None).with_restart_views(vec![old]),
+            )
+            .unwrap();
+        memory = PageMemory::open(root.clone()).unwrap();
+        memory.record_view(
             path("new.pdf"),
-            3,
-            Vec::new(),
-            FileLayout {
-                mode: PageViewMode::TwoPages,
-                cover_alone: true,
-                split_view: false,
-            },
+            RestartView::new(3, PageViewMode::TwoPages, RestartZoom::FitPage, 0., 0.)
+                .with_cover_alone(true),
         );
-        memory.record_with(
+        memory.record_view(
             path("pairs.pdf"),
-            2,
-            Vec::new(),
-            FileLayout {
-                mode: PageViewMode::TwoPagesContinuous,
-                cover_alone: false,
-                split_view: false,
-            },
+            RestartView::new(
+                2,
+                PageViewMode::TwoPagesContinuous,
+                RestartZoom::FitWidth,
+                0.,
+                0.,
+            ),
         );
+        let continuous = RestartView::new(
+            3,
+            PageViewMode::Continuous,
+            RestartZoom::Manual(112.),
+            14.,
+            300.,
+        );
+        memory.record_view(path("scroll.pdf"), continuous.clone());
         memory
             .store
             .as_ref()
@@ -628,7 +558,11 @@ mod tests {
         );
         assert!(!text.contains("splitView"), "written only when on: {text}");
         let reread = PageMemory::open(root.clone()).unwrap();
-        assert_eq!(reread.lookup(&path("old.pdf")), views(&[1]));
+        assert_eq!(reread.restart_view(&path("scroll.pdf")), Some(continuous));
+        assert_eq!(
+            reread.restart_view(&path("old.pdf")).unwrap().zoom(),
+            views(&[1])[0].1.zoom()
+        );
         assert_eq!(
             reread.restart_view(&path("old.pdf")).unwrap().mode(),
             PageViewMode::SinglePage

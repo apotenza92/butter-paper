@@ -277,7 +277,11 @@ impl EditPdfFormatBar {
             cx.subscribe_in(
                 &font,
                 window,
-                |bar, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
+                |bar,
+                 _,
+                 event: &SelectEvent<SearchableVec<crate::property_controls::FontChoice>>,
+                 window,
+                 cx| {
                     if let SelectEvent::Confirm(Some(_)) = event
                         && let Some(focus) = bar.edit_focus.clone()
                     {

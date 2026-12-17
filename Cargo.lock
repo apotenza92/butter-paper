@@ -899,7 +899,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "butter-paper"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "aes-gcm",
  "ashpd",
@@ -2848,7 +2848,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.5.2"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=5b86a6cca41ed51dd801193d7e6ceca8d7377db1#5b86a6cca41ed51dd801193d7e6ceca8d7377db1"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=419d2967e691b59519212fb6e674c22bc844108c#419d2967e691b59519212fb6e674c22bc844108c"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2880,7 +2880,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.5.2"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=5b86a6cca41ed51dd801193d7e6ceca8d7377db1#5b86a6cca41ed51dd801193d7e6ceca8d7377db1"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=419d2967e691b59519212fb6e674c22bc844108c#419d2967e691b59519212fb6e674c22bc844108c"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2925,7 +2925,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-assets"
 version = "0.5.1"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=5b86a6cca41ed51dd801193d7e6ceca8d7377db1#5b86a6cca41ed51dd801193d7e6ceca8d7377db1"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=419d2967e691b59519212fb6e674c22bc844108c#419d2967e691b59519212fb6e674c22bc844108c"
 dependencies = [
  "anyhow",
  "gpui",
@@ -2939,7 +2939,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.5.1"
-source = "git+https://github.com/apotenza92/gpui-kit?rev=5b86a6cca41ed51dd801193d7e6ceca8d7377db1#5b86a6cca41ed51dd801193d7e6ceca8d7377db1"
+source = "git+https://github.com/apotenza92/gpui-kit?rev=419d2967e691b59519212fb6e674c22bc844108c#419d2967e691b59519212fb6e674c22bc844108c"
 dependencies = [
  "proc-macro2",
  "quote",

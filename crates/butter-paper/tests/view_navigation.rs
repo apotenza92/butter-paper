@@ -3019,6 +3019,53 @@ fn a_file_gets_its_remembered_pages_back_when_it_opens_again(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn opening_defaults_yield_to_the_last_continuous_view(cx: &mut TestAppContext) {
+    use butter_paper::application_shell::{OpeningZoom, ReadingPreferences};
+    let name = absolute_path("/documents/continuous-memory.pdf");
+    let (mut h, documents) = setup_tabs(cx, &UNIFORM_PAGES, &[&name]);
+    h.set_zoom(230.);
+    h.pan(-130., -230.);
+    let left = h.frame();
+    h.single_page_wheel_scrolls();
+    h.workspace.update(h.cx, |workspace, cx| {
+        workspace.close_document(documents[0], cx)
+    });
+    h.cx.update(|_, cx| {
+        ReadingPreferences::change(cx, |prefs| {
+            prefs.layout = PageViewMode::SinglePage;
+            prefs.zoom = OpeningZoom::ActualSize;
+        })
+    });
+    h.document = h.workspace.update(h.cx, |workspace, cx| {
+        workspace.open_path(PathBuf::from(&name), cx)
+    });
+    h.cx.run_until_parked();
+    h.settle();
+    let back = h.frame();
+    assert_eq!(back.mode, PageViewMode::Continuous);
+    assert_eq!(back.zoom, left.zoom);
+    assert!(
+        near(back.scroll.0, left.scroll.0) && near(back.scroll.1, left.scroll.1),
+        "{left:?} to {back:?}"
+    );
+    h.document = h.workspace.update(h.cx, |workspace, cx| {
+        workspace.open_path(PathBuf::from(absolute_path("/documents/unseen.pdf")), cx)
+    });
+    h.cx.run_until_parked();
+    h.settle();
+    let opened = h.frame();
+    assert_eq!(opened.mode, PageViewMode::SinglePage);
+    assert_eq!(opened.zoom, 100.);
+    let view = h.workspace.read_with(h.cx, |workspace, cx| {
+        workspace.document_view_state(h.document, cx).unwrap()
+    });
+    assert_eq!(
+        view.wheel_behavior(PageViewMode::SinglePage),
+        WheelBehavior::Scroll
+    );
+}
+
+#[gpui::test]
 fn quitting_keeps_the_pages_of_every_open_tab(cx: &mut TestAppContext) {
     let names = ["/documents/quit-a.pdf", "/documents/quit-b.pdf"].map(absolute_path);
     let (mut h, documents) = setup_tabs(cx, &UNIFORM_PAGES, &names.each_ref().map(String::as_str));

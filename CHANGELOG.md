@@ -4,6 +4,21 @@ All notable Butter Paper changes are recorded here.
 
 ## [Unreleased]
 
+## [0.7.5]
+
+- Set the starting zoom, page layout and cover page options for new PDFs
+  in Settings > Documents. Butter Paper remembers the page, scroll position,
+  zoom, layout and split view for your last 50 files.
+- Butter Paper remembers the window size, maximised state, sidebar widths,
+  thumbnail panel visibility and mouse wheel settings across restarts.
+- Create, edit and reuse signatures in one panel. Preview your name in
+  three cursive and three print styles, or choose an installed font.
+- Click a saved signature, then click the page to place it. Drag a corner
+  to resize it. You can still drag out the size as you place it.
+- Preview fonts in the font pickers while editing text.
+- Selecting text near the top or bottom of a multiline PDF form field
+  keeps the text still. Drag beyond the field to scroll.
+
 ## [0.7.4]
 
 - Snap settings and Signature open directly to the left of their buttons.

@@ -1370,7 +1370,10 @@ impl ApplicationCloseShell {
                     ApplicationCloseWorkspace::open_dialog(&workspace, window, cx);
                 }
                 if workspace.read(cx).has_quit_intent() {
-                    window.remove_window();
+                    let documents = workspace.read(cx).workspace().clone();
+                    documents.update(cx, |documents, cx| {
+                        documents.close_after_page_memory(window, cx);
+                    });
                 }
             });
         Self {

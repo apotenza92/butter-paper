@@ -328,6 +328,7 @@ use gpui_component::{
     progress::Progress,
     resizable::{ResizableState, h_resizable, resizable_panel},
     scroll::ScrollableElement as _,
+    select::{SearchableVec, Select, SelectEvent, SelectState},
     spinner::Spinner,
     tab::{Tab, TabBar},
     v_flex,
@@ -423,10 +424,14 @@ pub fn init_document_workspace_actions(cx: &mut App) {
     // Tool shortcuts change the pointer's meaning even while it is stationary.
     // GPUI's editor default hides it on typing and consumed keyboard actions.
     cx.set_cursor_hide_mode(gpui::CursorHideMode::Never);
-    // The typed-signature preview uses the same face the rasteriser embeds.
-    let _ = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
-        include_bytes!("../assets/fonts/Allura-Regular.ttf").as_slice(),
-    )]);
+    // Preview the faces we embed even on machines without them installed.
+    let _ = cx.text_system().add_fonts(
+        crate::local_signature::SignatureStyle::PRESETS
+            .iter()
+            .filter_map(crate::local_signature::SignatureStyle::bundled_data)
+            .map(std::borrow::Cow::Borrowed)
+            .collect(),
+    );
     crate::document_tab_bar::bind_template_picker_keys(cx);
     cx.bind_keys([
         KeyBinding::new("cmd-o", OpenPdf, Some(DOCUMENT_WORKSPACE_CONTEXT)),
@@ -3444,8 +3449,9 @@ pub struct DocumentWorkspace {
     signature_prepare_state: SignaturePrepareState,
     drawn_signature: DrawnSignature,
     signature_input_mode: SignatureInputMode,
-    /// Opening the Signature menu starts a phone QR session (the application
-    /// enables this; tests opt in so they make no relay requests).
+    signature_style: crate::local_signature::SignatureStyle,
+    editing_signature: Option<String>,
+    /// Optional phone-first entry point. Ordinary openings stay local.
     phone_signature_by_default: bool,
     /// The HTTPS relay phone signing goes through, when this build has one.
     phone_relay_origin: Option<String>,
@@ -3457,6 +3463,7 @@ pub struct DocumentWorkspace {
     signature_operation: Option<crate::phone_signature::SignatureOperation>,
     signature_camera_available: bool,
     signature_name_input: Option<Entity<InputState>>,
+    signature_font: Option<Entity<SelectState<SignatureFonts>>>,
     recent_documents: Entity<crate::recent_documents::RecentDocuments>,
     recent_documents_subscription: Option<Subscription>,
     /// Each file's remembered Single Page view pages, kept after its tab closes.
@@ -5209,6 +5216,20 @@ impl DocumentWorkspace {
                 },
             ),
         ];
+        cx.observe_global::<crate::application_shell::ReadingPreferences>(|workspace, cx| {
+            let prefs = crate::application_shell::ReadingPreferences::current(cx);
+            for session in &workspace.sessions {
+                session.update(cx, |session, _| {
+                    prefs.apply_wheel(&mut session.view_state);
+                    if let Some(split) = &mut session.split {
+                        prefs.apply_wheel(&mut split.other.view_state);
+                    }
+                });
+            }
+            workspace.sync_active_viewer_toolbar(cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe_global::<crate::application_settings::ApplicationUpdatePresentation>(|_, cx| {
             cx.notify()
         })
@@ -5406,6 +5427,8 @@ impl DocumentWorkspace {
             signature_prepare_state: SignaturePrepareState::Idle,
             drawn_signature: DrawnSignature::default(),
             signature_input_mode: SignatureInputMode::Draw,
+            signature_style: Default::default(),
+            editing_signature: None,
             phone_signature_by_default: false,
             phone_relay_origin: crate::phone_signature::configured_origin().ok(),
             viewport_cursor: CursorStyle::Arrow,
@@ -5413,6 +5436,7 @@ impl DocumentWorkspace {
             signature_operation: None,
             signature_camera_available: crate::camera_signature::helper_path().is_some(),
             signature_name_input: None,
+            signature_font: None,
             recent_documents: cx.new(|_| crate::recent_documents::RecentDocuments::default()),
             recent_documents_subscription: None,
             page_memory: cx.new(|_| crate::page_memory::PageMemory::default()),
@@ -5475,9 +5499,11 @@ impl DocumentWorkspace {
             viewer_toolbar,
             page_navigator,
             viewer_resizable,
-            left_sidebar_sizing: crate::sidebar_sizing::SidebarSizing::new(0),
-            right_sidebar_sizing: crate::sidebar_sizing::SidebarSizing::new(1),
-            left_panel: None,
+            left_sidebar_sizing: crate::sidebar_sizing::SidebarSizing::new(0, cx),
+            right_sidebar_sizing: crate::sidebar_sizing::SidebarSizing::new(1, cx),
+            left_panel: crate::application_shell::ReadingPreferences::current(cx)
+                .thumbnails
+                .then_some(search_panel::LeftPanel::Thumbnails),
             thumbnail_scroll: UniformListScrollHandle::new(),
             thumbnail_rows_shown: Rc::default(),
             thumbnail_scroll_settle: Duration::ZERO,
@@ -5583,15 +5609,17 @@ impl DocumentWorkspace {
             return;
         }
         let path = session.path.clone();
-        let current_page = session.current_page;
-        let page_views = session.view_state.page_views_for_memory(current_page);
-        let layout = crate::page_memory::FileLayout {
-            mode: session.view_state.mode(),
-            cover_alone: session.view_state.cover_alone(),
-            split_view: session.split.is_some(),
-        };
+        let view = session
+            .view_state
+            .restart_view(session.current_page)
+            .with_split_view(session.split.is_some());
+        self.page_memory
+            .update(cx, |memory, cx| memory.remember(path, view, cx));
+    }
+
+    pub(crate) fn close_after_page_memory(&self, window: &mut Window, cx: &mut App) {
         self.page_memory.update(cx, |memory, cx| {
-            memory.remember(path, current_page, page_views, layout, cx)
+            memory.close_after_publication(window, cx);
         });
     }
 
@@ -11295,6 +11323,26 @@ impl DocumentWorkspace {
         }
     }
 
+    fn opening_view(&self, path: &Path, cx: &App) -> Option<RestartView> {
+        self.page_memory
+            .read(cx)
+            .restart_view(path)
+            .or_else(|| crate::application_shell::ReadingPreferences::current(cx).initial_view())
+    }
+
+    // Opening already rendered page zero. Only fetch a second raster when
+    // restoring a different page, bounded by the current file's page count.
+    fn opening_page(
+        result: &Result<OpenedNativeDocument, String>,
+        view: Option<&RestartView>,
+    ) -> Option<(Arc<dyn NativeDocumentResource>, u32)> {
+        let opened = result.as_ref().ok()?;
+        let page = view?
+            .current_page()
+            .min(opened.page_sizes.len().saturating_sub(1) as u32);
+        (page != 0).then(|| (opened.resource.clone(), page))
+    }
+
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) -> DocumentId {
         let request = self.begin_open(path, cx);
         let document_id = request.document_id;
@@ -11306,14 +11354,21 @@ impl DocumentWorkspace {
             );
             return document_id;
         };
+        let view = self.opening_view(&request.path, cx);
         let task = cx.background_executor().spawn(async move {
             let result = opener.open(&request);
-            (request, result)
+            let page = Self::opening_page(&result, view.as_ref())
+                .map(|(resource, page)| resource.render_page(page, DEFAULT_PAGE_RENDER_WIDTH));
+            (request, result, view, page)
         });
         cx.spawn(async move |entity, cx| {
-            let (request, result) = task.await;
+            let (request, result, view, page) = task.await;
             let _ = entity.update(cx, |workspace, cx| {
                 workspace.apply_open_result(&request, result, cx);
+                if let Some(view) = view {
+                    workspace.apply_restart_view(document_id, view, page, cx);
+                    workspace.follow_paper_appearance(document_id, cx);
+                }
             });
         })
         .detach();
@@ -11422,35 +11477,19 @@ impl DocumentWorkspace {
                                     .then(|| view.clone())
                                 })
                         })
-                        .or_else(|| {
-                            workspace
-                                .page_memory
-                                .read(cx)
-                                .restart_view(&open_request.path)
-                        })
+                        .or_else(|| workspace.opening_view(&open_request.path, cx))
                 }) {
                     Ok(view) => view,
                     Err(_) => return,
                 };
-                let restored_page = match (&result, &restart_view) {
-                    (Ok(opened), Some(view)) => {
-                        let page_index = view
-                            .current_page()
-                            .min(opened.page_sizes.len().saturating_sub(1) as u32);
-                        if page_index == 0 {
-                            None
-                        } else {
-                            let resource = opened.resource.clone();
-                            Some(
-                                background
-                                    .spawn(async move {
-                                        resource.render_page(page_index, DEFAULT_PAGE_RENDER_WIDTH)
-                                    })
-                                    .await,
-                            )
-                        }
-                    }
-                    _ => None,
+                let restored_page = if let Some((resource, page)) =
+                    Self::opening_page(&result, restart_view.as_ref())
+                {
+                    Some(background.spawn(async move {
+                        resource.render_page(page, DEFAULT_PAGE_RENDER_WIDTH)
+                    }).await)
+                } else {
+                    None
                 };
                 let document_id = open_request.document_id;
                 let applied = entity.update(cx, |workspace, cx| {
@@ -12336,6 +12375,8 @@ impl DocumentWorkspace {
                 self.new_tab_open = false;
                 self.new_tab_return = None;
                 self.remember_recent_document(request.document_id, cx);
+                let prefs = crate::application_shell::ReadingPreferences::current(cx);
+                session.update(cx, |session, _| prefs.apply_wheel(&mut session.view_state));
                 self.restore_page_memory(request.document_id, cx);
                 self.check_document_signatures(request.document_id, cx);
                 if let Some(recovered) = startup_recovery {
@@ -12804,8 +12845,7 @@ impl DocumentWorkspace {
                 .configure(session.view_state.mode(), session.view_state.zoom_percent());
             let (scroll_x, scroll_y) = session.view_state.scroll();
             session.viewer.set_scroll(scroll_x, scroll_y);
-            // A view from the file memory (a two-page view or Continuous,
-            // no scroll kept) goes to the page left once laid out.
+            // Older file memories stored only the page number. Navigate once laid out.
             if view.mode() != PageViewMode::SinglePage
                 && view.scroll() == (0., 0.)
                 && page_index > 0
@@ -13617,6 +13657,13 @@ impl DocumentWorkspace {
         }
         session.update(cx, |session, cx| {
             session.view_state.set_wheel_behavior(mode, behavior);
+            crate::application_shell::ReadingPreferences::change(cx, |prefs| {
+                if mode.scrolls() {
+                    prefs.scrolling = behavior
+                } else {
+                    prefs.paged = behavior
+                }
+            });
             cx.notify();
         });
         cx.notify();
@@ -20050,6 +20097,7 @@ impl DocumentWorkspace {
             None => SignaturePrepareState::Idle,
             Some(Err(error)) => SignaturePrepareState::Error(error),
             Some(Ok(sanitized)) => {
+                self.signature_input_mode = SignatureInputMode::Image;
                 let asset = sanitized.into_asset();
                 match crate::document_session::decoded_asset_render_image(&asset, 1.) {
                     Some(image) => {
@@ -20062,6 +20110,77 @@ impl DocumentWorkspace {
         cx.notify();
     }
 
+    fn ensure_signature_font(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<SignatureFonts>> {
+        if let Some(font) = &self.signature_font {
+            return font.clone();
+        }
+        let choices = crate::system_fonts::SystemFonts::installed()
+            .families()
+            .into_iter()
+            .filter(|family| {
+                !crate::local_signature::SignatureStyle::PRESETS
+                    .iter()
+                    .any(|preset| preset.family() == family)
+            })
+            .map(|family| crate::property_controls::FontChoice(family.into()))
+            .collect::<Vec<_>>();
+        let font = cx.new(|cx| {
+            SelectState::new(SearchableVec::new(choices), None, window, cx).searchable(true)
+        });
+        cx.subscribe_in(
+            &font,
+            window,
+            |workspace, _, event: &SelectEvent<SignatureFonts>, window, cx| {
+                if let SelectEvent::Confirm(Some(family)) = event {
+                    workspace.choose_signature_style(
+                        crate::local_signature::SignatureStyle::Custom(family.to_string()),
+                        window,
+                        cx,
+                    );
+                }
+            },
+        )
+        .detach();
+        self.signature_font = Some(font.clone());
+        font
+    }
+
+    fn choose_signature_style(
+        &mut self,
+        style: crate::local_signature::SignatureStyle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.cancel_signature_operation(cx);
+        if let Some(font) = &self.signature_font {
+            let family = match &style {
+                crate::local_signature::SignatureStyle::Custom(name) => {
+                    Some(gpui::SharedString::from(name.clone()))
+                }
+                _ => None,
+            };
+            if font.read(cx).selected_value() != family.as_ref() {
+                font.update(cx, |picker, cx| match &family {
+                    Some(value) => picker.set_selected_value(value, window, cx),
+                    None => picker.set_selected_index(None, window, cx),
+                });
+            }
+        }
+        self.signature_style = style;
+        self.signature_input_mode = SignatureInputMode::Type;
+        self.signature_prepare_state = SignaturePrepareState::Idle;
+        if let Some(input) = &self.signature_name_input
+            && input.read(cx).value().is_empty()
+        {
+            input.update(cx, |input, cx| input.focus(window, cx));
+        }
+        cx.notify();
+    }
+
     fn ensure_signature_name_input(
         &mut self,
         window: &mut Window,
@@ -20071,6 +20190,15 @@ impl DocumentWorkspace {
             return input.clone();
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Type your name"));
+        cx.subscribe(&input, |workspace, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) && workspace.signature_popover_open {
+                workspace.cancel_signature_operation(cx);
+                workspace.signature_input_mode = SignatureInputMode::Type;
+                workspace.signature_prepare_state = SignaturePrepareState::Idle;
+                cx.notify();
+            }
+        })
+        .detach();
         self.signature_name_input = Some(input.clone());
         input
     }
@@ -20174,21 +20302,6 @@ impl DocumentWorkspace {
         (spacing, increment, angle)
     }
 
-    fn prepare_typed_signature(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let input = self
-            .signature_name_input
-            .as_ref()
-            .ok_or_else(|| "Typed signature input is unavailable.".to_owned())?;
-        let asset = TypedSignature::new(input.read(cx).value().as_ref())
-            .and_then(|signature| signature.rasterize())
-            .map_err(|error| error.to_string())?;
-        let image = crate::document_session::decoded_asset_render_image(&asset, 1.)
-            .ok_or_else(|| "Unable to process the typed signature.".to_owned())?;
-        self.signature_prepare_state =
-            SignaturePrepareState::Preview(SignaturePreview { asset, image });
-        Ok(())
-    }
-
     fn dismiss_signature_popover(
         &mut self,
         document_id: DocumentId,
@@ -20209,6 +20322,7 @@ impl DocumentWorkspace {
         self.signature_prepare_state = SignaturePrepareState::Idle;
         self.drawn_signature.clear();
         self.signature_input_mode = SignatureInputMode::Draw;
+        self.editing_signature = None;
         let name_input = self.signature_name_input.take();
         if let Some(window) = window {
             if let Some(input) = name_input {
@@ -20219,26 +20333,60 @@ impl DocumentWorkspace {
         cx.notify();
     }
 
-    fn arm_signature_placement(
+    fn finish_signature(
         &mut self,
+        save_only: bool,
         document_id: DocumentId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let asset = match &self.signature_prepare_state {
-            SignaturePrepareState::Preview(preview) => preview.asset.clone(),
-            _ => self
-                .drawn_signature
-                .rasterize()
-                .map_err(|error| error.to_string())?,
+        let (asset, source, typed) = match self.signature_input_mode {
+            SignatureInputMode::Type => {
+                let input = self
+                    .signature_name_input
+                    .as_ref()
+                    .ok_or("Enter your name.")?;
+                let signature = TypedSignature::new(input.read(cx).value().as_ref())
+                    .map_err(|error| error.to_string())?;
+                let asset = signature
+                    .rasterize_with(self.signature_style.clone())
+                    .map_err(|error| error.to_string())?;
+                (
+                    asset,
+                    RecentSignatureSource::Typed,
+                    Some((signature.name().to_owned(), self.signature_style.clone())),
+                )
+            }
+            SignatureInputMode::Draw => (
+                self.drawn_signature
+                    .rasterize()
+                    .map_err(|error| error.to_string())?,
+                RecentSignatureSource::Drawn,
+                None,
+            ),
+            SignatureInputMode::Image => {
+                let SignaturePrepareState::Preview(preview) = &self.signature_prepare_state else {
+                    return Err("Choose a signature image.".into());
+                };
+                (preview.asset.clone(), RecentSignatureSource::Image, None)
+            }
         };
-        let source = match self.signature_input_mode {
-            SignatureInputMode::Draw => RecentSignatureSource::Drawn,
-            SignatureInputMode::Type => RecentSignatureSource::Typed,
-            SignatureInputMode::Image => RecentSignatureSource::Image,
-        };
-        self.arm_signature_asset_placement(document_id, asset.clone(), window, cx)?;
-        self.remember_recent_signature(asset, source, cx);
+        let replace = self.editing_signature.clone();
+        if !save_only {
+            self.arm_signature_asset_placement(document_id, asset.clone(), window, cx)?;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        self.run_recent_signature_operation(
+            move |store| store.save_signature(asset, source, now, typed, replace.as_deref()),
+            "This signature could not be saved to Recent.",
+            cx,
+        );
+        if save_only {
+            self.editing_signature = None;
+        }
         Ok(())
     }
 
@@ -20315,6 +20463,7 @@ impl DocumentWorkspace {
             return false;
         }
         self.signature_prepare_state = SignaturePrepareState::Idle;
+        self.signature_input_mode = SignatureInputMode::Draw;
         let point = normalized_signature_point(position, bounds);
         if let Err(error) = self.drawn_signature.begin_stroke(point) {
             self.signature_prepare_state = SignaturePrepareState::Error(error.to_string());
@@ -22842,8 +22991,7 @@ impl DocumentWorkspace {
                         Ok::<PointerPhaseOutcome, String>(outcome)
                     },
                 )?;
-                // A dragged-out image is placed on release, as a clicked one
-                // is on the second press.
+                // A signature click and a dragged image both finish on release.
                 if tool == AnnotationTool::Image
                     && matches!(outcome, PointerPhaseOutcome::AnnotationCreated(_))
                 {
@@ -22857,6 +23005,9 @@ impl DocumentWorkspace {
         // A new Cloud+ or Callout drawn by a drag opens its caption for
         // typing, as one placed by two clicks does.
         if let Some(PointerPhaseOutcome::AnnotationCreated(id)) = outcome.as_ref() {
+            if tool == AnnotationTool::Image {
+                self.annotation_statuses.remove(&active.document_id);
+            }
             let target = match tool {
                 AnnotationTool::CloudPlus => {
                     Some(PendingTextEditorTarget::NewCloudPlus { id: id.clone() })
@@ -28554,63 +28705,177 @@ fn rail_tool_section(
         .into_any_element()
 }
 
+type SignatureFonts = SearchableVec<crate::property_controls::FontChoice>;
+
 fn signature_input_surface(
+    font: Entity<SelectState<SignatureFonts>>,
     mode: SignatureInputMode,
+    style: crate::local_signature::SignatureStyle,
     drawn_signature: DrawnSignature,
-    signature_name_input: Entity<InputState>,
+    input: Entity<InputState>,
     control: WeakEntity<DocumentWorkspace>,
-    border: gpui::Hsla,
-    background: gpui::Hsla,
-    muted_foreground: gpui::Hsla,
+    wide: bool,
     cx: &App,
 ) -> gpui::AnyElement {
-    match mode {
-        SignatureInputMode::Draw => {
-            drawn_signature_canvas(drawn_signature, control, border, background).into_any_element()
-        }
-        SignatureInputMode::Type => v_flex()
+    let value = input.read(cx).value();
+    let sample = if value.trim().is_empty() {
+        "Your signature".into()
+    } else {
+        value.clone()
+    };
+    use crate::local_signature::SignatureStyle;
+    let preview = |face: &SignatureStyle, width: f32| {
+        gpui::div()
+            .w_full()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_center()
+            .font_family(face.family().to_owned())
+            .text_size(px(
+                (width / sample.chars().count().max(1) as f32).clamp(11., 26.)
+            ))
+            .line_height(px(32.))
+            .child(sample.clone())
+    };
+    let preset = |(index, face): (usize, SignatureStyle)| {
+        let choose = control.clone();
+        accessible_icon_button(
+            Button::new(("signature-style", index)),
+            format!("Use {}", face.family()),
+        )
+        .outline()
+        .w_full()
+        .h(gpui::rems(2.75))
+        .debug_selector(move || format!("signature-style-{index}"))
+        .tooltip(face.family().to_owned())
+        .selected(mode == SignatureInputMode::Type && style == face)
+        .child(preview(&face, 235.))
+        .on_click(move |_, window, cx| {
+            let _ = choose.update(cx, |workspace, cx| {
+                workspace.choose_signature_style(face.clone(), window, cx);
+            });
+        })
+    };
+    let typed =
+        v_flex()
+            .min_w_0()
             .gap_2()
-            .child(gpui::div().text_sm().child("Type your signature"))
+            .child(
+                gpui::div()
+                    .id(DOCUMENT_SIGNATURE_MODE_TYPE_ID)
+                    .debug_selector(|| DOCUMENT_SIGNATURE_MODE_TYPE_ID.into())
+                    .text_sm()
+                    .font_semibold()
+                    .child("Type your name"),
+            )
             .child(
                 gpui::div()
                     .id(DOCUMENT_SIGNATURE_NAME_INPUT_ID)
                     .debug_selector(|| DOCUMENT_SIGNATURE_NAME_INPUT_ID.into())
                     .child(
-                        Input::new(&signature_name_input)
+                        Input::new(&input)
                             .accessibility_id(DOCUMENT_SIGNATURE_NAME_INPUT_ID)
                             .aria_label("Signature name"),
                     ),
             )
             .child(
-                // Electron's typed preview: the name in signature ink on paper.
                 gpui::div()
+                    .grid()
+                    .grid_cols(2)
+                    .gap_2()
                     .id(DOCUMENT_SIGNATURE_TYPED_PREVIEW_ID)
                     .debug_selector(|| DOCUMENT_SIGNATURE_TYPED_PREVIEW_ID.into())
-                    .h(crate::layout_metrics::scaled(112.))
-                    .w_full()
-                    .px_4()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .overflow_hidden()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(border)
-                    .bg(gpui::rgb(0xffffff))
-                    .font_family("Allura")
-                    .text_size(px(48.))
-                    .line_height(px(64.))
-                    .whitespace_nowrap()
-                    .text_color(gpui::rgb(0x111827))
-                    .child(signature_name_input.read(cx).value()),
+                    .children(["Cursive", "Print"].into_iter().enumerate().map(
+                        |(column, label)| {
+                            v_flex()
+                                .min_w_0()
+                                .gap_1()
+                                .child(
+                                    gpui::div()
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(label),
+                                )
+                                .children(
+                                    SignatureStyle::PRESETS
+                                        .into_iter()
+                                        .enumerate()
+                                        .skip(column * 3)
+                                        .take(3)
+                                        .map(preset),
+                                )
+                        },
+                    )),
             )
-            .into_any_element(),
-        SignatureInputMode::Image => gpui::div()
-            .text_sm()
-            .text_color(muted_foreground)
-            .child("Take your signature from a page, a screenshot, a file or your phone.")
-            .into_any_element(),
-    }
+            .child(
+                gpui::div()
+                    .id("signature-font")
+                    .debug_selector(|| "signature-font".into())
+                    .child(
+                        Select::new(&font)
+                            .placeholder("Choose a Custom Font")
+                            .search_placeholder("Search fonts")
+                            .menu_max_h(px(220.)),
+                    ),
+            )
+            .when(matches!(style, SignatureStyle::Custom(_)), |typed| {
+                if font.read(cx).selected_value().is_none() {
+                    return typed.child(gpui::div().text_sm().text_color(cx.theme().danger).child(
+                        format!("{} is unavailable. Choose another font.", style.family()),
+                    ));
+                }
+                let choose = control.clone();
+                typed.child(
+                    Button::new("signature-custom-preview")
+                        .outline()
+                        .w_full()
+                        .h(gpui::rems(2.75))
+                        .debug_selector(|| "signature-custom-preview".into())
+                        .selected(mode == SignatureInputMode::Type)
+                        .child(preview(&style, 480.))
+                        .on_click(move |_, window, cx| {
+                            let _ = choose.update(cx, |workspace, cx| {
+                                workspace.choose_signature_style(style.clone(), window, cx)
+                            });
+                        }),
+                )
+            });
+    let draw = v_flex()
+        .min_w_0()
+        .gap_2()
+        .child(
+            gpui::div()
+                .id(DOCUMENT_SIGNATURE_MODE_DRAW_ID)
+                .debug_selector(|| DOCUMENT_SIGNATURE_MODE_DRAW_ID.into())
+                .text_sm()
+                .font_semibold()
+                .child("Draw your signature"),
+        )
+        .child(drawn_signature_canvas(
+            drawn_signature,
+            control,
+            if mode == SignatureInputMode::Draw {
+                cx.theme().primary
+            } else {
+                cx.theme().border
+            },
+            cx.theme().background,
+        ))
+        .child(
+            gpui::div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("Draw with your mouse or trackpad."),
+        );
+    gpui::div()
+        .grid()
+        .grid_cols(if wide { 2 } else { 1 })
+        .gap_4()
+        .w_full()
+        .flex_none()
+        .child(typed)
+        .child(draw)
+        .into_any_element()
 }
 
 /// Wide enough for a signature's strokes, small enough that a letter page
@@ -28686,6 +28951,9 @@ fn recent_signature_section(
                         let group_id = format!("document-workspace-signature-recent-row-{id}");
                         let use_control = control.clone();
                         let remove_control = control.clone();
+                        let edit_control = control.clone();
+                        let edit_id = id.clone();
+                        let details = recent.signature.typed.clone();
                         h_flex()
                             .group(group_id.clone())
                             .gap_1()
@@ -28748,6 +29016,30 @@ fn recent_signature_section(
                                     }),
                                 format!("Use recent signature {}", index + 1),
                             ))
+                            .child(
+                                Button::new(("edit-signature", index))
+                                    .small()
+                                    .ghost()
+                                    .debug_selector(move || format!("edit-signature-{index}"))
+                                    .label(if details.is_some() { "Edit" } else { "Replace" })
+                                    .on_click(move |_, window, cx| {
+                                        let _ = edit_control.update(cx, |workspace, cx| {
+                                            workspace.clear_signature_input(cx);
+                                            workspace.editing_signature = Some(edit_id.clone());
+                                            let input =
+                                                workspace.ensure_signature_name_input(window, cx);
+                                            let (value, style) =
+                                                details.clone().unwrap_or_default();
+                                            workspace.choose_signature_style(style, window, cx);
+                                            input.update(cx, |field, cx| {
+                                                field.set_value(value, window, cx);
+                                                field.focus(window, cx);
+                                                field.select_all(window, cx);
+                                            });
+                                            cx.notify();
+                                        });
+                                    }),
+                            )
                             .child(accessible_icon_button(
                                 Button::new(remove_id.clone())
                                     .debug_selector(move || remove_id.clone())
@@ -28794,10 +29086,10 @@ fn recent_signature_section(
         .into_any_element()
 }
 
-/// Electron's 8:3 drawing pad across the 384 px popover's content width.
+/// The pad matches the raster proportions at the usual two-column width.
 const SIGNATURE_DRAW_CANVAS_HEIGHT: f32 = 132.;
 pub const DOCUMENT_SIGNATURE_TYPED_PREVIEW_ID: &str = "document-workspace-signature-typed-preview";
-const SIGNATURE_POPOVER_WIDTH: f32 = 384.;
+const SIGNATURE_POPOVER_WIDTH: f32 = 752.;
 
 /// macOS dims window chrome while the window is inactive, as native apps do;
 /// the first click on an inactive window only activates it.
@@ -28826,7 +29118,10 @@ fn annotation_tool_group(
     signature_prepare_state: SignaturePrepareState,
     drawn_signature: DrawnSignature,
     signature_input_mode: SignatureInputMode,
+    signature_style: crate::local_signature::SignatureStyle,
+    editing_signature: bool,
     signature_name_input: Entity<InputState>,
+    signature_font: Option<Entity<SelectState<SignatureFonts>>>,
     camera_available: bool,
     recent_signatures: Vec<RecentSignaturePreview>,
     recent_signatures_loading: bool,
@@ -28836,8 +29131,7 @@ fn annotation_tool_group(
 ) -> gpui::AnyElement {
     let signature_open_control = cx.entity().downgrade();
     let signature_content_control = cx.entity().downgrade();
-    let signature_canvas_border = cx.theme().border;
-    let signature_canvas_background = cx.theme().background;
+
     let signature_muted_foreground = cx.theme().muted_foreground;
     let signature_danger = cx.theme().danger;
     let signature_control = Popover::new(DOCUMENT_SIGNATURE_POPOVER_ID)
@@ -28883,12 +29177,12 @@ fn annotation_tool_group(
             let phone_control = signature_content_control.clone();
             let close_control = signature_content_control.clone();
             let add_control = signature_content_control.clone();
+            let save_control = signature_content_control.clone();
             let clear_control = signature_content_control.clone();
             let clear_name_input = signature_name_input.clone();
-            let draw_mode_control = signature_content_control.clone();
+
             let draw_here_control = signature_content_control.clone();
-            let type_mode_control = signature_content_control.clone();
-            let image_mode_control = signature_content_control.clone();
+            let wide = window.viewport_size().width >= window.rem_size() * 44.;
             let loading = matches!(
                 signature_prepare_state,
                 SignaturePrepareState::Loading | SignaturePrepareState::PhoneQr(_)
@@ -28904,7 +29198,11 @@ fn annotation_tool_group(
                 .w_full()
                 .gap_3()
                 .child(crate::property_controls::popover_header(
-                    "Signature",
+                    if editing_signature {
+                        "Edit signature"
+                    } else {
+                        "Signatures"
+                    },
                     close_icon_button("document-workspace-signature-close", "Close signature")
                         .on_click(move |_, window, cx| {
                             let _ = close_control.update(cx, |workspace, cx| {
@@ -28920,62 +29218,19 @@ fn annotation_tool_group(
                     signature_content_control.clone(),
                     signature_muted_foreground,
                     signature_danger,
-                ))
-                .child(
-                    ButtonGroup::new("document-workspace-signature-mode")
-                        .w_full()
-                        .outline()
-                        .child(
-                            Button::new(DOCUMENT_SIGNATURE_MODE_DRAW_ID)
-                                .debug_selector(|| DOCUMENT_SIGNATURE_MODE_DRAW_ID.into())
-                                .flex_1()
-                                .label("Draw")
-                                .selected(signature_input_mode == SignatureInputMode::Draw)
-                                .on_click(move |_, _, cx| {
-                                    let _ = draw_mode_control.update(cx, |workspace, cx| {
-                                        workspace.cancel_signature_operation(cx);
-                                        workspace.signature_input_mode = SignatureInputMode::Draw;
-                                        workspace.signature_prepare_state =
-                                            SignaturePrepareState::Idle;
-                                        cx.notify();
-                                    });
-                                }),
-                        )
-                        .child(
-                            Button::new(DOCUMENT_SIGNATURE_MODE_TYPE_ID)
-                                .debug_selector(|| DOCUMENT_SIGNATURE_MODE_TYPE_ID.into())
-                                .flex_1()
-                                .label("Type")
-                                .selected(signature_input_mode == SignatureInputMode::Type)
-                                .on_click(move |_, _, cx| {
-                                    let _ = type_mode_control.update(cx, |workspace, cx| {
-                                        workspace.cancel_signature_operation(cx);
-                                        workspace.signature_input_mode = SignatureInputMode::Type;
-                                        workspace.signature_prepare_state =
-                                            SignaturePrepareState::Idle;
-                                        workspace.drawn_signature.clear();
-                                        cx.notify();
-                                    });
-                                }),
-                        )
-                        .child(
-                            Button::new(DOCUMENT_SIGNATURE_MODE_IMAGE_ID)
-                                .debug_selector(|| DOCUMENT_SIGNATURE_MODE_IMAGE_ID.into())
-                                .flex_1()
-                                .label("Image")
-                                .selected(signature_input_mode == SignatureInputMode::Image)
-                                .on_click(move |_, _, cx| {
-                                    let _ = image_mode_control.update(cx, |workspace, cx| {
-                                        workspace.cancel_signature_operation(cx);
-                                        workspace.signature_input_mode = SignatureInputMode::Image;
-                                        workspace.signature_prepare_state =
-                                            SignaturePrepareState::Idle;
-                                        workspace.drawn_signature.clear();
-                                        cx.notify();
-                                    });
-                                }),
-                        ),
-                );
+                ));
+            if !loading && let Some(font) = signature_font.clone() {
+                content = content.child(signature_input_surface(
+                    font,
+                    signature_input_mode,
+                    signature_style.clone(),
+                    drawn_signature.clone(),
+                    signature_name_input.clone(),
+                    signature_content_control.clone(),
+                    wide,
+                    cx,
+                ));
+            }
             content = match &signature_prepare_state {
                 SignaturePrepareState::PhoneQr(image) => content.child(
                     v_flex()
@@ -28992,7 +29247,7 @@ fn annotation_tool_group(
                                 .debug_selector(|| DOCUMENT_SIGNATURE_DRAW_HERE_ID.into())
                                 .ghost()
                                 .small()
-                                .label("Draw here instead")
+                                .label("Draw Here Instead")
                                 .on_click(move |_, _, cx| {
                                     let _ = draw_here_control.update(cx, |workspace, cx| {
                                         workspace.cancel_signature_operation(cx);
@@ -29004,16 +29259,7 @@ fn annotation_tool_group(
                                 }),
                         ),
                 ),
-                SignaturePrepareState::Idle => content.child(signature_input_surface(
-                    signature_input_mode,
-                    drawn_signature.clone(),
-                    signature_name_input.clone(),
-                    signature_content_control.clone(),
-                    signature_canvas_border,
-                    signature_canvas_background,
-                    signature_muted_foreground,
-                    cx,
-                )),
+                SignaturePrepareState::Idle => content,
                 SignaturePrepareState::Loading => content.child(
                     h_flex()
                         .id(DOCUMENT_SIGNATURE_LOADING_ID)
@@ -29024,26 +29270,15 @@ fn annotation_tool_group(
                         .child(Spinner::new().small())
                         .child("Processing signature…"),
                 ),
-                SignaturePrepareState::Error(error) => content
-                    .child(signature_input_surface(
-                        signature_input_mode,
-                        drawn_signature.clone(),
-                        signature_name_input.clone(),
-                        signature_content_control.clone(),
-                        signature_canvas_border,
-                        signature_canvas_background,
-                        signature_muted_foreground,
-                        cx,
-                    ))
-                    .child(
-                        gpui::div()
-                            .id(DOCUMENT_SIGNATURE_ERROR_ALERT_ID)
-                            .debug_selector(|| DOCUMENT_SIGNATURE_ERROR_ALERT_ID.into())
-                            .child(Alert::error(
-                                "document-workspace-signature-error-alert-component",
-                                error.clone(),
-                            )),
-                    ),
+                SignaturePrepareState::Error(error) => content.child(
+                    gpui::div()
+                        .id(DOCUMENT_SIGNATURE_ERROR_ALERT_ID)
+                        .debug_selector(|| DOCUMENT_SIGNATURE_ERROR_ALERT_ID.into())
+                        .child(Alert::error(
+                            "document-workspace-signature-error-alert-component",
+                            error.clone(),
+                        )),
+                ),
                 SignaturePrepareState::Preview(preview) => content.child(
                     gpui::div()
                         .id(DOCUMENT_SIGNATURE_PREVIEW_ID)
@@ -29075,87 +29310,17 @@ fn annotation_tool_group(
             };
             let phone_pairing =
                 matches!(signature_prepare_state, SignaturePrepareState::PhoneQr(_));
-            let show_camera = !phone_pairing
-                && signature_input_mode == SignatureInputMode::Image
-                && camera_available;
-            let show_phone = !phone_pairing
-                && signature_input_mode != SignatureInputMode::Type
-                && crate::phone_signature::configured_origin().is_ok();
-            let show_choose = !phone_pairing && signature_input_mode == SignatureInputMode::Image;
-            // Where a signature can come from, two to a row: from the page
-            // or a screenshot first, as most signatures are already on
-            // screen somewhere.
+            let show_camera = !phone_pairing && camera_available;
+            let show_phone = !phone_pairing && crate::phone_signature::configured_origin().is_ok();
+            let show_choose = !phone_pairing;
             let mut source_buttons: Vec<gpui::AnyElement> = Vec::new();
-            if show_choose {
-                let page_control = choose_control.clone();
-                source_buttons.push(
-                    Button::new(DOCUMENT_SIGNATURE_FROM_PAGE_ID)
-                        .debug_selector(|| DOCUMENT_SIGNATURE_FROM_PAGE_ID.into())
-                        .outline()
-                        .flex_1()
-                        .label("From the page")
-                        .tooltip("Drag a box around a signature on a page")
-                        .disabled(loading)
-                        .on_click(move |_, window, cx| {
-                            let _ = page_control.update(cx, |workspace, cx| {
-                                workspace.begin_signature_capture(document_id, Some(window), cx);
-                            });
-                        })
-                        .into_any_element(),
-                );
-                let paste_control = choose_control.clone();
-                source_buttons.push(
-                    Button::new(DOCUMENT_SIGNATURE_PASTE_ID)
-                        .debug_selector(|| DOCUMENT_SIGNATURE_PASTE_ID.into())
-                        .outline()
-                        .flex_1()
-                        .label("Paste")
-                        .tooltip("Use a copied picture, such as a screenshot")
-                        .disabled(loading)
-                        .on_click(move |_, _, cx| {
-                            let _ = paste_control.update(cx, |workspace, cx| {
-                                workspace.paste_signature(cx);
-                            });
-                        })
-                        .into_any_element(),
-                );
-                source_buttons.push(
-                    Button::new(DOCUMENT_SIGNATURE_CHOOSE_IMAGE_ID)
-                        .outline()
-                        .flex_1()
-                        .debug_selector(|| DOCUMENT_SIGNATURE_CHOOSE_IMAGE_ID.into())
-                        .label("Choose file")
-                        .tooltip("A PNG, JPEG or PDF of your signature")
-                        .disabled(loading)
-                        .on_click(move |_, _, cx| {
-                            let _ = choose_control.update(cx, |workspace, cx| {
-                                workspace.begin_signature_selection(document_id, cx);
-                            });
-                        })
-                        .into_any_element(),
-                );
-            }
-            if show_camera {
-                source_buttons.push(
-                    Button::new("signature-camera")
-                        .outline()
-                        .flex_1()
-                        .label("Use camera")
-                        .disabled(loading)
-                        .on_click(move |_, _, cx| {
-                            let _ = camera_control.update(cx, |workspace, cx| {
-                                workspace.begin_platform_signature(document_id, None, cx)
-                            });
-                        })
-                        .into_any_element(),
-                );
-            }
             if show_phone {
                 source_buttons.push(
                     Button::new("signature-phone")
+                        .debug_selector(|| "signature-phone".into())
                         .outline()
-                        .flex_1()
-                        .label("Use phone")
+                        .flex_auto()
+                        .label("Use Phone")
                         .disabled(loading)
                         .on_click(move |_, _, cx| {
                             let mode = if signature_input_mode == SignatureInputMode::Draw {
@@ -29170,19 +29335,94 @@ fn annotation_tool_group(
                         .into_any_element(),
                 );
             }
-            let mut source_rows = Vec::new();
-            let mut buttons = source_buttons.into_iter();
-            while let Some(first) = buttons.next() {
-                let mut row = h_flex().w_full().gap_2().child(first);
-                if let Some(second) = buttons.next() {
-                    row = row.child(second);
-                }
-                source_rows.push(row);
+            if show_choose {
+                let page_control = choose_control.clone();
+                source_buttons.push(
+                    Button::new(DOCUMENT_SIGNATURE_FROM_PAGE_ID)
+                        .debug_selector(|| DOCUMENT_SIGNATURE_FROM_PAGE_ID.into())
+                        .outline()
+                        .flex_auto()
+                        .label("Screenshot from Page")
+                        .tooltip("Drag a box around a signature on a page")
+                        .disabled(loading)
+                        .on_click(move |_, window, cx| {
+                            let _ = page_control.update(cx, |workspace, cx| {
+                                workspace.begin_signature_capture(document_id, Some(window), cx);
+                            });
+                        })
+                        .into_any_element(),
+                );
             }
-            let sources = v_flex().w_full().gap_2().children(source_rows);
+            if show_camera {
+                source_buttons.push(
+                    Button::new("signature-camera")
+                        .debug_selector(|| "signature-camera".into())
+                        .outline()
+                        .flex_auto()
+                        .label("Use Webcam")
+                        .disabled(loading)
+                        .on_click(move |_, _, cx| {
+                            let _ = camera_control.update(cx, |workspace, cx| {
+                                workspace.begin_platform_signature(document_id, None, cx)
+                            });
+                        })
+                        .into_any_element(),
+                );
+            }
+            if show_choose {
+                let paste_control = choose_control.clone();
+                source_buttons.push(
+                    Button::new(DOCUMENT_SIGNATURE_CHOOSE_IMAGE_ID)
+                        .outline()
+                        .flex_auto()
+                        .debug_selector(|| DOCUMENT_SIGNATURE_CHOOSE_IMAGE_ID.into())
+                        .label("Choose File")
+                        .tooltip("A PNG, JPEG or PDF of your signature")
+                        .disabled(loading)
+                        .on_click(move |_, _, cx| {
+                            let _ = choose_control.update(cx, |workspace, cx| {
+                                workspace.begin_signature_selection(document_id, cx);
+                            });
+                        })
+                        .into_any_element(),
+                );
+                source_buttons.push(
+                    Button::new(DOCUMENT_SIGNATURE_PASTE_ID)
+                        .debug_selector(|| DOCUMENT_SIGNATURE_PASTE_ID.into())
+                        .outline()
+                        .flex_auto()
+                        .label("Paste from Clipboard")
+                        .tooltip("Use a copied picture, such as a screenshot")
+                        .disabled(loading)
+                        .on_click(move |_, _, cx| {
+                            let _ = paste_control.update(cx, |workspace, cx| {
+                                workspace.paste_signature(cx);
+                            });
+                        })
+                        .into_any_element(),
+                );
+            }
+            // Share spare space after measuring the longer screenshot and clipboard labels.
+            let sources = if wide {
+                h_flex().flex_wrap()
+            } else {
+                gpui::div().grid().grid_cols(2)
+            }
+            .gap_2()
+            .w_full()
+            .children(source_buttons);
             let content = content
                 .when(show_camera || show_phone || show_choose, |content| {
-                    content.child(sources)
+                    content
+                        .child(
+                            gpui::div()
+                                .id(DOCUMENT_SIGNATURE_MODE_IMAGE_ID)
+                                .debug_selector(|| DOCUMENT_SIGNATURE_MODE_IMAGE_ID.into())
+                                .text_sm()
+                                .font_semibold()
+                                .child("Import a signature"),
+                        )
+                        .child(sources)
                 })
                 .when(!phone_pairing, |content| {
                     content.child(
@@ -29195,35 +29435,63 @@ fn annotation_tool_group(
                                     .outline()
                                     .flex_1()
                                     .label("Clear")
-                                    .disabled(loading || !has_signature)
+                                    .disabled(loading || (!has_signature && !editing_signature))
                                     .on_click(move |_, window, cx| {
                                         clear_name_input.update(cx, |input, cx| {
                                             input.set_value("", window, cx);
                                         });
                                         let _ = clear_control.update(cx, |workspace, cx| {
+                                            workspace.editing_signature = None;
                                             workspace.clear_signature_input(cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("signature-save")
+                                    .debug_selector(|| "signature-save".into())
+                                    .outline()
+                                    .flex_1()
+                                    .label(if editing_signature {
+                                        "Save Changes"
+                                    } else {
+                                        "Save"
+                                    })
+                                    .disabled(
+                                        loading
+                                            || !has_signature
+                                            || recent_signatures_loading
+                                            || recent_signature_storage_issue.is_some(),
+                                    )
+                                    .on_click(move |_, window, cx| {
+                                        let _ = save_control.update(cx, |workspace, cx| {
+                                            if let Err(error) = workspace.finish_signature(
+                                                true,
+                                                document_id,
+                                                window,
+                                                cx,
+                                            ) {
+                                                workspace.signature_prepare_state =
+                                                    SignaturePrepareState::Error(error);
+                                                cx.notify();
+                                            }
                                         });
                                     }),
                             )
                             .child(
                                 Button::new(DOCUMENT_SIGNATURE_ADD_ID)
                                     .debug_selector(|| DOCUMENT_SIGNATURE_ADD_ID.into())
-                                    .label("Add signature")
+                                    .label(if editing_signature {
+                                        "Save and Place"
+                                    } else {
+                                        "Place Signature"
+                                    })
                                     .primary()
                                     .flex_1()
                                     .disabled(loading || !has_signature)
                                     .on_click(move |_, window, cx| {
                                         let _ = add_control.update(cx, |workspace, cx| {
-                                            if signature_input_mode == SignatureInputMode::Type
-                                                && let Err(error) =
-                                                    workspace.prepare_typed_signature(cx)
-                                            {
-                                                workspace.signature_prepare_state =
-                                                    SignaturePrepareState::Error(error);
-                                                cx.notify();
-                                                return;
-                                            }
-                                            if let Err(error) = workspace.arm_signature_placement(
+                                            if let Err(error) = workspace.finish_signature(
+                                                false,
                                                 document_id,
                                                 window,
                                                 cx,
@@ -29244,7 +29512,7 @@ fn annotation_tool_group(
                 .debug_selector(|| "document-workspace-signature-content".into())
                 .w(
                     crate::layout_metrics::scaled_px(SIGNATURE_POPOVER_WIDTH, window.rem_size())
-                        .min(window.viewport_size().width - px(16.)),
+                        .min(window.viewport_size().width - px(48.)),
                 )
                 .max_h(crate::popup_placement::rail_content_height(window))
                 .child(
@@ -29948,6 +30216,9 @@ impl Render for DocumentWorkspace {
         self.page_interactions.clear();
         let page_scale_control = self.ensure_page_scale_control(window, cx);
         let signature_name_input = self.ensure_signature_name_input(window, cx);
+        let signature_font = self
+            .signature_popover_open
+            .then(|| self.ensure_signature_font(window, cx));
         let (snap_grid_spacing_input, snap_dimension_increment_input, snap_angle_custom_input) =
             self.ensure_semantic_snap_inputs(window, cx);
         let rectangle_property_inspector = self.ensure_rectangle_property_inspector(window, cx);
@@ -31256,7 +31527,10 @@ impl Render for DocumentWorkspace {
             self.signature_prepare_state.clone(),
             self.drawn_signature.clone(),
             self.signature_input_mode,
+            self.signature_style.clone(),
+            self.editing_signature.is_some(),
             signature_name_input,
+            signature_font,
             self.signature_camera_available,
             self.recent_signatures.clone(),
             self.recent_signatures_loading,

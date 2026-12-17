@@ -13,15 +13,15 @@ use butter_paper::document_resource::{
     NativeDocumentResource, OpenedNativeDocument, RasterSurface, ThumbnailSurface,
 };
 use butter_paper::document_workspace::{
-    DOCUMENT_FORM_CHOICE_MENU_ID, DocumentId, DocumentWorkspace, document_annotation_layer_id,
-    init_document_workspace_actions,
+    DOCUMENT_FORM_CHOICE_MENU_ID, DOCUMENT_FORM_FIELD_EDITOR_ID, DocumentId, DocumentWorkspace,
+    document_annotation_layer_id, init_document_workspace_actions,
 };
 use butter_paper::page_view_control::PageViewMode;
 use butter_paper::pdf_forms::{FormFieldEdit, FormLayer, FormValue, extract_form_layer};
 use butter_paper::pdf_links::{LinkLayer, LinkTarget, PdfLink};
 use butter_paper::pdf_worker::DocumentEdits;
 use gpui::{AppContext as _, Modifiers, MouseButton, Pixels, Point, TestAppContext, point, px};
-use gpui_component::Root;
+use gpui_component::{Root, WindowExt as _};
 
 const PAGE: (f32, f32) = (595.3, 841.9);
 
@@ -233,6 +233,57 @@ fn value_of(
             .unwrap()
             .1
     })
+}
+
+#[gpui::test]
+fn dragging_along_the_first_visible_form_line_keeps_the_text_still(cx: &mut TestAppContext) {
+    let (_workspace, document_id, _, cx) = form_workspace(cx);
+    let at = widget_centre(cx, document_id, "AccessNotes", 0);
+    click(cx, at);
+    cx.simulate_input(&"The garden gate and the courtyard need repairs. ".repeat(60));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let input = cx.update(|window, cx| {
+        window
+            .focused_input(cx)
+            .unwrap()
+            .as_textarea()
+            .unwrap()
+            .clone()
+    });
+    let bounds = cx.debug_bounds(DOCUMENT_FORM_FIELD_EDITOR_ID).unwrap();
+    let height = cx.read(|cx| input.read(cx).line_height().unwrap());
+    input.update(cx, |input, cx| {
+        input.set_scroll_offset(point(px(0.), -height * 8.), cx)
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let offset = |cx: &mut gpui::VisualTestContext| cx.read(|cx| input.read(cx).scroll_offset().y);
+    let before = offset(cx);
+    assert!(before < -height);
+    let start = bounds.origin + point(px(12.), height * 0.75);
+    let end = start + point(px(48.), px(0.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(160));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(offset(cx), before);
+    let selection = cx.read(|cx| input.read(cx).selected_range());
+    assert!(
+        !selection.is_empty() && selection.len() < 48,
+        "{selection:?}"
+    );
+
+    // Deliberately crossing the edge still extends the selection by scrolling.
+    let outside = point(end.x, bounds.top() - px(10.));
+    cx.simulate_mouse_move(outside, Some(MouseButton::Left), Modifiers::default());
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+    assert!(offset(cx) > before);
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::default());
 }
 
 #[gpui::test]

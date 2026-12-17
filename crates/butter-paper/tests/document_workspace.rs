@@ -39121,6 +39121,22 @@ fn local_signature_popover_sanitizes_previews_arms_and_places_once(cx: &mut Test
     cx.simulate_click(image_mode.center(), Modifiers::default());
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let choose = cx.debug_bounds(DOCUMENT_SIGNATURE_CHOOSE_IMAGE_ID).unwrap();
+    let sources = [
+        "signature-phone",
+        DOCUMENT_SIGNATURE_FROM_PAGE_ID,
+        "signature-camera",
+        DOCUMENT_SIGNATURE_CHOOSE_IMAGE_ID,
+        DOCUMENT_SIGNATURE_PASTE_ID,
+    ];
+    let positions = sources
+        .into_iter()
+        .filter_map(|id| cx.debug_bounds(id))
+        .map(|bounds| (bounds.origin.y, bounds.origin.x))
+        .collect::<Vec<_>>();
+    assert!(
+        positions.len() >= 3 && positions.is_sorted(),
+        "{positions:?}"
+    );
     cx.simulate_click(choose.center(), Modifiers::default());
     assert!(cx.did_prompt_for_paths());
     cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -39182,13 +39198,7 @@ fn local_signature_popover_sanitizes_previews_arms_and_places_once(cx: &mut Test
         (layer.top().max(px(0.)) + visible_bottom) / 2.,
     );
     cx.simulate_click(placement, Modifiers::default());
-    cx.simulate_event(MouseDownEvent {
-        button: MouseButton::Left,
-        position: point(placement.x + px(120.), placement.y + px(40.)),
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    });
+
     let (tool, status, snapshot) = workspace.read_with(cx, |workspace, cx| {
         (
             workspace.annotation_tool(request.document_id, cx),
@@ -39390,13 +39400,8 @@ fn local_signature_draws_clears_and_arms_from_real_canvas(cx: &mut TestAppContex
     let layer_id = Box::leak(document_annotation_layer_id(request.document_id, 0).into_boxed_str());
     let layer = cx.debug_bounds(layer_id).unwrap();
     let placement = layer.center();
-    // A signature is placed in the box drawn for it, one corner then the other.
     cx.simulate_click(placement, Modifiers::default());
-    cx.simulate_mouse_down(
-        point(placement.x + px(120.), placement.y + px(40.)),
-        MouseButton::Left,
-        Modifiers::default(),
-    );
+
     let placed = workspace
         .read_with(cx, |workspace, cx| {
             workspace.annotation_snapshot(request.document_id, cx)
@@ -39623,6 +39628,10 @@ fn local_signature_typed_mode_uses_the_shared_placement_path(cx: &mut TestAppCon
         "typing a signature must not select a canvas tool"
     );
     cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("signature-font").is_some());
+    let print = cx.debug_bounds("signature-style-4").expect("print preset");
+    cx.simulate_click(print.center(), Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
     let add = cx
         .debug_bounds(DOCUMENT_SIGNATURE_ADD_ID)
         .expect("typed signature must become addable");
@@ -39639,19 +39648,20 @@ fn local_signature_typed_mode_uses_the_shared_placement_path(cx: &mut TestAppCon
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let layer_id = Box::leak(document_annotation_layer_id(request.document_id, 0).into_boxed_str());
     let placement = cx.debug_bounds(layer_id).unwrap().center();
-    // A signature is placed in the box drawn for it, one corner then the other.
     cx.simulate_click(placement, Modifiers::default());
-    cx.simulate_mouse_down(
-        point(placement.x + px(120.), placement.y + px(40.)),
-        MouseButton::Left,
-        Modifiers::default(),
-    );
+
     let placed = workspace
         .read_with(cx, |workspace, cx| {
             workspace.annotation_snapshot(request.document_id, cx)
         })
         .unwrap();
     assert_eq!((placed.images.len(), placed.undo_depth), (1, 1));
+    let expected =
+        butter_paper::local_signature::TypedSignature::new("test signature vtrepcq lahkigCNPL")
+            .unwrap()
+            .rasterize_with(butter_paper::local_signature::SignatureStyle::Tinos)
+            .unwrap();
+    assert_eq!(placed.images[0].asset().id(), expected.id());
     assert!(placed.images[0].aspect_locked);
     assert_eq!(keys.writes.load(Ordering::SeqCst), 1);
     assert!(
@@ -39840,14 +39850,13 @@ fn local_signature_adapter_places_once_selected_and_aspect_locked_with_one_histo
     let id = MarkupId::new("signature:local-file-1").unwrap();
     adapter.queue_next_annotation_id(id.clone());
 
-    // A 4:1 signature drawn into a 280 x 80 box fills its width.
+    // Dragging still fits the ink to the chosen box.
+    let start = PdfPoint::new(300., 700.).unwrap();
+    let end = PdfPoint::new(580., 780.).unwrap();
+    adapter.pointer_down(91, 0, 1, start, 0.).unwrap();
+    adapter.pointer_move(1, end).unwrap();
     assert_eq!(
-        draw_image(
-            &mut adapter,
-            91,
-            PdfPoint::new(300., 700.).unwrap(),
-            PdfPoint::new(580., 780.).unwrap()
-        ),
+        adapter.pointer_up(1, end).unwrap(),
         PointerPhaseOutcome::AnnotationCreated(id.clone())
     );
     let snapshot = adapter.snapshot(91).unwrap();
@@ -39896,11 +39905,11 @@ fn local_signature_locked_extreme_aspect_uses_one_scale_while_regular_keeps_lega
     let placed = &snapshot.images[0];
     assert_eq!(snapshot.selected_id.as_ref(), Some(&id));
     assert!(placed.aspect_locked);
-    assert!((placed.rect.width - 275.4).abs() < 0.000_001);
-    assert!((placed.rect.height - 11.016).abs() < 0.000_001);
+    assert!((placed.rect.width - 144.).abs() < 0.000_001);
+    assert!((placed.rect.height - 5.76).abs() < 0.000_001);
     assert!((placed.rect.width / placed.rect.height - 25.).abs() < 0.000_001);
-    assert!((placed.rect.x - 168.3).abs() < 0.000_001);
-    assert!((placed.rect.y - 390.492).abs() < 0.000_001);
+    assert!((placed.rect.x - 234.).abs() < 0.000_001);
+    assert!((placed.rect.y - 393.12).abs() < 0.000_001);
     assert_eq!(signature.history_depths(92), (1, 0));
 
     let mut regular = AnnotationAdapter::default();
@@ -40097,13 +40106,7 @@ fn real_signature_image_save_close_and_fresh_workspace_reopen(cx: &mut TestAppCo
         page_origin.y + px((792. - 396.) * render_scale),
     );
     cx.simulate_click(placement, Modifiers::default());
-    cx.simulate_event(MouseDownEvent {
-        button: MouseButton::Left,
-        position: point(placement.x + px(120.), placement.y + px(40.)),
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    });
+
     let placed = workspace
         .read_with(cx, |workspace, cx| {
             workspace.annotation_snapshot(document_id, cx)
@@ -40122,14 +40125,9 @@ fn real_signature_image_save_close_and_fresh_workspace_reopen(cx: &mut TestAppCo
     let expected_image = placed.images[0].clone();
     assert_eq!(expected_image.id, expected_id);
     assert_eq!(expected_image.page_index, 0);
-    // The signature hangs from the first corner clicked, filling the drawn
-    // box's width or height.
-    assert!((expected_image.rect.x - 306.).abs() <= 0.01);
-    assert!((expected_image.rect.y + expected_image.rect.height - 396.).abs() <= 0.01);
-    assert!(
-        (expected_image.rect.width - 120. / f64::from(render_scale)).abs() <= 0.01
-            || (expected_image.rect.height - 40. / f64::from(render_scale)).abs() <= 0.01
-    );
+    assert!((expected_image.rect.x + expected_image.rect.width / 2. - 306.).abs() <= 0.01);
+    assert!((expected_image.rect.y + expected_image.rect.height / 2. - 396.).abs() <= 0.01);
+    assert!((expected_image.rect.width - 144.).abs() <= 0.01);
     assert!(expected_image.aspect_locked && !expected_image.locked);
     assert_eq!(expected_image.asset().id(), expected_asset.id());
     assert_eq!(expected_image.asset().width_px(), expected_asset.width_px());
@@ -47899,13 +47897,8 @@ fn recent_signature_workspace_renders_order_reuses_and_confirms_removal(cx: &mut
     let layer_id: &'static str =
         Box::leak(document_annotation_layer_id(request.document_id, 0).into_boxed_str());
     let centre = cx.debug_bounds(layer_id).unwrap().center();
-    // A signature is placed in the box drawn for it, one corner then the other.
     cx.simulate_click(centre, Modifiers::default());
-    cx.simulate_mouse_down(
-        point(centre.x + px(120.), centre.y + px(40.)),
-        MouseButton::Left,
-        Modifiers::default(),
-    );
+
     let snapshot = workspace.read_with(cx, |workspace, cx| {
         workspace
             .annotation_snapshot(request.document_id, cx)

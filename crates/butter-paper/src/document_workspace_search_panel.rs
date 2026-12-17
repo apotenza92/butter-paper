@@ -728,6 +728,11 @@ impl DocumentWorkspace {
     /// A rail button: its panel opens, or closes when it is open. The other
     /// panel gives way at the same width.
     pub(super) fn toggle_left_panel(&mut self, panel: LeftPanel, cx: &mut Context<Self>) {
+        if panel == LeftPanel::Thumbnails {
+            crate::application_shell::ReadingPreferences::change(cx, |prefs| {
+                prefs.thumbnails = self.left_panel != Some(panel)
+            });
+        }
         self.left_panel = if self.left_panel == Some(panel) {
             None
         } else {

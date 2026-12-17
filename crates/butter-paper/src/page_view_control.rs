@@ -37,7 +37,7 @@ pub const PAGED_VIEWS_MENU_ID: &str = "viewer-paged-views-menu";
 /// Single Page) and two show pairs (Two Pages Continuous and Two Pages).
 /// Two of them scroll through every page or pair (Continuous and Two Pages
 /// Continuous) and two show one page or pair at a time.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum PageViewMode {
     Continuous,
     SinglePage,
@@ -116,7 +116,7 @@ impl PageViewMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum WheelBehavior {
     Scroll,
     Zoom,

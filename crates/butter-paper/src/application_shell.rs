@@ -109,6 +109,10 @@ gpui::actions!(
 /// The application-shell preferences that survive a normal relaunch.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ApplicationShellPreferences {
+    #[serde(default)]
+    pub reading: ReadingPreferences,
+    #[serde(default)]
+    pub window_size: Option<(u32, u32, bool)>,
     menu_bar_visible: bool,
     /// The interface size. Users cannot change it for now (decisions.md,
     /// "Interface size"): load ignores a stored level and save writes the
@@ -140,6 +144,73 @@ pub struct ApplicationShellPreferences {
     /// Appearance. Match System until set.
     #[serde(default)]
     app_appearance: AppAppearance,
+}
+
+use crate::page_view_control::{PageViewMode, WheelBehavior};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub enum OpeningZoom {
+    #[default]
+    FitWidth,
+    FitPage,
+    ActualSize,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ReadingPreferences {
+    pub layout: PageViewMode,
+    pub zoom: OpeningZoom,
+    pub cover_alone: bool,
+    pub scrolling: WheelBehavior,
+    pub paged: WheelBehavior,
+    pub thumbnails: bool,
+    pub sidebar_widths: [u16; 2],
+}
+impl Default for ReadingPreferences {
+    fn default() -> Self {
+        Self {
+            layout: PageViewMode::Continuous,
+            zoom: OpeningZoom::FitWidth,
+            cover_alone: false,
+            scrolling: WheelBehavior::Scroll,
+            paged: WheelBehavior::Zoom,
+            thumbnails: false,
+            sidebar_widths: [300; 2],
+        }
+    }
+}
+impl gpui::Global for ReadingPreferences {}
+impl ReadingPreferences {
+    pub fn current(cx: &gpui::App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+    pub fn change(cx: &mut gpui::App, update: impl FnOnce(&mut Self)) {
+        let mut prefs = Self::current(cx);
+        update(&mut prefs);
+        if prefs != Self::current(cx) {
+            cx.set_global(prefs);
+            cx.refresh_windows();
+        }
+    }
+    pub fn initial_view(self) -> Option<crate::native_document_view_state::RestartView> {
+        use crate::native_document_view_state::{RestartView, RestartZoom};
+        let zoom = match self.zoom {
+            OpeningZoom::FitWidth => RestartZoom::FitWidth,
+            OpeningZoom::FitPage => RestartZoom::FitPage,
+            OpeningZoom::ActualSize => RestartZoom::Manual(100.),
+        };
+        let view =
+            RestartView::new(0, self.layout, zoom, 0., 0.).with_cover_alone(self.cover_alone);
+        (view != RestartView::default()).then_some(view)
+    }
+    pub fn apply_wheel(
+        self,
+        state: &mut crate::native_document_view_state::NativeDocumentViewState,
+    ) {
+        state.set_wheel_behavior(PageViewMode::Continuous, self.scrolling);
+        state.set_wheel_behavior(PageViewMode::SinglePage, self.paged);
+    }
 }
 
 /// Application-wide copy of the Zoom speed preference.
@@ -305,6 +376,8 @@ impl LockImageProportions {
 impl Default for ApplicationShellPreferences {
     fn default() -> Self {
         Self {
+            reading: ReadingPreferences::default(),
+            window_size: None,
             menu_bar_visible: true,
             ui_zoom_level: APPLICATION_UI_ZOOM_DEFAULT_LEVEL,
             reverse_scroll_zoom: false,
@@ -864,7 +937,35 @@ mod tests {
 
         let mut preferences = ApplicationShellPreferences::default();
         preferences.set_menu_bar_visible(false);
+        preferences.reading = ReadingPreferences {
+            layout: PageViewMode::TwoPages,
+            zoom: OpeningZoom::ActualSize,
+            cover_alone: true,
+            scrolling: WheelBehavior::Zoom,
+            paged: WheelBehavior::Scroll,
+            thumbnails: true,
+            sidebar_widths: [352, 284],
+        };
+        preferences.window_size = Some((1440, 903, true));
         store.save(preferences).unwrap();
+        let prefs = store.load().unwrap().reading;
+        let view = prefs.initial_view().unwrap();
+        assert_eq!(view.mode(), PageViewMode::TwoPages);
+        assert!(view.cover_alone());
+        assert_eq!(
+            view.zoom(),
+            crate::native_document_view_state::RestartZoom::Manual(100.)
+        );
+        let mut state = crate::native_document_view_state::NativeDocumentViewState::default();
+        prefs.apply_wheel(&mut state);
+        assert_eq!(
+            state.wheel_behavior(PageViewMode::TwoPagesContinuous),
+            WheelBehavior::Zoom
+        );
+        assert_eq!(
+            state.wheel_behavior(PageViewMode::SinglePage),
+            WheelBehavior::Scroll
+        );
 
         assert_eq!(store.load().unwrap(), preferences);
     }

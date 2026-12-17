@@ -19,6 +19,21 @@ expect-dialog 0 closed
 os-click-id 0 document-status-bar
 activate 0
 
+# Signature opens locally with all three entry points immediately available.
+os-click-id 0 document-workspace-signature-tool
+wait 500
+expect-shown 0 document-workspace-signature-name-input
+expect-shown 0 document-workspace-signature-canvas
+expect-shown 0 signature-style-1
+expect-shown 0 signature-style-4
+expect-shown 0 signature-font
+os-click-id 0 document-workspace-signature-name-input
+type 0 Alex Smith
+os-click-id 0 signature-style-1
+key 0 escape
+wait 500
+expect-hidden 0 document-workspace-signature-name-input
+
 # Merge documents: Cancel, a press beside it and Escape each close it.
 merge-documents
 wait 1000
@@ -346,5 +361,27 @@ drop-files 0 600 450 @copy
 wait 2000
 expect-tabs 0 2
 shot dropped-on-page
+
+# Drag across the first visible line of a scrolled, multiline form field.
+# The text beneath the pointer should stay still between the two captures.
+drop-files 0 600 450 crates/butter-paper/tests/fixtures/forms/libreoffice.pdf
+wait 2000
+shot form-ready
+page-click 0 1 100 612
+wait 300
+expect-shown 0 document-form-field-editor
+type 0 Check the entry gate and the fence along the path. The garden needs a new latch. Inspect the lock before leaving. Confirm access with the site manager. Please leave the keys with reception. Use the west gate for deliveries. Finish the inspection before noon. Return to the main entrance and check the remaining items.
+wait 400
+shot form-before-drag
+page-down 0 1 80 627
+page-hold 0 1 120 627
+wait 350
+shot form-drag
+page-up 0 1 120 627
+key 0 secondary-a
+key 0 backspace
+key 0 escape
+wait 400
+expect-hidden 0 document-form-field-editor
 
 quit

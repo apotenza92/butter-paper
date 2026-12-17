@@ -21,6 +21,8 @@ use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::annotation_model::DecodedRgbaAsset;
 
+pub type TypedDetails = (String, crate::local_signature::SignatureStyle);
+
 pub const RECENT_SIGNATURES_FILE_NAME: &str = "recent-signatures.v1.enc";
 pub const MAX_RECENT_SIGNATURES: usize = 5;
 
@@ -45,6 +47,7 @@ pub enum RecentSignatureSource {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecentSignature {
+    pub typed: Option<TypedDetails>,
     id: String,
     last_used_at_ms: u64,
     source: RecentSignatureSource,
@@ -199,7 +202,18 @@ impl RecentSignatureStore {
         source: RecentSignatureSource,
         now_ms: u64,
     ) -> Result<RecentSignaturesSnapshot, RecentSignatureStoreError> {
-        let candidate = PersistedRecentSignature::encode(asset, source, now_ms)?;
+        self.save_signature(asset, source, now_ms, None, None)
+    }
+
+    pub fn save_signature(
+        &self,
+        asset: DecodedRgbaAsset,
+        source: RecentSignatureSource,
+        now_ms: u64,
+        typed: Option<TypedDetails>,
+        replace: Option<&str>,
+    ) -> Result<RecentSignaturesSnapshot, RecentSignatureStoreError> {
+        let mut candidate = PersistedRecentSignature::encode(asset, source, now_ms, typed)?;
         let _operation = self
             .operation
             .lock()
@@ -211,7 +225,18 @@ impl RecentSignatureStore {
             .map_err(|_| RecentSignatureStoreError::Read)?;
         let mut key = self.load_key_for_write(exists)?;
         let mut signatures = if exists { self.read(&key)? } else { Vec::new() };
-        signatures.retain(|entry| entry.id() != candidate.id);
+        if let Some(id) = replace
+            && !signatures.iter().any(|entry| entry.id() == id)
+        {
+            return Err(RecentSignatureStoreError::Write);
+        }
+        if candidate.typed.is_none() && source == RecentSignatureSource::Typed {
+            candidate.typed = signatures
+                .iter()
+                .find(|entry| entry.id() == candidate.id)
+                .and_then(|entry| entry.typed.clone());
+        }
+        signatures.retain(|entry| entry.id() != candidate.id && Some(entry.id()) != replace);
         signatures.insert(0, candidate.decode()?);
         signatures.truncate(MAX_RECENT_SIGNATURES);
         self.write(&signatures, &key)?;
@@ -474,6 +499,7 @@ impl PersistedRecentSignatures {
                         signature.asset,
                         signature.source,
                         signature.last_used_at_ms,
+                        signature.typed,
                     )
                 })
                 .collect::<Result<_, _>>()?,
@@ -502,6 +528,8 @@ impl PersistedRecentSignatures {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PersistedRecentSignature {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    typed: Option<TypedDetails>,
     id: String,
     last_used_at_ms: u64,
     source: RecentSignatureSource,
@@ -515,6 +543,7 @@ impl PersistedRecentSignature {
         asset: DecodedRgbaAsset,
         source: RecentSignatureSource,
         last_used_at_ms: u64,
+        typed: Option<TypedDetails>,
     ) -> Result<Self, RecentSignatureStoreError> {
         validate_dimensions(asset.width_px(), asset.height_px())?;
         let mut png = Vec::new();
@@ -530,6 +559,7 @@ impl PersistedRecentSignature {
             return Err(RecentSignatureStoreError::TooLarge);
         }
         Ok(Self {
+            typed,
             id: asset.id().as_str().to_owned(),
             last_used_at_ms,
             source,
@@ -560,6 +590,7 @@ impl PersistedRecentSignature {
             return Err(RecentSignatureStoreError::Read);
         }
         Ok(RecentSignature {
+            typed: self.typed,
             id: self.id,
             last_used_at_ms: self.last_used_at_ms,
             source: self.source,
@@ -707,6 +738,48 @@ mod tests {
 
     fn asset(seed: u8) -> DecodedRgbaAsset {
         DecodedRgbaAsset::new(2, 1, vec![seed, 7, 11, 255, 13, seed, 17, 128]).unwrap()
+    }
+
+    #[test]
+    fn editing_replaces_only_the_chosen_signature_and_keeps_details_encrypted() {
+        let directory = TestDirectory::new("edit");
+        let store = RecentSignatureStore::new(directory.state_path(), FakeKeyStore::available());
+        let details = Some((
+            "Alex Smith".to_owned(),
+            crate::local_signature::SignatureStyle::Custom("Example Serif".into()),
+        ));
+        let snapshot = store
+            .save_signature(
+                asset(1),
+                RecentSignatureSource::Typed,
+                1,
+                details.clone(),
+                None,
+            )
+            .unwrap();
+        store
+            .remember(asset(1), RecentSignatureSource::Typed, 2)
+            .unwrap();
+        assert_eq!(store.list().unwrap().signatures[0].typed, details);
+        assert!(
+            !fs::read(directory.state_path())
+                .unwrap()
+                .windows(10)
+                .any(|w| w == b"Alex Smith")
+        );
+        store
+            .save_signature(
+                asset(2),
+                RecentSignatureSource::Drawn,
+                3,
+                None,
+                Some(snapshot.signatures[0].id()),
+            )
+            .unwrap();
+        let saved = store.list().unwrap();
+        assert_eq!(saved.signatures.len(), 1);
+        assert_eq!(saved.signatures[0].asset(), &asset(2));
+        assert!(saved.signatures[0].typed.is_none());
     }
 
     #[test]

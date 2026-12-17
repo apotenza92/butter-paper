@@ -40,7 +40,8 @@ reference; entries marked *native* are deliberate departures from it.
 | Arc | Three clicks: start, end, bulge | Third click |
 | Text box | Drag its box, or click then click; a double click, or a second click in place, opens a one-line box there | Type in place; the box grows to fit its text. Click away or Escape commits, empty text discards |
 | Pen, Highlight | Drag | Release |
-| Image (and signatures) | Drag its box, or click then click | Release or second click; it fills the box at its own proportions |
+| Image | Drag its box, or click then click | Release or second click places it at its own proportions |
+| Signature | Click once to centre the signature there, or drag its box | Release selects it with proportions locked. A click caps the width at two inches and keeps the ink on the page |
 | Snapshot | Drag a box, or click then click | Release or second click copies the box; nothing is placed |
 
 Every tool that draws a box or a line between two points takes either
@@ -1325,7 +1326,9 @@ A PDF's form fields are filled with the Select tool, as in Acrobat and Revu.
   field focuses and fills it, and clears any markup selection.
 - A text field opens an editor in place, in the field's text size (a fitted
   size when it has none) at the page's zoom, filling the field, on the paper. Multi-line fields wrap and take
-  Enter; password fields are masked; a maximum length stops typing at it.
+  Enter. Dragging over visible text keeps the field still, including on its
+  first and last visible lines. Drag above or below the field to scroll the
+  selection. Password fields are masked. A maximum length stops typing at it.
   Enter finishes a single-line field.
 - Check boxes and radio buttons toggle on a click, or Space when focused. A
   radio group that cannot be turned off stays on its choice.
@@ -1649,7 +1652,9 @@ with it.
   default. Each toolbar group of views ends in its wheel button: a mouse
   and a magnifier for Zoom, or a mouse and up and down arrows for Scroll. A
   click switches the setting. In the narrower toolbar forms the group's
-  menu, or the View menu, holds the setting.
+  menu, or the View menu, holds the setting. Both settings also appear in
+  Settings > Mouse wheel. A change in either place applies across documents
+  and windows, including both panes, and survives a restart.
 - A change of page view at the same zoom keeps the current page's point
   at the view centre, but never pans the view past the pages' left or
   right edge to do so: a page or a two-page row narrower than the view
@@ -1688,10 +1693,16 @@ with it.
   memory is saved with the session, for the last 100 pages seen. Closing a
   file's tab keeps its memory (the page left too, and the page view, Cover
   Page Alone and Split View), for the last 50 files in the app's data; the
-  file's next tab opens on the page left, in Single Page view with that
-  page's view, or in a two-page view with its cover setting, in one or two
-  panes as left, unless a restored session view brings its own. A file left
-  in Continuous view in one pane opens as usual, with its pages remembered. Quitting keeps the memory of every open tab the same way.
+  file opens at the last zoom or fit and scroll in all four layouts. A
+  restored session takes precedence. Files without a saved view use the
+  layout, Cover Page Alone and zoom in Settings > Documents. The initial
+  values are Continuous, cover paired and Fit Width. Changing a default
+  leaves open documents and saved views alone.
+- The first window starts at 1200 by 800, limited by the available display.
+  Later launches keep the last window size and maximised state. Full screen
+  leaves the normal size alone. New windows remember both sidebar widths
+  and whether Page Thumbnails was explicitly opened or closed. Search and
+  selection-specific properties stay transient.
 - Settings ▸ Mouse wheel ▸ Page turning sets how the discrete mouse wheel
   turns pages in Single Page view. A notch is three lines on Linux, one on
   macOS, and the system's lines per notch on Windows (three by default), so
@@ -1999,14 +2010,23 @@ with it.
   moves the view (Fit Width or Fit Page chosen, or refitted after a resize)
   keeps the current page; only scrolling makes another page current.
 - Each tab keeps its own page, zoom, fit and scroll.
-- The Signature panel's Image tab takes a signature from wherever it is:
-  From the page (the panel steps aside and the Snapshot tool draws a box
-  round a signature on any open page; the status bar says so until it is
-  drawn or Esc or another tool cancels; the box leaves no markup and the
-  panel comes back with it as a preview), Paste (a copied picture, such as
-  a screenshot), Choose file (PNG, JPEG, or a PDF whose first page is the
-  signature), and the camera or phone where available, two to a row. Each
-  is cleaned up alike: the paper made transparent and cropped to the ink.
+- The signature panel shows saved signatures, a name field, a drawing pad
+  and import controls together. The name previews three cursive and three
+  print presets. Choose a Custom Font searches installed families and
+  previews the name in the selected face. A saved signature can still be
+  placed when its font is unavailable. Editing it requires a usable font. Type,
+  choose a style, draw or import to select the source. Save keeps a copy
+  without placing it. Place Signature also starts placement. A saved
+  signature starts placement directly. Edit restores the name and style of
+  a typed signature. Replace accepts new ink for an image or an older
+  signature. The five most recent signatures and any editable names stay
+  in encrypted storage. Placement still works without secure storage.
+- Import options appear in this order when available. Use Phone starts a
+  phone session. Screenshot from Page lets you draw a box around a signature
+  on the page, then shows a preview. Escape cancels the box. Use Webcam
+  captures a picture. Choose File takes a PNG, JPEG or the first page of a
+  PDF. Paste from Clipboard uses a copied image. Imported ink is cropped
+  and the paper made transparent.
 - A digitally signed PDF shows a signatures button at the view toolbar's
   trailing edge, after the page layout: the shield alone, so the toolbar keeps
   its room, with the verdict in its tooltip and accessible name: grey

@@ -17,7 +17,7 @@ changes it; history is in git.
 - Phone signing goes through the HTTPS signature relay
   (`services/signature-relay`), as Electron did, so the phone needs no route
   to the computer's network. The local-network (qrcp) helper is retired.
-  Opening Signature starts a phone QR session straight away.
+  The signature panel starts locally. Use Phone starts a QR session.
 - Digital signatures are checked natively (`pdf_signatures`, RustCrypto),
   never by a bundled signer or validator (the Electron work used a pyHanko
   sidecar). A signature is valid when its signed bytes and signature match,
@@ -218,10 +218,10 @@ changes it; history is in git.
   macOS and Alt+Left and Alt+Right elsewhere, outside text fields; the
   mouse's Back and Forward buttons work anywhere in the window. See
   [interactions.md](interactions.md#following-links).
-- A file's memory after its tab closes (decided 2026-11-27 by the owner)
-  keeps the page view, Cover Page Alone and Split View with the pages
-  remembered, so the file opens again as it was left, not only through a
-  restored session. The memory is written in the session manifest's form:
+- Settings > Documents sets the initial layout, cover and zoom. A restored
+  session takes priority, then the file's last view, then these defaults.
+  The last 50 files keep their page, zoom or fit, scroll, layout, Cover Page
+  Alone and Split View. The memory uses the session manifest format, so
   a 0.6.3 memory (Continuous, no flags) still loads. A 0.6.3 build cannot
   read a memory that holds Two Pages, a cover or Split View, and starts
   with none: the accepted downgrade risk of `pageViews`.

@@ -120,7 +120,7 @@ pub struct EditPdfContentPropertyInspector {
     snapshot: Option<EditPdfContentPropertySnapshot>,
     syncing: bool,
     families: Vec<SharedString>,
-    font: gpui::Entity<SelectState<SearchableVec<SharedString>>>,
+    font: gpui::Entity<SelectState<SearchableVec<crate::property_controls::FontChoice>>>,
     size: gpui::Entity<InputState>,
     line_spacing: gpui::Entity<InputState>,
     color: gpui::Entity<ColorPickerState>,
@@ -161,7 +161,13 @@ impl EditPdfContentPropertyInspector {
         let families: Vec<SharedString> = vec![DOCUMENT_FONT_LABEL.into()];
         let font = cx.new(|cx| {
             SelectState::new(
-                SearchableVec::new(families.clone()),
+                SearchableVec::new(
+                    families
+                        .iter()
+                        .cloned()
+                        .map(crate::property_controls::FontChoice)
+                        .collect::<Vec<_>>(),
+                ),
                 // Neutral until text is edited: `sync` sets each value.
                 None,
                 window,
@@ -185,7 +191,11 @@ impl EditPdfContentPropertyInspector {
             cx.subscribe_in(
                 &font,
                 window,
-                |this, _, event: &SelectEvent<SearchableVec<SharedString>>, _, cx| {
+                |this,
+                 _,
+                 event: &SelectEvent<SearchableVec<crate::property_controls::FontChoice>>,
+                 _,
+                 cx| {
                     let SelectEvent::Confirm(Some(value)) = event else {
                         return;
                     };
@@ -266,7 +276,13 @@ impl EditPdfContentPropertyInspector {
             .chain(families)
             .map(SharedString::from)
             .collect();
-        let items = SearchableVec::new(self.families.clone());
+        let items = SearchableVec::new(
+            self.families
+                .iter()
+                .cloned()
+                .map(crate::property_controls::FontChoice)
+                .collect::<Vec<_>>(),
+        );
         self.syncing = true;
         self.font.update(cx, |select, cx| {
             select.set_items(items, window, cx);
@@ -291,7 +307,13 @@ impl EditPdfContentPropertyInspector {
         if !self.families.contains(&label) {
             // A family the scan has not listed (yet): show it all the same.
             self.families.push(label.clone());
-            let items = SearchableVec::new(self.families.clone());
+            let items = SearchableVec::new(
+                self.families
+                    .iter()
+                    .cloned()
+                    .map(crate::property_controls::FontChoice)
+                    .collect::<Vec<_>>(),
+            );
             self.font
                 .update(cx, |select, cx| select.set_items(items, window, cx));
         }
@@ -359,7 +381,9 @@ impl EditPdfContentPropertyInspector {
         cx.notify();
     }
 
-    pub fn font_select(&self) -> gpui::Entity<SelectState<SearchableVec<SharedString>>> {
+    pub fn font_select(
+        &self,
+    ) -> gpui::Entity<SelectState<SearchableVec<crate::property_controls::FontChoice>>> {
         self.font.clone()
     }
 

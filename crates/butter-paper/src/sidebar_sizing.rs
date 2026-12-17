@@ -23,18 +23,32 @@ pub(crate) struct SidebarSizing {
 }
 
 impl SidebarSizing {
-    pub(crate) fn new(panel_index: usize) -> Self {
+    pub(crate) fn new(panel_index: usize, cx: &App) -> Self {
         Self {
             panel_index,
-            preferred_rems: Rc::new(Cell::new(DEFAULT_WIDTH_REMS)),
+            preferred_rems: Rc::new(Cell::new(
+                crate::application_shell::ReadingPreferences::current(cx).sidebar_widths
+                    [panel_index]
+                    .clamp(128, 1600) as f32
+                    / 16.,
+            )),
             layout: Rc::new(Cell::new(None)),
             bounds: Rc::new(Cell::new(Bounds::default())),
         }
     }
 
-    pub(crate) fn remember_drag(&self, state: &Entity<ResizableState>, window: &Window, cx: &App) {
+    pub(crate) fn remember_drag(
+        &self,
+        state: &Entity<ResizableState>,
+        window: &Window,
+        cx: &mut App,
+    ) {
         if let Some(width) = state.read(cx).sizes().get(self.panel_index) {
             self.preferred_rems.set(*width / window.rem_size());
+            crate::application_shell::ReadingPreferences::change(cx, |prefs| {
+                prefs.sidebar_widths[self.panel_index] =
+                    (self.preferred_rems.get() * 16.).round() as u16
+            });
         }
     }
 
@@ -118,6 +132,9 @@ impl SidebarSizing {
                                 return;
                             }
                             reset.preferred_rems.set(DEFAULT_WIDTH_REMS);
+                            crate::application_shell::ReadingPreferences::change(cx, |prefs| {
+                                prefs.sidebar_widths[index] = 300
+                            });
                             reset_state.update(cx, |state, cx| {
                                 state.resize_panel(
                                     index,

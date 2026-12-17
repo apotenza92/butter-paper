@@ -288,9 +288,6 @@ impl ComponentStory {
                 story.schedule_recovery_marker_checkpoint(cx);
             },
         );
-        document_workspace.update(cx, |workspace, _| {
-            workspace.use_phone_signature_by_default(true);
-        });
         if template_manager.is_some() {
             document_workspace.update(cx, |workspace, _| {
                 workspace.use_external_template_authority(true);
@@ -2457,7 +2454,22 @@ fn main() {
             last_active: None,
         });
 
+        cx.set_global(preferences.reading);
+        cx.observe_global::<butter_paper::application_shell::ReadingPreferences>(|cx| {
+            let shared = shared_application(cx);
+            let mut prefs = shared.preferences.get();
+            prefs.reading = butter_paper::application_shell::ReadingPreferences::current(cx);
+            shared.preferences.set(prefs);
+            if let Err(error) = shared.preferences_store.save(prefs) {
+                eprintln!("Could not save reading preferences: {error}");
+            }
+        })
+        .detach();
         cx.on_app_quit(|cx| {
+            let shared = shared_application(cx);
+            if let Err(error) = shared.preferences_store.save(shared.preferences.get()) {
+                eprintln!("Could not save window size: {error}");
+            }
             // Every open tab keeps its pages before the memory's last write.
             let workspaces = cx
                 .global::<DocumentWindows>()
@@ -2792,6 +2804,24 @@ fn owns_application_menus(handle: AnyWindowHandle, cx: &App) -> bool {
 /// restart manifest reopens it in the same place.
 fn record_window_bounds(window: &Window, cx: &App) {
     let bounds = (!window.is_fullscreen()).then(|| {
+        let shared = shared_application(cx);
+        let mut prefs = shared.preferences.get();
+        let size = window.viewport_size();
+        let (width, height) = if window.is_maximized() {
+            prefs
+                .window_size
+                .map(|(w, h, _)| (w, h))
+                .unwrap_or((1200, 800))
+        } else {
+            (
+                f32::from(size.width).round() as u32,
+                f32::from(size.height).round() as u32,
+            )
+        };
+        if width >= 100 && height >= 100 {
+            prefs.window_size = Some((width, height, window.is_maximized()));
+            shared.preferences.set(prefs);
+        }
         let frame = window.bounds();
         let content = window.viewport_size();
         butter_paper::session_manifest::SessionWindowBounds {
@@ -2906,10 +2936,22 @@ fn next_window_bounds(cx: &mut App) -> WindowBounds {
                 butter_paper::window_title_bar::DOCUMENT_WINDOW_MIN_SIZE,
             ),
         }),
-        None => WindowBounds::Windowed(butter_paper::window_title_bar::centered_window_bounds(
-            size(px(1200.), px(800.)),
-            cx,
-        )),
+        None => {
+            let (w, h, maximized) = shared_application(cx)
+                .preferences
+                .get()
+                .window_size
+                .unwrap_or((1200, 800, false));
+            let bounds = butter_paper::window_title_bar::centered_window_bounds(
+                size(px(w as f32), px(h as f32)),
+                cx,
+            );
+            if maximized {
+                WindowBounds::Maximized(bounds)
+            } else {
+                WindowBounds::Windowed(bounds)
+            }
+        }
     }
 }
 
@@ -2921,6 +2963,24 @@ fn open_document_window(cx: &mut App, startup: Option<StartupWindow>) -> Option<
         .and_then(|startup| startup.bounds.as_ref())
         .and_then(|bounds| restored_window_placement(bounds, cx));
     match placement {
+        Some((bounds, display_id))
+            if shared_application(cx)
+                .preferences
+                .get()
+                .window_size
+                .is_some_and(|(_, _, max)| max) =>
+        {
+            let restore = next_window_bounds(cx).get_bounds();
+            open_document_window_placed(
+                cx,
+                startup,
+                Some(WindowBounds::Maximized(gpui::Bounds {
+                    origin: bounds.get_bounds().origin,
+                    size: restore.size,
+                })),
+                display_id,
+            )
+        }
         Some((bounds, display_id)) => {
             let origin = bounds.get_bounds().origin;
             let handle = open_document_window_placed(cx, startup, Some(bounds), display_id);

@@ -1560,6 +1560,33 @@ pub fn canonical_picker_opacity(picker_alpha: f32, canonical: f64) -> f64 {
     }
 }
 
+/// The trigger and its searchable rows use the same face as the text.
+#[derive(Clone)]
+pub struct FontChoice(pub gpui::SharedString);
+impl FontChoice {
+    fn preview(&self) -> gpui::AnyElement {
+        gpui::div()
+            .font_family(self.0.clone())
+            .child(self.0.clone())
+            .into_any_element()
+    }
+}
+impl gpui_component::select::SelectItem for FontChoice {
+    type Value = gpui::SharedString;
+    fn value(&self) -> &Self::Value {
+        &self.0
+    }
+    fn title(&self) -> gpui::SharedString {
+        self.0.clone()
+    }
+    fn display_title(&self) -> Option<gpui::AnyElement> {
+        Some(self.preview())
+    }
+    fn render(&self, _: &mut gpui::Window, _: &mut gpui::App) -> impl gpui::IntoElement {
+        self.preview()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

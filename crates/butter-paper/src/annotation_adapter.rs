@@ -10875,6 +10875,10 @@ impl AnnotationAdapter {
                     || point_distance_css_px(start, point, self.observed_pixels_per_point.0)
                         < POINTER_DRAG_THRESHOLD_CSS_PX
                 {
+                    if self.image_select_after_placement() && self.image_placement_page.is_some() {
+                        self.queue_next_annotation_id(id);
+                        return self.place_image_at(document_id, page_index, start);
+                    }
                     self.active = Some(ActivePointer::ImageCreate {
                         document_id,
                         page_index,
@@ -15413,7 +15417,13 @@ fn image_placement_rect(
     let source_width = f64::from(pending.asset.width_px());
     let source_height = f64::from(pending.asset.height_px());
     let aspect_ratio = (source_width / source_height).max(0.01);
-    let natural_width = source_width.max(24.0);
+    // Signature scans and generated ink can be thousands of pixels wide.
+    // Cap the initial width at two inches, independently of screen zoom.
+    let natural_width = if pending.select_after_placement {
+        source_width.clamp(24., 144.)
+    } else {
+        source_width.max(24.0)
+    };
     let natural_height = natural_width / aspect_ratio;
     let scale = 1.0_f64
         .min(placement_page.width_pt * placement_page.max_fraction / natural_width)
