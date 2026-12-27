@@ -40,12 +40,15 @@ not prove that LaunchServices delivered it.
   memory. It writes each measure's median to
   `target/thumb-bench/LABEL.json`; compare labels before and after a change,
   on a quiet machine. macOS only.
-- `cargo xtask pdf-corpus [--pages N] [--edits N] [--jobs N] [--limit N] DIR...`
+- `cargo xtask pdf-corpus [--pages N] [--edits N] [--jobs N] [--limit N] [--out DIR] DIR...`
   checks Edit PDF Content against a local folder of PDFs: its text against PDFium's
   characters, its outlines against rendered ink, no-op and typed edit
   round-trips, and timings. It reads the PDFs only, skips online-only cloud
   files and duplicates, and writes `report.md`, crops and an edited copy of
-  each failed edit (`failures/`) under `target/pdf-corpus`. Reproduce a
+  each failed edit (`failures/`) in a new `target/pdf-corpus/run-N` directory.
+  The command prints the chosen path and preserves earlier runs. For `--out`,
+  choose a new directory outside the inputs. Existing paths are refused,
+  even if empty. Reproduce a
   finding with a synthetic fixture before fixing it; never add the user's
   documents to the repository.
 
