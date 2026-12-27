@@ -48,9 +48,9 @@ not prove that LaunchServices delivered it.
   each failed edit (`failures/`) in a new `target/pdf-corpus/run-N` directory.
   The command prints the chosen path and preserves earlier runs. For `--out`,
   choose a new directory outside the inputs. Existing paths are refused,
-  even if empty. Reproduce a
-  finding with a synthetic fixture before fixing it; never add the user's
-  documents to the repository.
+  even if empty. If a worker fails or its results are incomplete, the command
+  exits unsuccessfully and marks the report as partial. Reproduce findings
+  with synthetic fixtures. Never add user documents to the repository.
 
 ## Linux (GNOME on Wayland)
 
