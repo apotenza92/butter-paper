@@ -49,7 +49,8 @@ jobs:
       - name: Repository checks, rustfmt and clippy
         run: cargo xtask check
       - name: Tests
-        run: cargo test --workspace --locked
+        # The wrapper calls check::run(), just like cargo xtask check above.
+        run: cargo test --workspace --locked -- --skip check::tests::the_repository_passes
       - name: Real-PDFium tests
         env:
           # The real-release updater tests read GitHub's release API, whose
