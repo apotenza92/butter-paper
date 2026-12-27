@@ -13,6 +13,7 @@ use std::{
 };
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
     Args, Result, command, create_dir, pdfium, root, sha256, target::Target, target_dir, write,
@@ -244,12 +245,51 @@ struct Skipped {
     duplicates: usize,
 }
 
-/// Local files, once each: content stored only in the cloud is never read
-/// (that would download it), and copies are recognised by size and their
-/// first megabyte.
+const PREFIX: u64 = 1 << 20;
+
+#[derive(Default)]
+struct Candidates {
+    first: Option<PathBuf>,
+    tails: HashSet<[u8; 32]>,
+}
+
+fn tail_digest(mut file: fs::File, expected: u64) -> std::io::Result<[u8; 32]> {
+    let mut hash = Sha256::new();
+    if std::io::copy(&mut file, &mut hash)? != expected {
+        return Err(std::io::Error::other("file size changed"));
+    }
+    Ok(hash.finalize().into())
+}
+
+impl Candidates {
+    // Read beyond the prefix only when a second file matches. If either
+    // read fails, keep the unverified document for the worker.
+    fn is_copy(&mut self, path: &Path, file: fs::File, remaining: u64) -> bool {
+        use std::io::Seek as _;
+        if remaining == 0 && self.first.is_some() {
+            return true;
+        }
+        if let Some(first) = self.first.take() {
+            if fs::metadata(&first).is_ok_and(|m| !online_only(&m))
+                && let Ok(digest) = fs::File::open(first).and_then(|mut f| {
+                    f.seek(std::io::SeekFrom::Start(PREFIX))?;
+                    tail_digest(f, remaining)
+                })
+            {
+                self.tails.insert(digest);
+            }
+        } else if self.tails.is_empty() {
+            self.first = Some(path.to_owned());
+            return false;
+        }
+        tail_digest(file, remaining).is_ok_and(|digest| !self.tails.insert(digest))
+    }
+}
+
+/// Check local files once each. Size and prefix identify possible copies.
 fn local_unique(files: Vec<PathBuf>) -> (Vec<(PathBuf, u64)>, Skipped) {
     let mut skipped = Skipped::default();
-    let mut seen = HashSet::new();
+    let mut seen = BTreeMap::<_, Candidates>::new();
     let mut kept = Vec::new();
     for path in files {
         let Ok(metadata) = fs::metadata(&path) else {
@@ -262,12 +302,15 @@ fn local_unique(files: Vec<PathBuf>) -> (Vec<(PathBuf, u64)>, Skipped) {
             skipped.online_only += 1;
             continue;
         }
-        let mut head = vec![0; 1 << 20];
-        let Ok(read) = fs::File::open(&path).and_then(|mut file| file.read(&mut head)) else {
+        let mut head = vec![0; metadata.len().min(PREFIX) as usize];
+        let Ok(mut file) = fs::File::open(&path) else {
             continue;
         };
-        head.truncate(read);
-        if !seen.insert((metadata.len(), sha256(&head))) {
+        if file.read_exact(&mut head).is_err() {
+            continue;
+        }
+        let candidates = seen.entry((metadata.len(), sha256(&head))).or_default();
+        if candidates.is_copy(&path, file, metadata.len() - head.len() as u64) {
             skipped.duplicates += 1;
             continue;
         }
@@ -732,6 +775,39 @@ mod tests {
         assert_eq!(reserve(Some(&custom)).unwrap(), custom);
         assert!(reserve(Some(&custom)).is_err());
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn equal_size_and_prefix_do_not_prove_files_are_copies() {
+        let dir =
+            crate::app_crate().join(format!("target/test-scratch/tails-{}", std::process::id()));
+        fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        fs::create_dir(&dir).unwrap();
+        let mut bytes = vec![0; (1 << 20) + 1];
+        let paths: Vec<_> = [1, 2, 2, 1, 3]
+            .into_iter()
+            .enumerate()
+            .map(|(i, end)| {
+                let path = dir.join(format!("{i}.pdf"));
+                *bytes.last_mut().unwrap() = end;
+                fs::write(&path, &bytes).unwrap();
+                path
+            })
+            .collect();
+        let (kept, skipped) = local_unique(paths.clone());
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            kept.iter().map(|(p, _)| p).collect::<Vec<_>>(),
+            [&paths[0], &paths[1], &paths[4]]
+        );
+        assert_eq!(skipped.duplicates, 2);
+    }
+
+    #[test]
+    fn short_tail_cannot_confirm_a_copy() {
+        let file = fs::File::open(crate::root().join("Cargo.toml")).unwrap();
+        let len = file.metadata().unwrap().len();
+        assert!(tail_digest(file, len + 1).is_err());
     }
 
     #[test]
