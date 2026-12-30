@@ -67,6 +67,11 @@ pub fn run(args: &mut Args) -> Result {
         return Err("no local PDFs to check".into());
     }
 
+    // The worker reads one UTF-8 path per line. Reject ambiguous lists before starting any shard.
+    for (path, _) in &documents {
+        validate_shard_path(path)?;
+    }
+
     // Largest first, each to the least loaded shard.
     documents.sort_by_key(|document| std::cmp::Reverse(document.1));
     let jobs = jobs.min(documents.len());
@@ -123,16 +128,18 @@ pub fn run(args: &mut Args) -> Result {
             failed += 1;
         }
     }
-    let report = report(
+    let (report, incomplete) = report(
         &out,
+        &shards,
+        failed,
         &found.folders,
         &skipped,
         started.elapsed().as_secs_f64(),
-    )?;
+    );
     write(&out.join("report.md"), &report)?;
     eprintln!("\nReport: {}", out.join("report.md").display());
-    if failed > 0 {
-        eprintln!("{failed} shard(s) stopped early; their documents so far are in the report.");
+    if incomplete {
+        return Err("incomplete PDF corpus run, see report.md for partial results".into());
     }
     Ok(())
 }
@@ -322,22 +329,61 @@ fn build_test_binary() -> Result<PathBuf> {
     executable.ok_or_else(|| "cargo did not report the worker test binary".into())
 }
 
-fn report(out: &Path, folders: &[String], skipped: &Skipped, seconds: f64) -> Result<String> {
+fn validate_shard_path(path: &Path) -> Result {
+    if path.to_str().is_none_or(|text| text.contains(['\r', '\n'])) {
+        return Err(format!("cannot represent path in shard list: {path:?}"));
+    }
+    Ok(())
+}
+
+fn report(
+    out: &Path,
+    shards: &[(u64, Vec<PathBuf>)],
+    failed: usize,
+    folders: &[String],
+    skipped: &Skipped,
+    seconds: f64,
+) -> (String, bool) {
     let mut documents = Vec::new();
-    for entry in fs::read_dir(out)
-        .map_err(|error| error.to_string())?
-        .flatten()
-    {
-        let path = entry.path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "jsonl")
-        {
-            let text = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-            documents.extend(
-                text.lines()
-                    .filter_map(|line| serde_json::from_str::<Value>(line).ok()),
-            );
+    let mut problems = Vec::new();
+    if failed > 0 {
+        problems.push(format!("{failed} worker(s) stopped early"));
+    }
+    for (index, (_, paths)) in shards.iter().enumerate() {
+        let file = format!("shard-{index}.jsonl");
+        let mut pending: HashSet<_> = paths
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        let mut invalid = 0;
+        match fs::File::open(out.join(&file)) {
+            Ok(input) => {
+                for line in BufReader::new(input).split(b'\n') {
+                    let Ok(line) = line else {
+                        problems.push(format!("{file}: read failed"));
+                        break;
+                    };
+                    let row = serde_json::from_slice::<Value>(&line);
+                    if let Ok(document) = row
+                        && ["pages", "sampled", "bytes"]
+                            .iter()
+                            .all(|key| document[*key].is_u64())
+                        && let Some(path) = document["path"].as_str()
+                        && pending.remove(path)
+                    {
+                        documents.push(document);
+                    } else {
+                        invalid += 1;
+                    }
+                }
+            }
+            Err(error) => problems.push(format!("{file}: {error}")),
+        }
+        if invalid > 0 || !pending.is_empty() {
+            problems.push(format!(
+                "{file}: {} missing, {invalid} invalid, duplicate or unexpected rows",
+                pending.len()
+            ));
         }
     }
     let number = |document: &Value, key: &str| document[key].as_f64().unwrap_or(0.);
@@ -366,6 +412,13 @@ fn report(out: &Path, folders: &[String], skipped: &Skipped, seconds: f64) -> Re
     };
 
     let mut md = String::from("# PDF corpus report\n\n");
+    if !problems.is_empty() {
+        md.push_str("**Incomplete run. Totals cover only the valid results below.**\n\n");
+        for problem in &problems {
+            md.push_str(&format!("- {problem}\n"));
+        }
+        md.push('\n');
+    }
     md.push_str(&format!(
         "- {} documents ({} pages, {} sampled) in {:.0} s; {} online-only and {} duplicate files skipped.\n",
         documents.len(),
@@ -644,7 +697,7 @@ fn report(out: &Path, folders: &[String], skipped: &Skipped, seconds: f64) -> Re
             })
             .collect(),
     );
-    Ok(md)
+    (md, !problems.is_empty())
 }
 
 #[cfg(test)]
@@ -678,6 +731,41 @@ mod tests {
         let custom = base.join("custom/nested");
         assert_eq!(reserve(Some(&custom)).unwrap(), custom);
         assert!(reserve(Some(&custom)).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn shard_paths_must_round_trip_through_one_line() {
+        assert!(validate_shard_path(Path::new("two lines 日本語.pdf")).is_ok());
+        for path in ["a\nb.pdf", "a\rb.pdf", "a\r\nb.pdf"] {
+            assert!(validate_shard_path(Path::new(path)).is_err());
+        }
+    }
+
+    #[test]
+    fn incomplete_shards_keep_valid_rows_and_flag_failures() {
+        let scratch = crate::app_crate().join("target/test-scratch");
+        fs::create_dir_all(&scratch).unwrap();
+        let base = scratch.join(format!("corpus-report-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let shards = vec![(2, vec![PathBuf::from("a.pdf"), PathBuf::from("b.pdf")])];
+        let render = |failed| report(&base, &shards, failed, &[], &Skipped::default(), 1.);
+        let result = base.join("shard-0.jsonl");
+        assert!(render(0).1);
+        let a = r#"{"path":"a.pdf","bytes":1,"pages":1,"sampled":1}"#;
+        let b = a.replace("a.pdf", "b.pdf");
+        fs::write(&result, format!("{a}\n{b}\n")).unwrap();
+        assert!(!render(0).1);
+        assert!(render(1).1);
+        for bad in ["", "{", "{}", a, &a.replace("a.pdf", "other.pdf")] {
+            fs::write(&result, format!("{a}\n{bad}")).unwrap();
+            let (text, incomplete) = render(0);
+            assert!(incomplete && text.contains("Incomplete") && text.contains("1 missing"));
+            assert!(text.contains("1 documents (1 pages"));
+        }
+        fs::write(&result, [a.as_bytes(), b"\n\xff\n", b.as_bytes()].concat()).unwrap();
+        let (text, incomplete) = render(0);
+        assert!(incomplete && text.contains("2 documents") && text.contains("1 invalid"));
         fs::remove_dir_all(base).unwrap();
     }
 }
