@@ -37,6 +37,7 @@ const USAGE: &str = "usage: cargo xtask <command>
                               list the platforms a change needs checking on by hand
   pdf-corpus [--pages N] [--edits N] [--jobs N] [--limit N] [--out DIR] DIR...
                               check Edit PDF Content against local PDFs (reads them only)
+                              --out must be a new directory outside the inputs
   render-bench [--sample N] [--backlog N] [--out DIR] PDF
                               time opening and rendering one large local PDF (reads it only)
   thumb-bench [--runs N] [--fraction F] [--fling-ms MS] [--click-row R] [--mode single|continuous] [--sweep PAGES] [--label NAME] PDF

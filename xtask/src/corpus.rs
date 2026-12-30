@@ -40,10 +40,7 @@ pub fn run(args: &mut Args) -> Result {
         .transpose()?
         .unwrap_or_else(|| (cores / 2).max(1))
         .max(1);
-    let out = args
-        .value("--out")?
-        .map(PathBuf::from)
-        .unwrap_or_else(|| target_dir().join("pdf-corpus"));
+    let requested = args.value("--out")?.map(PathBuf::from);
     let mut folders = Vec::new();
     while let Some(folder) = args.positional() {
         folders.push(PathBuf::from(folder));
@@ -82,10 +79,12 @@ pub fn run(args: &mut Args) -> Result {
         shard.0 += size.max(1);
         shard.1.push(path);
     }
-    if out.exists() {
-        fs::remove_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
-    }
-    create_dir(&out)?;
+    let out = reserve_output(
+        requested.as_deref(),
+        &target_dir().join("pdf-corpus"),
+        &folders,
+    )?;
+    eprintln!("Corpus output: {}", out.display());
 
     let library = pdfium::fetch(Target::host()?)?.library;
     let test = build_test_binary()?;
@@ -136,6 +135,56 @@ pub fn run(args: &mut Args) -> Result {
         eprintln!("{failed} shard(s) stopped early; their documents so far are in the report.");
     }
     Ok(())
+}
+
+// Reserve a new directory even on retries. Earlier reports can contain the only
+// copy of a failed edit, and the caller may have supplied an input folder.
+fn reserve_output(
+    requested: Option<&Path>,
+    default: &Path,
+    folders: &[PathBuf],
+) -> Result<PathBuf> {
+    let requested = requested
+        .map(std::path::absolute)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let parent = match requested.as_deref() {
+        Some(path) => path.parent().ok_or("choose a new output directory")?,
+        None => default,
+    };
+    let parent = std::path::absolute(parent).map_err(|error| error.to_string())?;
+    let mut ancestor = parent.as_path();
+    while !ancestor.try_exists().map_err(|error| error.to_string())? {
+        if ancestor.file_name().is_none() {
+            return Err(format!("invalid output path: {}", parent.display()));
+        }
+        ancestor = ancestor.parent().ok_or("missing output parent")?;
+    }
+    let resolved = ancestor.canonicalize().map_err(|error| error.to_string())?;
+    for folder in folders {
+        let source = folder
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
+        if resolved.starts_with(source) {
+            return Err(format!("choose an output outside {}", folder.display()));
+        }
+    }
+    create_dir(&parent)?;
+    if let Some(path) = requested {
+        fs::create_dir(&path).map_err(|error| {
+            format!("choose a new output directory, {}: {error}", path.display())
+        })?;
+        return Ok(path);
+    }
+    let mut index = 1u64;
+    loop {
+        let path = parent.join(format!("run-{index}"));
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => index += 1,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        }
+    }
 }
 
 struct Found {
@@ -596,4 +645,39 @@ fn report(out: &Path, folders: &[String], skipped: &Skipped, seconds: f64) -> Re
             .collect(),
     );
     Ok(md)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_is_exclusive_and_never_clears_inputs_or_previous_runs() {
+        let scratch = crate::app_crate().join("target/test-scratch");
+        fs::create_dir_all(&scratch).unwrap();
+        let base = scratch.join(format!("corpus-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let input = base.join("input");
+        let default = base.join("reports");
+        fs::create_dir(&input).unwrap();
+        let pdf = input.join("example.pdf");
+        fs::write(&pdf, b"original").unwrap();
+        let reserve =
+            |path: Option<&Path>| reserve_output(path, &default, std::slice::from_ref(&input));
+        for path in [&base, &input, &input.join("sub/new")] {
+            assert!(reserve(Some(path)).is_err());
+        }
+        assert!(!input.join("sub").exists());
+        assert_eq!(fs::read(&pdf).unwrap(), b"original");
+        let first = reserve(None).unwrap();
+        fs::write(first.join("report.md"), b"keep").unwrap();
+        assert!(reserve(Some(&first)).is_err());
+        let second = reserve(None).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read(first.join("report.md")).unwrap(), b"keep");
+        let custom = base.join("custom/nested");
+        assert_eq!(reserve(Some(&custom)).unwrap(), custom);
+        assert!(reserve(Some(&custom)).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
 }
